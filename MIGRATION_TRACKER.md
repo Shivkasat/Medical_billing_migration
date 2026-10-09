@@ -9,10 +9,10 @@ Legend: ✅ done · 🔄 in progress · ⬜ todo · ⚠️ needs your attention 
 
 ## 0. Current step
 
-**Pehle tu verify kar:** `cd backend` → `pip install -r requirements.txt -r requirements-dev.txt` → `pytest` (expected **60 passed**) → `python -m scripts.check_models` (real Postgres).
-**Phir → Step 4a: client auth router** (`POST /api/auth/login`, support-handoff, logout) — Step 3 (core auth) ab ✅.
+**Pehle tu verify kar:** `cd backend` → `pip install -r requirements.txt -r requirements-dev.txt` → `pytest` (expected **87 passed** = 60 purane + **27 naye jo sandbox mein chale nahi**) → `python -m scripts.check_models` (real Postgres) → `backend/README.md` §1d ka login smoke test.
+**Phir → Step 4b: settings router** (`GET/POST /api/settings`, Flask 363/372) — Step 4a (client auth router) ab ✅ (code likha, tests **unrun**).
 
-Last updated: 2026-10-09 · Done: Step 0, Step 1 (+pytest), Step 2a–2c (models), **Step 3a–3g (core auth)**, Step 7a (React scaffold)
+Last updated: 2026-10-10 · Done: Step 0, Step 1 (+pytest), Step 2a–2c (models), Step 3a–3g (core auth), **Step 4a (client auth router)**, Step 7a (React scaffold)
 **Migration source = `billing_app_full.zip`**. Saare decisions locked (section 2).
 ---
 
@@ -47,9 +47,13 @@ Last updated: 2026-10-09 · Done: Step 0, Step 1 (+pytest), Step 2a–2c (models
 | D11 | UI library | **Bootstrap 5 via npm** (bundled, CDN nahi): purana markup/classes 1:1 port hote hain, offline tier chalta hai, CSP tight rehti hai. | ✅ locked |
 | D12 | Dev / prod serving | Dev: Vite (5173) `/api` + `/healthz` ko FastAPI (8000) par **proxy** karta hai → same-origin, cookies chalti hain, CORS nahi. Prod/offline: FastAPI `frontend/dist` serve karega. | ✅ locked |
 
-| D13 | ⚠️ **Refund + batch stock** | Flask `api_refund_sale` (client/routes.py:1750) sirf `Product.stock_qty` wapas badhata hai, **`ProductBatch.quantity` nahi**. Tracker 4k "batch restock" maanta tha — code mein nahi hai. Default: **pehle 1:1 port (batch restock nahi)**, phir alag bugfix. | ⚠️ **tu decide kar** |
-| D14 | ⚠️ **Cross-tenant product DELETE** | Flask `api_delete_product` guess ki gayi dusre tenant ki id par bhi `200 {"success":true}` deta hai (kuch delete nahi hota). Purana test `test_b_cannot_edit_or_delete_a_product_by_guessing_its_id` **404** expect karta hai → woh test fail hai (`.pytest_cache/lastfailed`). Default: naye router mein **404** (test ke hisaab se). | ⚠️ **tu confirm kar** |
+| D13 | **Refund + batch stock** | Flask `api_refund_sale` (client/routes.py:1750) sirf `Product.stock_qty` wapas badhata hai, **`ProductBatch.qty_remaining` nahi** (tracker pehle "batch restock" maanta tha — code mein nahi tha). **Decided (2026-10-10): haan** — refund par `product_batches.qty_remaining` bhi wapas badhe. Step 4k mein **alag bugfix ki tarah** note hoga (baaki refund 1:1). Kaunse batch mein wapas jaayega — 4k mein code padh kar tay hoga. | ✅ locked |
+| D14 | **Cross-tenant product DELETE** | Flask `api_delete_product` guess ki gayi dusre tenant ki id par bhi `200 {"success":true}` deta hai (kuch delete nahi hota). Purana test `test_b_cannot_edit_or_delete_a_product_by_guessing_its_id` **404** expect karta hai (`.pytest_cache/lastfailed`). **Decided (2026-10-10): haan** — dusre shop ki id se delete par **404**. Step 4d mein alag bugfix ki tarah note hoga. | ✅ locked |
 | D15 | Absolute session timeout | Flask mein "8 hr absolute" asal mein sliding tha (cookie har request par re-issue). Naye code mein `login_at` se **sach mein absolute 8 hr** (D1 ka intent). Side-effect: cutover par sab ek baar re-login karenge (purani Flask cookies naye signer se verify nahi hoti). | ✅ done (3a) |
+| D16 | Login = JSON (Step 4a) | Flask `POST /login` form + HTML redirect / 403 page tha, isliye "1:1 JSON" possible nahi. Naya: `POST /api/auth/login` body `{"username","password"}` → `200 {"success":true}`; galat / missing / khaali credentials → `403 {"success":false,"error":"Access Denied"}` (missing field par 400 nahi, Flask jaisa 403); 10/min/IP. Flask ka `GET /login` page ab SPA route `/login` (D10); `GET /api/auth/login` → 405. | ✅ default (badalna ho toh bol) |
+| D17 | Support-handoff = browser GET (4a) | `GET /api/auth/support-handoff/{token}`: success → **302 → `/`** + `client_session` cookie (Flask jaisa); invalid / used / expired (>60 s) → **403 JSON** `This support link is invalid or has expired.` (Flask login.html ka 403 page dikhata tha). | ✅ default |
+| D18 | Logout (4a) | **GET rakha (1:1)**: POST karte toh expired / suspended shop ka logout write-block se 403 ho jaata. Response `{"success":true,"return_token":<string ya null>}` — support mode mein `return_token` Flask ke `redirect(superadmin.consume_return_token)` ki jagah; use consume karne wala endpoint Step 6b mein banega (URL abhi tay nahi). Not logged in → 403 (Flask guard jaisa). | ✅ default |
+| D19 | Test-compat model fix (4a) | `SupportHandoff.is_expired` / `ReturnHandoff.is_expired` ab naive datetime ko UTC maante hain (`models/platform.py:_age_seconds`). Postgres par behaviour **same**; SQLite (tests) naive datetime lautata hai → pehle `TypeError`. Schema change nahi (D9 safe). | ✅ done (4a) |
 
 ---
 
@@ -80,17 +84,17 @@ Last updated: 2026-10-09 · Done: Step 0, Step 1 (+pytest), Step 2a–2c (models
 
 | Step | Router | Endpoints (line no.) | Status |
 |---|---|---|---|
-| 4a | auth | `POST /login` (207), `GET /support-handoff/<token>` (235), `GET /logout` (260) | ⬜ |
+| 4a | auth | `POST /login` (207), `GET /support-handoff/<token>` (235), `GET /logout` (260) → `backend/app/routers/auth.py` (`/api/auth/*`, D16–D18) | ✅ (tests `test_client_auth.py`, 27 — **unrun**) |
 | 4b | settings | `GET/POST /api/settings` (363, 372) | ⬜ |
 | 4c | suppliers | list/get/create/update/delete (473–554) | ⬜ |
-| 4d | products | list/get/create/update/delete, `/barcode/<code>`, `/generate-barcode` (634–721) | ⬜ |
+| 4d | products | list/get/create/update/delete, `/barcode/<code>`, `/generate-barcode` (634–721) — **delete: dusre shop ki id → 404 (D14, alag bugfix note)** | ⬜ |
 | 4e | purchases | `GET,POST /api/purchases` (740, 750), `POST /api/purchases/bulk` (830, OCR-assisted, **creates/tops up batches**) | ⬜ |
 | 4f | batches | `GET /api/products/<id>/batches` (1069) | ⬜ |
 | 4g | expiring stock | `GET /api/reports/expiring-stock` (1091) | ⬜ |
 | 4h | purchase returns | `GET,POST /api/purchase-returns` (1139, 1150), `PUT /api/purchase-returns/<id>` (1204) | ⬜ |
 | 4i | billing core | `GET /api/billing/new-invoice-no` (1229), `POST /api/sales` (1238 — row locks, **FEFO batch draw-down**, discount/GST/profit math, split payments) | ⬜ |
 | 4j | sales read | `GET /api/sales` (1374), `GET /api/sales/<id>` (1393) | ⬜ |
-| 4k | refunds | `POST /api/sales/<id>/refund` (1750 — negative `REF-` invoice, pro-rated, restock, **batch restock**) | ⬜ |
+| 4k | refunds | `POST /api/sales/<id>/refund` (1750 — negative `REF-` invoice, pro-rated, restock) — **batch `qty_remaining` restock = D13 (naya bugfix, alag note; Flask mein nahi hai)** | ⬜ |
 | 4l | due payments | `GET,POST /api/sales/<id>/payments` (1834, 1853) | ⬜ |
 | 4m | customers | `GET /api/customers` (1891), `/<phone>/ledger` (1919) | ⬜ |
 | 4n | drafts | `GET,POST /api/drafts`, `DELETE /api/drafts/<id>` (1693–1723) | ⬜ |
@@ -113,7 +117,7 @@ Last updated: 2026-10-09 · Done: Step 0, Step 1 (+pytest), Step 2a–2c (models
 | Step | Item | Status |
 |---|---|---|
 | 7a | Vite + React + TS scaffold, router (3 portals), `lib/api.ts` (cookies + CSRF header + `{success,error}`), status page | `frontend/` | ✅ (login / guards → 7b) |
-| 7b | Auth context, per-portal route guards, permission-aware UI | ⬜ |
+| 7b | Auth context, per-portal route guards, permission-aware UI — **note:** Flask `index()` (routes.py:351) template mein `permission_codes`, `is_owner`, `current_user_name`, `current_role_name` inject karta hai; SPA ko iske liye "who am I" endpoint chahiye (Flask mein 1:1 source nahi → design alag se). Login POST se pehle koi GET zaroori hai taaki `csrf_token` cookie mile. | ⬜ |
 | 7c | Layout shell, toast/error handling | ⬜ |
 
 ### Phase 5 — Client portal UI (`app/templates/client/index.html`, **3,325 lines**, vanilla-JS SPA)
@@ -171,7 +175,39 @@ Last updated: 2026-10-09 · Done: Step 0, Step 1 (+pytest), Step 2a–2c (models
 | 2026-10-08 | Step 1: `config.py`, `database.py`, `main.py` (latest behaviour ke saath). |
 | 2026-10-08 | Step 2a–2c: 3 model files port (24 models). Verify: source ke saath class / table / column / relationship list **identical** (AST compare) + `py_compile`. **Runtime test nahi hua** — sandbox mein SQLAlchemy/FastAPI nahi hai. |
 | 2026-10-09 | **Step 3a–3g (core auth)** done: `core/{session,auth,deps,tenancy,audit,provisioning,csrf,ratelimit}.py`, `main.py` → `create_app()`, `scripts/{seed,backfill_role_permissions}.py`. Sandbox mein verify: `pytest` **60 passed** (SQLite in-memory), mutation check (4 jaan-boojh ke bugs → tests fail), real `uvicorn` + `scripts.seed` smoke run, purane Flask-Bcrypt hash ka verify, `npm run typecheck` + `npm run build` OK. **Postgres par nahi chala** (sandbox mein Postgres nahi). |
+| 2026-10-10 | **Step 4a (client auth router)** done: `backend/app/routers/auth.py` (login / support-handoff / logout), `main.py` mein `include_router`, `models/platform.py:_age_seconds` (D19), `tests/test_client_auth.py` (27 test items). Decisions D13 / D14 locked (haan), D16–D19 add. Sandbox verify: `py_compile` OK, saare `app.*` imports source se resolve (AST check), unused-import check clean, `_age_seconds` ka logic plain Python mein check. **Chala NAHI (sandbox mein network / pip nahi — fastapi, sqlalchemy, pytest install nahi ho sake):** `pytest` (naye 27 + purane 60), `uvicorn` smoke, Postgres, rate-limit test (slowapi ke `limiter.enabled` toggle par tika hai — fail ho toh batao). |
 | 2026-10-08 | Decisions D1–D4 locked (user ne bola "jo best ho") + D10–D12 add. Setup zip: pytest tests, React+Vite+TS scaffold, `MIGRATION_README.md`. `api.ts` TS-typecheck OK (strict); Python `py_compile` OK. **Runtime tests / React build sandbox mein nahi hue** (SQLAlchemy/FastAPI/npm packages unavailable). |
 
 ## 6. Run (Windows PowerShell)
 Dono servers ek saath: `MIGRATION_README.md`. Details: `backend/README.md`, `frontend/README.md`.
+
+## 7. Commit message format
+Ek session = ek commit. Format:
+```
+migrate(step-<N>): <module ka chhota naam>
+
+- <kya port hua: file -> file>
+- Bugfix (decided, 1:1 se alag): <D-number — kya>      # sirf agar koi ho
+- Tests: <kitne naye>, run: <chala / NAHI chala + wajah>
+Decisions: <locked / nayi D-numbers>
+Docs: PROJECT_DOCS.md changelog + MIGRATION_TRACKER.md
+```
+(Yeh format pehle tracker mein likha hi nahi tha — 2026-10-10 ko yahan add kiya.)
+
+## 8. Commits
+| Commit | Date | Kya | Note |
+|---|---|---|---|
+| `730c746` | (push date maloom nahi) | Last pushed commit; `repo_730c746.zip` ki state = Done: Step 0, 1, 2a–2c, 3a–3g, 7a (tracker ke hisaab se) | zip ke comment mein full id `730c7462e56f4648fa16f7bc1767924aeafa631c` (git archive) hai; `.git` folder nahi, isliye files git se diff nahi kiye |
+| *pending commit* | 2026-10-10 | Step 4a + D13 / D14 locked + D16–D19 + PROJECT_DOCS update | commit karne ke baad is row mein asli id daal do |
+
+Commit message (pending, Step 4a):
+```
+migrate(step-4a): client auth router (login, support-handoff, logout)
+
+- backend/app/routers/auth.py: POST /api/auth/login, GET /api/auth/support-handoff/{token}, GET /api/auth/logout (Flask client/routes.py login / consume_support_token / logout)
+- main.py: include auth router
+- models/platform.py: handoff is_expired treats naive datetimes as UTC (Postgres behaviour unchanged; test-compat, D19)
+- Tests: +27 (tests/test_client_auth.py), run: NOT run in sandbox (no network) - expected 87 total
+Decisions: D13/D14 locked; D16-D19 added
+Docs: PROJECT_DOCS.md changelog + MIGRATION_TRACKER.md + backend/README.md
+```

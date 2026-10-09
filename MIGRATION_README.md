@@ -44,7 +44,7 @@ Browser: http://localhost:5173
 | # | Command / URL | Expected |
 |---|---|---|
 | 1 | `python -m scripts.check_models` | `Mappers OK` + `No differences found.` |
-| 2 | `pytest` | `60 passed` (Step 3 ke baad; pehle 7) |
+| 2 | `pytest` | `87 passed` (Step 4a ke baad; Step 3 ke baad 60, pehle 7) — naye 27 abhi tak chale nahi |
 | 3 | http://localhost:8000/healthz | `{"status":"ok"}` |
 | 4 | http://localhost:5173 | green badge "backend OK" |
 

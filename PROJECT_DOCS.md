@@ -5,22 +5,25 @@
 > **Not read on purpose:** `.env` (a real `.env` is present in the Flask zip; only the variable *names* were listed, never the values).
 > **Conventions:** `file:function (Lnn)` = source reference (paths relative to the zip root of the project it belongs to; Flask = `billing_app_full/`, FastAPI = `backend/`). **UNVERIFIED** = could not be confirmed from code alone (needs a running Postgres / browser / production). Where a statement comes from the tracker rather than from code, it says so.
 
+> **Updated:** 2026-10-10 (UPDATE run — only what changed is edited; see the top Changelog entry) · **Base = last pushed commit `730c746`** (given by the user; the zip's archive comment reads `730c7462e56f4648fa16f7bc1767924aeafa631c`, i.e. it is a `git archive` of that commit; there is no `.git` folder, so files were not diffed against git) · **This session's code: pending commit** · **Inputs this run:** `repo_730c746.zip` (new backend + frontend + tracker + this file), `billing_app_full.zip` (legacy Flask, read-only source of truth). `.env` files were not opened.
+
 ## Changelog
 
 | Date | Commit | What changed |
 |---|---|---|
+| 2026-10-10 | base `730c746` · this session: **pending commit** | **Step 4a — client auth router.** NEW: `backend/app/routers/auth.py` (`POST /api/auth/login`, `GET /api/auth/support-handoff/{token}`, `GET /api/auth/logout`) wired in `backend/app/main.py:create_app`; `backend/tests/test_client_auth.py` (27 test items, **not run** — no network in the sandbox, so expected total 87 is UNVERIFIED). CHANGED: `backend/app/models/platform.py` (`_age_seconds`; `SupportHandoff.is_expired` / `ReturnHandoff.is_expired` accept naive datetimes — Postgres behaviour unchanged), `backend/README.md`, `MIGRATION_README.md` (pytest count). DECIDED (user): D13 refund restores `product_batches.qty_remaining` (to be built in 4k as a separate bugfix), D14 foreign-id product delete → 404 (4d). NEW defaults: D16–D19 (tracker §2). Doc sections touched: header, "incomplete" table, §2.2, §4.1, §4.2, §5 intro + 5.1 + **new 5.4**, §9.2, §10.1 (K2, K9, K14 notes; **new K20–K22**), §10.3, §11, Appendix A (**new A11–A14**). |
 | 2026-10-09 | not provided | **First version of this document.** Covers the whole legacy Flask app and the new FastAPI/React code as of **Step 3 (core auth) complete**. New in the FastAPI code since the tracker's previous state: `backend/app/core/{session,auth,deps,tenancy,audit,provisioning,csrf,ratelimit}.py`, `main.py` turned into a `create_app()` factory with session/CSRF/rate-limit middleware, `scripts/seed.py`, `scripts/backfill_role_permissions.py`, 53 new tests (60 total). |
 
 ## What is incomplete / missing in the inputs (read this first)
 
 | Section | Problem |
 |---|---|
-| Commit id | Not provided → changelog shows "not provided". |
+| Commit id | **Updated 2026-10-10:** base commit `730c746` provided by the user and matches the zip's archive comment (`730c7462e56f…`); no `.git` folder, so files were not diffed against git. This session's code has no commit yet ("pending commit"). |
 | §2 deployment tiers | Only the cloud tier (`Procfile`: gunicorn) exists in code. "single-counter / LAN offline" tiers appear only in `MIGRATION_TRACKER.md` (D7, W7); `run_offline.py` is **not** in the zip (grep: no match) → **UNVERIFIED**. |
 | §5 request/response details | Fully written out for the money-critical endpoints (login, billing, refund, payments, purchase returns, expiring stock, backup). For the remaining ~80 route rows only method / path / permission / source / test-mention are listed; their JSON shapes are **not exhaustively documented yet** — read the cited function. |
 | §5 "test?" column | Heuristic: "yes" = the path string appears somewhere in `tests/`. It does not prove the behaviour is asserted. |
 | §7 | JS function names are "nearest preceding named function" (heuristic); **line numbers are authoritative**. HTTP method is inferred from a nearby `method:` option. |
-| FastAPI endpoints | None exist yet except `GET /healthz`; every other row in §5 is **Flask only**. |
+| FastAPI endpoints | `GET /healthz` + the 3 auth routes of Step 4a (§5.4, **tests not run**); every other row in §5 is **Flask only**. |
 | Anything needing a running system | Postgres behaviour (`ON CONFLICT`, `to_char`, locks), concurrency, browser UI, OCR, voice billing, Redis rate limiting → **UNVERIFIED**. |
 
 ---
@@ -65,7 +68,7 @@ copy .env.example .env          # fill SECRET_KEY, DATABASE_URL, APP_ENV
 python -m scripts.check_models  # models vs real DB (Postgres only)
 python -m scripts.seed          # only on a fresh DB / no Super Admin yet
 uvicorn app.main:app --reload --port 8000
-pytest                          # 60 tests, in-memory SQLite, never touches your DB
+pytest                          # 87 expected (60 + 27 new in 4a — the 27 not run yet), in-memory SQLite, never touches your DB
 ```
 ### 2.3 New frontend (`frontend/`)
 ```
@@ -475,6 +478,7 @@ Local `.env` names found in the Flask zip: `DATABASE_URL`, `REDIS_URL`, `SECRET_
 | Client | `POST /login` form, `app/client/routes.py:login` (L209), limited **10/min per IP** | Looks up **all active `tenant_users` with that username across all shops** and takes the first whose bcrypt hash matches. Fail → flash "Access Denied", HTTP 403. Success → `start_client_session`, writes `AuditLog(action="user.login")`, sets `last_login_at`. |
 | Support mode entry | `GET /support-handoff/<token>`, `consume_support_token` (L236) | Token must exist, unused, `< 60 s` old; marks `used_at`, writes `AuditLog("user.login_support_mode")`, starts a client session and sets `support_mode`, `acting_super_admin_id`, `acting_super_admin_username` in the session. |
 | Super Admin / Sales | `app/superadmin/routes.py`, `app/sales/routes.py` (login routes) | Same pattern with their own cookie. Details **not re-documented** (see §5 tables). |
+| Client — **FastAPI (Step 4a)** | `backend/app/routers/auth.py:login`, `consume_support_token`, `logout` | Same logic as the three Flask rows above, as a JSON API under `/api/auth/*`. Differences (D16–D18) and contracts: §5.4. Tests exist but were **not run** this session. |
 
 ### 4.2 Session rules
 | Rule | Flask | FastAPI (new, Step 3) |
@@ -486,7 +490,7 @@ Local `.env` names found in the Flask zip: `DATABASE_URL`, `REDIS_URL`, `SECRET_
 | Portal tag | `session["portal"]` checked by decorators | same, `core/auth.py:session_belongs_to` |
 | Password hashing | Flask-Bcrypt (`$2b$12$…`) | `bcrypt` package; verifies old hashes as-is (test `test_old_flask_bcrypt_hash_still_verifies`); input truncated to 72 bytes because bcrypt ≥ 5 raises on longer |
 | CSRF | Flask-WTF `CSRFProtect` (all POST) | signed double-submit cookie `csrf_token` + header `X-CSRF-Token` on POST/PUT/PATCH/DELETE; failure = 400 `{"success": false, "error": "Your session security token expired…"}` (`core/csrf.py`) |
-| Rate limit | Flask-Limiter: default `200 per hour`, login `10 per minute`, `/healthz` exempt | slowapi, same numbers (`core/ratelimit.py`, `config.py: ratelimit_default/login`); login-route decorator is applied when the login router is written (Step 4a) |
+| Rate limit | Flask-Limiter: default `200 per hour`, login `10 per minute`, `/healthz` exempt | slowapi, same numbers (`core/ratelimit.py`, `config.py: ratelimit_default/login`); login route: `@limiter.limit(settings.ratelimit_login)` on `backend/app/routers/auth.py:login` (Step 4a); the only test for it (`test_login_is_rate_limited_10_per_minute`) toggles `limiter.enabled` and is **not run** |
 | Old Flask cookies | — | **not accepted** by the new signer → everyone logs in once after cutover |
 
 ### 4.3 Guards (what protects a request)
@@ -530,7 +534,7 @@ Code = `module.lower() + "." + action`. 17 modules / 47 permissions:
 
 ## 5. API reference
 
-**Status of every endpoint below: Flask only.** FastAPI currently exposes exactly one: `GET /healthz` (`backend/app/main.py:healthz`, rate-limit exempt, runs `SELECT 1`, 200 `{"status":"ok"}` / 503 on DB failure; test: `tests/test_foundation.py`). Auth for the client portal = the `before_request` guard (§4.3) for every route except `/login` and `/support-handoff/<token>`; the column "auth / permission" shows the *extra* `@permission_required` code (`—` = only "logged in"). Frontend sends/expects `{"success": bool, "error": str}`; Flask returns **HTML** for guard failures (`abort(403)`), FastAPI will always return JSON (tracker D5).
+**Status of every endpoint below: Flask only, except the three auth routes ported in Step 4a (§5.4).** FastAPI currently exposes four: `GET /healthz` (`backend/app/main.py:healthz`, rate-limit exempt, runs `SELECT 1`, 200 `{"status":"ok"}` / 503 on DB failure; test: `tests/test_foundation.py`) and `/api/auth/login`, `/api/auth/support-handoff/{token}`, `/api/auth/logout` (§5.4). Auth for the client portal = the `before_request` guard (§4.3) for every route except `/login` and `/support-handoff/<token>`; the column "auth / permission" shows the *extra* `@permission_required` code (`—` = only "logged in"). Frontend sends/expects `{"success": bool, "error": str}`; Flask returns **HTML** for guard failures (`abort(403)`), FastAPI will always return JSON (tracker D5).
 
 ### 5.0 Generated route inventory (from the Flask AST)
 
@@ -650,7 +654,7 @@ Code = `module.lower() + "." + action`. 17 modules / 47 permissions:
 
 ### 5.1 Detailed contracts (money-critical endpoints)
 
-**`POST /login`** — `app/client/routes.py:login` (L209) · rate limit 10/min/IP · form fields `username`, `password` · success: 302 → `/`, DB: `audit_logs` row `user.login`, `tenant_users.last_login_at` · errors: 403 HTML "Access Denied" · test: yes (`tests/test_auth.py`).
+**`POST /login`** — `app/client/routes.py:login` (L209) · rate limit 10/min/IP · form fields `username`, `password` · success: 302 → `/`, DB: `audit_logs` row `user.login`, `tenant_users.last_login_at` · errors: 403 HTML "Access Denied" · test: yes (`tests/test_auth.py`). **FastAPI port: §5.4 (JSON; differences listed there).**
 
 **`POST /api/sales`** — `api_create_sale` (L1240) · perm `billing.create`
 - Request: `items:[{product_id, quantity}]`, `discount_type` (`"amount"` default | `"percent"`), `discount_value` (or legacy `discount`), `gst_percent`, `customer_name`, `customer_phone`, `payment_mode` (default `"Cash"`), `payment_splits:[{mode, amount}]`, `is_due` (bool).
@@ -684,6 +688,17 @@ All remaining rows in §5.0: contract = read the cited function; behaviour summa
 | Audit | `log_tenant_action(db, ctx, request, action, details)` — labels support-mode actions with the real Super Admin | `core/audit.py` | same file |
 | Provisioning | `create_client_with_owner(...)` — 4 roles × all permissions + Owner + `client.create` platform audit; accepts ISO-string expiry | `core/provisioning.py` | same file |
 | Scripts | `python -m scripts.seed`, `python -m scripts.backfill_role_permissions [--dry-run]` | `backend/scripts/` | `test_scripts.py` |
+
+### 5.4 FastAPI client auth (Step 4a) — `backend/app/routers/auth.py`
+Cookie: all three paths are outside `/api/superadmin` and `/api/sales-exec`, so `core/session.py:cookie_name_for_path` selects `client_session`. CSRF header is required on the POST in production (`core/csrf.py`); it is off when `APP_ENV=testing`.
+
+| Endpoint | Contract (from code) | Flask source | Differences vs Flask |
+|---|---|---|---|
+| `POST /api/auth/login` — `routers/auth.py:login` | JSON `{username?, password?}` (missing → empty string); username `.strip()`ped; candidates = every `tenant_users` row with that username and `status="active"`; first whose bcrypt hash matches (`core/auth.py:verify_password`) logs in → `200 {"success": true}` + `client_session` cookie, `AuditLog(action="user.login", ip)`, `last_login_at`. No match → `403 {"success": false, "error": "Access Denied"}` (same for unknown user and wrong password). Rate limit `settings.ratelimit_login` = 10/min/IP. | `client/routes.py:login` (L209) | JSON body instead of a form; no redirect / HTML page; `GET` → 405 (D16). A non-string `username`/`password` value is rejected by request validation (400) — behaviour depends on the pydantic version, **UNVERIFIED**. |
+| `GET /api/auth/support-handoff/{token}` — `consume_support_token` | Token row must exist, `used_at is None`, `is_expired` false (60 s, `models/platform.py:SupportHandoff.is_expired`). Then: `used_at = now`, `AuditLog("user.login_support_mode", label "Super Admin '<name>' (Support Mode)", details with admin id)`, commit, new client session + `support_mode`, `acting_super_admin_id`, `acting_super_admin_username` → `302 /`. Else `403 {"success": false, "error": "This support link is invalid or has expired."}`. | `client/routes.py:consume_support_token` (L236) | Failure is JSON 403 (Flask rendered `login.html` with 403) — D17. Not atomic, same as Flask (K20). |
+| `GET /api/auth/logout` — `logout` | Needs a valid client session (`core/deps.py:require_client`, so not-logged-in → 403 and logout stays allowed for expired / suspended shops because it is a GET). Writes `AuditLog("user.logout")` or `("user.logout_support_mode", label "Super Admin '<name>' (Support Mode)")`; in support mode with an `acting_super_admin_id` also inserts a `ReturnHandoff` token; commit; session cleared → `{"success": true, "return_token": <string or null>}`. | `client/routes.py:logout` (L261) | No redirect; the token is returned in JSON instead of redirecting to `superadmin.consume_return_token` (D18). The endpoint that consumes `return_token` does not exist yet (Step 6b). |
+
+Tests: `backend/tests/test_client_auth.py` — 27 test items (parity port of Flask `tests/test_auth.py` scenarios + same-username-in-two-shops, audit rows, support-handoff happy / reuse / expired / unknown, support-mode logout, expired-tenant login/logout, rate limit, `is_expired` naive/aware). **Not run** (sandbox had no network → no fastapi / sqlalchemy / pytest). Not covered: Postgres, the real `Secure` cookie flag in production, concurrent token consumption.
 
 ---
 
@@ -838,7 +853,7 @@ No page calls any business API yet (none exist in FastAPI). Verified in sandbox:
 | `test_tenant_isolation.py` | 7 | one shop cannot read/modify another's data |
 **Known failing (from `.pytest_cache/v/cache/lastfailed` shipped in the zip):** `test_tenant_isolation.py::test_b_cannot_edit_or_delete_a_product_by_guessing_its_id` — expects 404, code returns 200 `{"success": true}` (§10 K9). I did not run the Flask suite (only the cache was read) → whether it still fails today is UNVERIFIED.
 
-### 9.2 New FastAPI suite (`backend/tests/`, **60 tests — run in this session: 60 passed**, in-memory SQLite)
+### 9.2 New FastAPI suite (`backend/tests/`) — **60 tests passed when last run (2026-10-09 session, in-memory SQLite); +27 added in Step 4a = 87 expected, the 27 NOT run yet**
 | File | Tests | Covers |
 |---|---|---|
 | `test_foundation.py` | 4 | `/healthz`, JSON error contract, security headers |
@@ -848,6 +863,7 @@ No page calls any business API yet (none exist in FastAPI). Verified in sandbox:
 | `test_core_tenancy_audit_provisioning.py` | 10 | tenant scoping, audit + support label, provisioning (roles/perms/owner/audit), same username in two shops |
 | `test_csrf_ratelimit.py` | 12 | signed double-submit CSRF, 429 JSON, healthz exempt |
 | `test_scripts.py` | 4 | seed idempotent, backfill (dry-run, only empty non-Owner roles) |
+| `test_client_auth.py` | 27 *(26 functions, one parametrized ×2; **not run**)* | Step 4a: login / logout / support-handoff (see §5.4) |
 Mutation check done once: 4 deliberate bugs (force-logout off, write-block off, portal check off, absolute timeout off) each made ≥1 test fail.
 
 ### 9.3 NOT covered by any test
@@ -863,24 +879,27 @@ Severity: **H** = data loss / wrong money / security hole · **M** = wrong behav
 | # | Sev | Issue | Source |
 |---|---|---|---|
 | K1 | **H** | **Backup import wipes sales history.** It deletes Sale/SaleItem/SalePayment/Purchase/DraftBill/Product/Supplier/Setting of the tenant and restores only products, suppliers, settings. Batches are lost with products. | `client/routes.py:backup_import` (L1638) |
-| K2 | **H** | **Refund does not restore batch stock** (`product_batches.qty_remaining`), only `products.stock_qty` → batch totals and product total drift apart. **A sale can be refunded repeatedly:** the cap is "≤ original quantity" per request, with no record of what was already refunded; payments/`amount_paid` are not adjusted. (Tracker 4k assumed "batch restock" — see Appendix A.) | `api_refund_sale` (L1752) |
+| K2 | **H** | **Refund does not restore batch stock** (`product_batches.qty_remaining`), only `products.stock_qty` → batch totals and product total drift apart. **A sale can be refunded repeatedly:** the cap is "≤ original quantity" per request, with no record of what was already refunded; payments/`amount_paid` are not adjusted. (Tracker 4k assumed "batch restock" — see Appendix A.) **Decision 2026-10-10 (D13): the batch part will be fixed in the port (step 4k, noted as a separate bugfix); the repeat-refund / payments part is still undecided.** | `api_refund_sale` (L1752) |
 | K3 | **H** | **Oversell with duplicate cart lines:** stock is checked per line before anything is decremented, so the same product twice in one cart can exceed stock. | `api_create_sale` (L1240) |
 | K4 | M | **Invoice number race** — no lock; concurrent bills can collide → `UNIQUE(client_id, invoice_no)` violation → generic 500. UNVERIFIED under load. | `generate_invoice_no` (L191) |
 | K5 | M | **Expired batches are sold normally** — FEFO does not skip `expiry_date < today`; only the report flags them. | `consume_batches_fefo` (L133) |
 | K6 | M | **GST is one sale-level percent from the request**; per-item `item_gst_percent` is stored but unused; client can send any `gst_percent`. | `api_create_sale` |
 | K7 | M | Paid sale with split payments that sum to **less than** `grand_total` is still `status="paid"` (amount_paid = sum of splits). | `api_create_sale` |
 | K8 | M | **23 of 47 catalog permissions are never enforced**: `billing.view/print/whatsapp_invoice`, `inventory.view`, `supplier.view`, `customer.*`, `discount.apply`, `gst.edit`, `price_editing.edit`, `barcode.*`, `import.use`, `reports.expense`, `settings.view`, `repair_module.*`, `warranty_module.*`. A role without e.g. `discount.apply` can still give discounts. Every `GET /api/products|suppliers|customers|sales|…` is open to any logged-in user. | `grep permission_required` over `app/` |
-| K9 | M | Cross-tenant `DELETE /api/products/<id>` by a guessed id returns **200 success** (nothing is deleted) — the test expects 404. | `api_delete_product` (L723), `tests/test_tenant_isolation.py` |
+| K9 | M | Cross-tenant `DELETE /api/products/<id>` by a guessed id returns **200 success** (nothing is deleted) — the test expects 404. **Decision 2026-10-10 (D14): the port returns 404 (step 4d).** | `api_delete_product` (L723), `tests/test_tenant_isolation.py` |
 | K10 | M | **New permissions are not granted to existing roles.** `Permission.seed_defaults` adds `purchase.*` / `reports.expiry` etc. to the catalog, but `backfill_role_permissions` only fills roles that have **zero** permissions → Managers/Cashiers of already-configured shops can get 403 on the new endpoints. UNVERIFIED (needs a real DB). | `scripts/backfill_role_permissions.py`, `models/tenant.py:Permission.seed_defaults` |
 | K11 | M | `Client.status == "expired"` branches in renew/extend are dead (status is never set to `expired`; expiry is computed). | `sales/routes.py:renew_subscription` L245, `superadmin/routes.py:extend_subscription` L265 |
 | K12 | M | `superadmin/routes.py:delete_client` relies on cascades that the migrations do not create (`roles`, products, … have FKs to `clients` without ON DELETE) → likely 500 / FK error for any real client. UNVERIFIED. | `delete_client` L326 |
 | K13 | M | **Broadcasts are created but never shown** — no consumer in the client portal. | grep: only `superadmin/routes.py:broadcasts` + model |
-| K14 | M | Client login matches by username across **all** shops and accepts the first matching password (two shops with the same username + password are indistinguishable). | `client/routes.py:login` (L209) |
+| K14 | M | Client login matches by username across **all** shops and accepts the first matching password (two shops with the same username + password are indistinguishable). **Ported 1:1 in Step 4a** (`routers/auth.py:login`, test `test_same_username_in_two_shops_password_decides_which_shop`). | `client/routes.py:login` (L209) |
 | K15 | M | `func.to_char` (3 uses) makes the monthly report PostgreSQL-only → the port's SQLite tests need a dialect switch for `api_monthly_sales`. | `client/routes.py` L1484-1493 |
 | K16 | M | Alembic baseline is broken (initial revision creates no tables). | `MIGRATION_BASELINE.md`, tracker W6 |
 | K17 | L | **No audit-log row** for: create sale, create supplier, create product, bulk purchase (update/delete/refund/payment/return/single purchase/settings do log). | `api_create_sale`, `api_add_supplier`, `api_add_product`, `api_add_purchase_bulk` (AST check) |
 | K18 | L | `Config.EXPIRY_NOTIFY_DAYS` unused; backup file name still `mobileshop-backup-…`; legacy `imei`/`warranty_months` fields. | `config.py` L66, `backup_export`, tracker W4 |
 | K19 | L | Guard failures (`abort(403)`) are HTML pages while the SPA expects JSON (fixed by design in FastAPI, tracker D5). | `_require_client_login` |
+| K20 | M | **Support-handoff token is not consumed atomically** — read `used_at is None`, then write, no row lock → two simultaneous requests with the same token can both succeed. Ported 1:1 (not changed). Not reproduced → UNVERIFIED. | `client/routes.py:consume_support_token` (L236), `routers/auth.py:consume_support_token` |
+| K21 | L | **Logout is a state-changing GET** → a third-party page can log a user out (SameSite=Lax cookies are sent on top-level GET navigations; CSRF protection only covers POST/PUT/PATCH/DELETE). Kept as GET on purpose (D18). | `client/routes.py:logout` (L261), `routers/auth.py:logout`, `core/csrf.py:UNSAFE_METHODS` |
+| K22 | L | **Login timing differs for unknown usernames** — with no candidate row no bcrypt check runs, so the response is faster than for a wrong password; the "same response" tests compare status/body only. Evident from code, not measured → UNVERIFIED. | `client/routes.py:login` (L209), `routers/auth.py:login` |
 
 ### 10.2 Security notes (what exists)
 - Passwords: bcrypt cost 12 (`core/auth.py:hash_password`); input capped to 72 bytes.
@@ -892,15 +911,15 @@ Severity: **H** = data loss / wrong money / security hole · **M** = wrong behav
 - Docs/OpenAPI exposed only when `APP_ENV=development`.
 
 ### 10.3 TODO (from tracker + this review)
-1. Decide D13 (refund batch restock), D14 (404 vs 200 on foreign-id delete), K1 (make import non-destructive or warn), K3/K5/K7 behaviour before porting billing (Step 4i).
+1. D13 (refund batch restock) and D14 (404 on foreign-id delete) are **decided** (2026-10-10; built in 4k / 4d). Still open: K1 (make import non-destructive or warn), K3/K5/K7 behaviour before porting billing (Step 4i), the repeat-refund part of K2.
 2. Run `python -m scripts.check_models` against the real Postgres and send the output (tracker 2c✔).
-3. Step 4a onwards (client routers), then tests for billing math/FEFO/refunds on PostgreSQL.
+3. Run the Step 4a tests + login smoke test (`backend/README.md` §1d), then Step 4b onwards (client routers), then tests for billing math/FEFO/refunds on PostgreSQL.
 4. Alembic for the new backend (2d), fix baseline (W6).
 5. Rotate secrets (W1), commit the zip contents to git (W5).
 
 ---
 
-## 11. Migration status (Flask → FastAPI / React) — synced with `MIGRATION_TRACKER.md` (updated 2026-10-09)
+## 11. Migration status (Flask → FastAPI / React) — synced with `MIGRATION_TRACKER.md` (updated 2026-10-10)
 
 | Phase | Step | Status | Verified how |
 |---|---|---|---|
@@ -908,15 +927,16 @@ Severity: **H** = data loss / wrong money / security hole · **M** = wrong behav
 | | 2a–2c models (24 tables) | ✅ | diff vs Flask models; `test_models.py`; **real Postgres check (`check_models`) not run** ⚠️ |
 | | 2d Alembic for new backend | ⬜ | — |
 | | **3a–3g core auth** (session, auth, deps, tenancy, audit, provisioning, CSRF, rate limit, seed, backfill) | ✅ | 53 new tests, mutation check, uvicorn smoke run, old Flask bcrypt hash verified, prod guard verified. **Not run on Postgres / Redis** |
-| 2 Client API | 4a–4r (48 client-portal routes), 5a–5b employees/roles (10 routes) | ⬜ | **Next: Step 4a** (login/logout/support-handoff) |
+| 2 Client API | **4a** auth router (login / support-handoff / logout) | ✅ code | `py_compile` + static import check only; **its 27 tests are written but NOT run** (no network in sandbox); not run on Postgres |
+| | 4b–4r (remaining client-portal routes), 5a–5b employees/roles (10 routes) | ⬜ | **Next: Step 4b** (settings) |
 | 3 Admin API | 6a Sales exec, 6b Super Admin | ⬜ | — |
 | 4 React foundation | 7a scaffold ✅ (typecheck + build verified) · 7b auth/guards ⬜ · 7c layout ⬜ | | |
 | 5 Client UI | 8a–8m | ⬜ | — |
 | 6 Admin UI | 9a–9b | ⬜ | — |
 | 7 Cutover | 10a–10d | ⬜ | — |
 
-Endpoints migrated: **0 of 92 Flask route rows** (48 client portal + 10 staff/roles + 10 sales + 24 super admin, counted from the AST in §5.0); FastAPI-only: `GET /healthz`.
-Open decisions (tracker §2): **D13** refund batch restock, **D14** cross-tenant delete 404.
+Endpoints migrated: **3 of 92 Flask route rows** (48 client portal + 10 staff/roles + 10 sales + 24 super admin, counted from the AST in §5.0): login, support-handoff, logout (Step 4a, tests not run); FastAPI-only: `GET /healthz`.
+Decisions: **D13** (refund restores batch qty) and **D14** (foreign-id delete → 404) decided 2026-10-10; D16–D19 are defaults I chose in Step 4a, waiting for your OK (tracker §2).
 
 ---
 
@@ -939,3 +959,7 @@ See the table at the top of this document (newest entry first).
 | A8 | `Config.EXPIRY_NOTIFY_DAYS` | subscription expiry notification thresholds | not used anywhere in `app/` | `config.py` L66 |
 | A9 | `client/routes.py:backup_import` success message | "Backup restored (products & settings)" | also **deletes** sales/payments/purchases/drafts (not mentioned to the user) | `backup_import` (L1638) |
 | A10 | Permission catalog | 47 permissions | 23 are never enforced (K8) | `grep permission_required` |
+| A11 | The task text for this session | `MIGRATION_TRACKER.md` has a "section 7" with the commit-message format and a "section 8" for commit ids | The tracker in `repo_730c746.zip` ended at section 6; sections 7 and 8 did not exist. **Created now** (format is my proposal). | `MIGRATION_TRACKER.md` (`## 7`, `## 8`) |
+| A12 | Tracker step 4a ("`POST /api/auth/login`, support-handoff, logout") and D5 ("`/api/*` JSON shapes 1:1") | the login routes can be ported 1:1 | Flask login is a **form** POST that answers with a redirect or an HTML page (`GET /login` renders `login.html`; support-handoff failure also renders it; logout redirects). A JSON contract had to be designed → D16–D18. | `client/routes.py:login` (L209), `consume_support_token` (L236), `logout` (L261) |
+| A13 | §9.2 / §11 / `backend/README.md` / `MIGRATION_README.md` before this update | "60 passed" | That figure is from the previous session. This session could not run anything (no fastapi / sqlalchemy / pytest, no network); expected is now 87 = 60 + 27 and is **UNVERIFIED**. | this session's sandbox |
+| A14 | `backend/app/models/platform.py:SupportHandoff.is_expired` (and the identical Flask code, `billing_app_full/app/models/platform.py` L170) | `(_now() - created_at)` always works | Subtracts an aware datetime from `created_at`; SQLite returns **naive** datetimes for `DateTime(timezone=True)` → `TypeError` in tests; Postgres returns aware ones, so production was fine. Fixed in the new backend (`_age_seconds`, D19). Based on SQLAlchemy/SQLite behaviour — not reproduced here → UNVERIFIED. | `models/platform.py:_age_seconds` |

@@ -15,6 +15,14 @@ def _now():
     return datetime.now(timezone.utc)
 
 
+def _age_seconds(created_at):
+    """Seconds since created_at. SQLite (tests) returns naive datetimes even for DateTime(timezone=True);
+    Postgres returns aware ones — treat naive as UTC so both work (Postgres behaviour unchanged)."""
+    if created_at.tzinfo is None:
+        created_at = created_at.replace(tzinfo=timezone.utc)
+    return (_now() - created_at).total_seconds()
+
+
 def gen_client_code():
     """Short, human-shareable unique client identifier, e.g. CL-7F3A9B."""
     return "CL-" + uuid.uuid4().hex[:8].upper()
@@ -171,7 +179,7 @@ class SupportHandoff(Base):
 
     @property
     def is_expired(self):
-        return (_now() - self.created_at).total_seconds() > 60
+        return _age_seconds(self.created_at) > 60
 
 
 class ReturnHandoff(Base):
@@ -186,4 +194,4 @@ class ReturnHandoff(Base):
 
     @property
     def is_expired(self):
-        return (_now() - self.created_at).total_seconds() > 60
+        return _age_seconds(self.created_at) > 60
