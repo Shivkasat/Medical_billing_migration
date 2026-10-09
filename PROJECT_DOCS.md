@@ -1,0 +1,941 @@
+# PROJECT_DOCS — Pharmacy / Medical Billing SaaS
+
+> **Generated:** 2026-10-09 · **Commit id:** NOT PROVIDED (placeholder `<YAHAN COMMIT ID PASTE KARO>` was not replaced, and neither zip contains a `.git` folder) · **Mode:** FIRST RUN (no previous `PROJECT_DOCS.md` was attached)
+> **Inputs read:** `billing_app_full.zip` (legacy Flask, the source of truth for behaviour), `billing_initial_setup.zip` (new `backend/` FastAPI + `frontend/` React + `MIGRATION_TRACKER.md`).
+> **Not read on purpose:** `.env` (a real `.env` is present in the Flask zip; only the variable *names* were listed, never the values).
+> **Conventions:** `file:function (Lnn)` = source reference (paths relative to the zip root of the project it belongs to; Flask = `billing_app_full/`, FastAPI = `backend/`). **UNVERIFIED** = could not be confirmed from code alone (needs a running Postgres / browser / production). Where a statement comes from the tracker rather than from code, it says so.
+
+## Changelog
+
+| Date | Commit | What changed |
+|---|---|---|
+| 2026-10-09 | not provided | **First version of this document.** Covers the whole legacy Flask app and the new FastAPI/React code as of **Step 3 (core auth) complete**. New in the FastAPI code since the tracker's previous state: `backend/app/core/{session,auth,deps,tenancy,audit,provisioning,csrf,ratelimit}.py`, `main.py` turned into a `create_app()` factory with session/CSRF/rate-limit middleware, `scripts/seed.py`, `scripts/backfill_role_permissions.py`, 53 new tests (60 total). |
+
+## What is incomplete / missing in the inputs (read this first)
+
+| Section | Problem |
+|---|---|
+| Commit id | Not provided → changelog shows "not provided". |
+| §2 deployment tiers | Only the cloud tier (`Procfile`: gunicorn) exists in code. "single-counter / LAN offline" tiers appear only in `MIGRATION_TRACKER.md` (D7, W7); `run_offline.py` is **not** in the zip (grep: no match) → **UNVERIFIED**. |
+| §5 request/response details | Fully written out for the money-critical endpoints (login, billing, refund, payments, purchase returns, expiring stock, backup). For the remaining ~80 route rows only method / path / permission / source / test-mention are listed; their JSON shapes are **not exhaustively documented yet** — read the cited function. |
+| §5 "test?" column | Heuristic: "yes" = the path string appears somewhere in `tests/`. It does not prove the behaviour is asserted. |
+| §7 | JS function names are "nearest preceding named function" (heuristic); **line numbers are authoritative**. HTTP method is inferred from a nearby `method:` option. |
+| FastAPI endpoints | None exist yet except `GET /healthz`; every other row in §5 is **Flask only**. |
+| Anything needing a running system | Postgres behaviour (`ON CONFLICT`, `to_char`, locks), concurrency, browser UI, OCR, voice billing, Redis rate limiting → **UNVERIFIED**. |
+
+---
+
+## 1. Overview + architecture
+
+**What it is:** a multi-tenant SaaS for pharmacy/medical shops (invoice, stock with batch + expiry, purchases, returns, GST invoice, customers/dues, reports, backup). Legacy leftovers from a mobile-shop product still exist (`imei`, `warranty_months`, `Repair_Module`/`Warranty_Module` permissions) — `MIGRATION_TRACKER.md` W4.
+
+**Three portals** (Flask: `app/__init__.py:create_app` registers three blueprints, L105-107):
+
+| Portal | Who | URL (Flask) | URL (new API, tracker D10) | Session cookie |
+|---|---|---|---|---|
+| Client portal | Owner / Manager / Cashier / Worker of one shop | `/` (`client_bp`, no prefix: `app/client/routes.py` L45) | `/api/...` | `client_session` |
+| Super Admin | platform operator | `/superadmin` (`app/superadmin/routes.py` L36) | `/api/superadmin/...` | `sa_session` |
+| Sales Executive | sales reps who onboard clients | `/sales` (`app/sales/routes.py` L19) | `/api/sales-exec/...` (`/api/sales` is the *client's billing* route) | `sales_session` |
+
+Cookie names are chosen from the URL prefix: Flask `app/__init__.py:PortalAwareSessionInterface.get_cookie_name` (L20); FastAPI `backend/app/core/session.py:cookie_name_for_path`.
+
+**Multi-tenancy:** one shared Postgres schema. Every business table has `client_id` (FK → `clients.id`). Queries go through `scoped(Model)` / `create_for_tenant(Model, …)` (Flask `app/core/tenancy.py`; FastAPI `backend/app/core/tenancy.py:scoped/create_for_tenant/TenantScope`), which add `WHERE client_id = <logged-in tenant>` and stamp `client_id` on insert. Usernames are unique **per shop**, not globally (`tenant_users` UNIQUE(client_id, username), see §3).
+
+**Deployment tiers:**
+- Cloud / hosted: `Procfile` → `gunicorn wsgi:app --workers 4 --bind 0.0.0.0:$PORT --timeout 120` (Flask). FastAPI equivalent: `uvicorn app.main:app` (no Procfile written yet — tracker step 10b).
+- Offline single-counter / LAN: **UNVERIFIED** (tracker only; no code).
+
+**Stack:** Legacy: Flask + Flask-SQLAlchemy + Flask-Migrate (Alembic) + Flask-Bcrypt + Flask-WTF (CSRF) + Flask-Limiter (Redis) + Sentry; frontend = one 3,325-line vanilla-JS single page (`app/templates/client/index.html`) with Bootstrap + Tesseract.js from CDN. New: FastAPI + SQLAlchemy 2.0 (sync, psycopg2) + bcrypt + itsdangerous + slowapi; React 18 + Vite + TypeScript (strict) + React Router + TanStack Query + Bootstrap 5 (npm) (`frontend/package.json`).
+
+---
+
+## 2. Run / deploy
+
+### 2.1 Legacy Flask (`billing_app_full/`)
+- Entry: `wsgi.py` (`create_app(env=FLASK_ENV or "production")`); dev: `python wsgi.py` (port 5000, debug only if `FLASK_ENV=development`).
+- First-time DB: `python seed.py` (see §8 + §10 W6: the Alembic baseline is broken, schema comes from `db.create_all()`).
+- Tests: `pytest` (config: `pytest.ini`).
+
+### 2.2 New backend (`backend/`) — Windows PowerShell
+```
+cd backend
+python -m venv venv ; venv\Scripts\activate
+pip install -r requirements.txt -r requirements-dev.txt
+copy .env.example .env          # fill SECRET_KEY, DATABASE_URL, APP_ENV
+python -m scripts.check_models  # models vs real DB (Postgres only)
+python -m scripts.seed          # only on a fresh DB / no Super Admin yet
+uvicorn app.main:app --reload --port 8000
+pytest                          # 60 tests, in-memory SQLite, never touches your DB
+```
+### 2.3 New frontend (`frontend/`)
+```
+cd frontend ; npm install ; npm run dev     # http://localhost:5173, proxies /api and /healthz to :8000 (vite.config.ts)
+npm run typecheck ; npm run build           # -> frontend/dist
+```
+Production serving of `dist/` by FastAPI is **not built yet** (tracker 10a).
+
+### 2.4 Environment variables (names only — never values)
+
+| Variable | Used by | What it does | Source |
+|---|---|---|---|
+| `SECRET_KEY` | both (required) | signs session cookies; in FastAPI also signs the CSRF token | `config.py`; `backend/app/config.py` (`_REQUIRED_ENV`) |
+| `DATABASE_URL` | both (required) | SQLAlchemy URL; `postgres://` is normalised (`_normalize_db_url`) | `backend/app/config.py:_normalize_db_url` |
+| `APP_ENV` (fallback `FLASK_ENV`) | FastAPI / Flask | `development` / `production` / `testing`; testing → SQLite memory, CSRF + rate limit off, docs hidden otherwise | `backend/app/config.py` L71; `wsgi.py` |
+| `DB_POOL_SIZE`, `DB_MAX_OVERFLOW` | both | SQLAlchemy pool (defaults 5 / 10) | `config.py` L48-49; `backend/app/config.py` L82-83 |
+| `REDIS_URL` | both | rate-limit storage (default `memory://`) | `config.py` L70; `backend/app/config.py` L85 |
+| `ALLOW_MEMORY_RATELIMIT` | both | production refuses to start on `memory://` unless `true` | `app/__init__.py` L79; `backend/app/main.py:_check_production_guards` |
+| `SENTRY_DSN`, `SENTRY_ENVIRONMENT`, `SENTRY_TRACES_SAMPLE_RATE` | both | optional error reporting | `app/__init__.py` L36-49; `backend/app/main.py:_init_sentry` |
+| `DISABLE_SECURE_COOKIE` | Flask only | `true` = allow non-HTTPS session cookie in local dev | `config.py` L60 |
+| *(FastAPI)* cookie `Secure` flag | FastAPI | `= not debug` (no env var) | `backend/app/config.py` L84 |
+
+Local `.env` names found in the Flask zip: `DATABASE_URL`, `REDIS_URL`, `SECRET_KEY`, `SENTRY_DSN`. **That file is inside the zip and (per tracker W1) was committed to git — rotate the secrets.**
+
+---
+
+## 3. Data model
+24 tables (identical between Flask `app/models/*.py` and FastAPI `backend/app/models/*.py`: AST-compared by the previous session, re-checked here by diff). Generated from `Base.metadata` of the FastAPI models (`backend/app/models/{tenant,business,platform}.py`). Column defaults shown as `callable` are Python-side defaults (e.g. timestamps).
+
+**Relations (from FKs):** `clients.plan_id → subscription_plans`; `clients.sales_executive_id → sales_executives`; every tenant table `client_id → clients.id`; `tenant_users.role_id → roles`; `role_permissions(role_id, permission_id)` joins roles↔permissions; `sale_items.sale_id → sales`; `sale_payments.sale_id → sales`; `product_batches.product_id → products` (**ON DELETE CASCADE**); `purchases.batch_id → product_batches` (ON DELETE SET NULL); `purchase_returns.batch_id/product_id/supplier_id` (ON DELETE SET NULL, so history survives); `sale_items.sale_id` and `sale_payments.sale_id` ON DELETE CASCADE; `product_batches` UNIQUE(batch_no, client_id, product_id).
+
+**Derived values (not columns):** `Client.is_expired` = `today > subscription_expiry` (`models/platform.py:Client.is_expired`, L104); `SupportHandoff.is_expired` / `ReturnHandoff.is_expired` = older than **60 s** (L173, L188); `TenantUser.has_permission` (tenant.py L153).
+
+
+#### `broadcasts`
+| column | type | null | default | constraints |
+|---|---|---|---|---|
+| id | INTEGER | N |  | PK |
+| title | VARCHAR(200) | N |  |  |
+| message | TEXT | N |  |  |
+| audience | VARCHAR(20) | Y | all |  |
+| target_client_id | INTEGER | Y |  | FK→clients.id |
+| created_by_id | INTEGER | N |  |  |
+| created_at | DATETIME | Y | callable |  |
+| expires_at | DATETIME | Y |  |  |
+
+#### `clients`
+| column | type | null | default | constraints |
+|---|---|---|---|---|
+| id | INTEGER | N |  | PK |
+| client_code | VARCHAR(20) | N | callable | UNIQUE |
+| shop_name | VARCHAR(200) | N |  |  |
+| owner_name | VARCHAR(120) | N |  |  |
+| mobile | VARCHAR(20) | N |  |  |
+| email | VARCHAR(255) | Y |  |  |
+| address | TEXT | Y |  |  |
+| gst_number | VARCHAR(30) | Y |  |  |
+| plan_id | INTEGER | N |  | FK→subscription_plans.id |
+| subscription_expiry | DATE | N |  |  |
+| is_trial | BOOLEAN | Y | False |  |
+| status | VARCHAR(20) | N | active |  |
+| sales_executive_id | INTEGER | Y |  | FK→sales_executives.id |
+| created_at | DATETIME | Y | callable |  |
+| created_by_type | VARCHAR(20) | Y | super_admin |  |
+| force_logout_after | DATETIME | Y |  |  |
+
+- UNIQUE(client_code)
+
+#### `draft_bills`
+| column | type | null | default | constraints |
+|---|---|---|---|---|
+| id | INTEGER | N |  | PK |
+| label | VARCHAR(120) | Y | Draft |  |
+| customer_name | VARCHAR(120) | Y |  |  |
+| customer_phone | VARCHAR(20) | Y |  |  |
+| items_json | TEXT | Y | [] |  |
+| notes | TEXT | Y |  |  |
+| created_at | DATETIME | Y | callable |  |
+| client_id | INTEGER | N |  | FK→clients.id, INDEX |
+
+#### `payments`
+| column | type | null | default | constraints |
+|---|---|---|---|---|
+| id | INTEGER | N |  | PK |
+| client_id | INTEGER | N |  | FK→clients.id |
+| payment_date | DATE | N | callable |  |
+| renewal_date | DATE | N |  |  |
+| amount | FLOAT | N |  |  |
+| plan_id | INTEGER | N |  | FK→subscription_plans.id |
+| status | VARCHAR(20) | Y | paid |  |
+| recorded_by_type | VARCHAR(20) | Y |  |  |
+| recorded_by_id | INTEGER | Y |  |  |
+| created_at | DATETIME | Y | callable |  |
+
+#### `permissions`
+| column | type | null | default | constraints |
+|---|---|---|---|---|
+| id | INTEGER | N |  | PK |
+| code | VARCHAR(100) | N |  | UNIQUE |
+| module | VARCHAR(50) | N |  |  |
+| label | VARCHAR(120) | N |  |  |
+
+- UNIQUE(code)
+
+#### `platform_audit_logs`
+| column | type | null | default | constraints |
+|---|---|---|---|---|
+| id | INTEGER | N |  | PK |
+| actor_type | VARCHAR(20) | N |  |  |
+| actor_id | INTEGER | N |  |  |
+| actor_label | VARCHAR(120) | Y |  |  |
+| action | VARCHAR(100) | N |  |  |
+| target_client_id | INTEGER | Y |  | FK→clients.id |
+| details | TEXT | Y |  |  |
+| ip_address | VARCHAR(64) | Y |  |  |
+| created_at | DATETIME | Y | callable |  |
+
+#### `product_batches`
+| column | type | null | default | constraints |
+|---|---|---|---|---|
+| id | INTEGER | N |  | PK |
+| product_id | INTEGER | N |  | FK→products.id ON DELETE CASCADE, INDEX |
+| supplier_id | INTEGER | Y |  | FK→suppliers.id ON DELETE SET NULL |
+| batch_no | VARCHAR(60) | N |  |  |
+| expiry_date | DATE | Y |  | INDEX |
+| mrp | FLOAT | Y |  |  |
+| purchase_price | FLOAT | Y | 0 |  |
+| gst_percent | FLOAT | Y | 0 |  |
+| hsn_code | VARCHAR(20) | Y |  |  |
+| qty_received | INTEGER | Y | 0 |  |
+| qty_remaining | INTEGER | Y | 0 |  |
+| received_date | DATE | Y | callable |  |
+| created_at | DATETIME | Y | callable |  |
+| client_id | INTEGER | N |  | FK→clients.id, INDEX |
+
+- UNIQUE(batch_no, client_id, product_id)
+
+#### `products`
+| column | type | null | default | constraints |
+|---|---|---|---|---|
+| id | INTEGER | N |  | PK |
+| name | VARCHAR(200) | N |  |  |
+| brand | VARCHAR(120) | Y |  |  |
+| category | VARCHAR(120) | Y |  |  |
+| imei | VARCHAR(50) | Y |  |  |
+| barcode | VARCHAR(50) | Y |  | INDEX |
+| warranty_months | INTEGER | Y | 0 |  |
+| purchase_price | FLOAT | Y | 0 |  |
+| selling_price | FLOAT | Y | 0 |  |
+| stock_qty | INTEGER | Y | 0 |  |
+| gst_percent | FLOAT | Y | 0 |  |
+| low_stock_threshold | INTEGER | Y | 5 |  |
+| supplier_id | INTEGER | Y |  | FK→suppliers.id ON DELETE SET NULL |
+| created_at | DATETIME | Y | callable |  |
+| hsn_code | VARCHAR(20) | Y |  |  |
+| pack_size | VARCHAR(40) | Y |  |  |
+| mfg_code | VARCHAR(40) | Y |  |  |
+| latest_batch_no | VARCHAR(60) | Y |  |  |
+| latest_expiry_date | DATE | Y |  |  |
+| client_id | INTEGER | N |  | FK→clients.id, INDEX |
+
+#### `purchase_returns`
+| column | type | null | default | constraints |
+|---|---|---|---|---|
+| id | INTEGER | N |  | PK |
+| batch_id | INTEGER | Y |  | FK→product_batches.id ON DELETE SET NULL |
+| product_id | INTEGER | Y |  | FK→products.id ON DELETE SET NULL |
+| product_name | VARCHAR(200) | Y |  |  |
+| batch_no | VARCHAR(60) | Y |  |  |
+| expiry_date | DATE | Y |  |  |
+| supplier_id | INTEGER | Y |  | FK→suppliers.id ON DELETE SET NULL |
+| quantity | INTEGER | Y | 0 |  |
+| unit_cost | FLOAT | Y | 0 |  |
+| total_value | FLOAT | Y | 0 |  |
+| reason | VARCHAR(30) | Y | Near Expiry |  |
+| credit_note_no | VARCHAR(60) | Y |  |  |
+| status | VARCHAR(20) | Y | pending |  |
+| return_date | DATE | Y | callable |  |
+| notes | TEXT | Y |  |  |
+| created_at | DATETIME | Y | callable |  |
+| client_id | INTEGER | N |  | FK→clients.id, INDEX |
+
+#### `purchases`
+| column | type | null | default | constraints |
+|---|---|---|---|---|
+| id | INTEGER | N |  | PK |
+| product_id | INTEGER | Y |  | FK→products.id ON DELETE SET NULL |
+| product_name | VARCHAR(200) | Y |  |  |
+| quantity | INTEGER | Y | 0 |  |
+| purchase_cost | FLOAT | Y | 0 |  |
+| supplier_id | INTEGER | Y |  | FK→suppliers.id ON DELETE SET NULL |
+| date | DATE | Y | callable |  |
+| notes | TEXT | Y |  |  |
+| created_at | DATETIME | Y | callable |  |
+| batch_no | VARCHAR(60) | Y |  |  |
+| expiry_date | DATE | Y |  |  |
+| hsn_code | VARCHAR(20) | Y |  |  |
+| pack_size | VARCHAR(40) | Y |  |  |
+| mfg_code | VARCHAR(40) | Y |  |  |
+| free_qty | INTEGER | Y | 0 |  |
+| discount_percent | FLOAT | Y | 0 |  |
+| gst_percent | FLOAT | Y | 0 |  |
+| mrp | FLOAT | Y |  |  |
+| batch_id | INTEGER | Y |  | FK→product_batches.id ON DELETE SET NULL |
+| client_id | INTEGER | N |  | FK→clients.id, INDEX |
+
+#### `return_handoffs`
+| column | type | null | default | constraints |
+|---|---|---|---|---|
+| id | INTEGER | N |  | PK |
+| token | VARCHAR(64) | N |  | UNIQUE |
+| super_admin_id | INTEGER | N |  | FK→super_admins.id |
+| created_at | DATETIME | Y | callable |  |
+| used_at | DATETIME | Y |  |  |
+
+#### `role_permissions`
+| column | type | null | default | constraints |
+|---|---|---|---|---|
+| id | INTEGER | N |  | PK |
+| role_id | INTEGER | N |  | FK→roles.id |
+| permission_id | INTEGER | N |  | FK→permissions.id |
+
+- UNIQUE(permission_id, role_id)
+
+#### `roles`
+| column | type | null | default | constraints |
+|---|---|---|---|---|
+| id | INTEGER | N |  | PK |
+| name | VARCHAR(80) | N |  |  |
+| is_system | BOOLEAN | Y | False |  |
+| created_at | DATETIME | Y | callable |  |
+| client_id | INTEGER | N |  | FK→clients.id, INDEX |
+
+- UNIQUE(client_id, name)
+
+#### `sale_items`
+| column | type | null | default | constraints |
+|---|---|---|---|---|
+| id | INTEGER | N |  | PK |
+| sale_id | INTEGER | N |  | FK→sales.id ON DELETE CASCADE |
+| product_id | INTEGER | Y |  | FK→products.id ON DELETE SET NULL |
+| product_name | VARCHAR(200) | N |  |  |
+| imei | VARCHAR(50) | Y |  |  |
+| barcode | VARCHAR(50) | Y |  |  |
+| item_gst_percent | FLOAT | Y | 0 |  |
+| quantity | INTEGER | N |  |  |
+| unit_price | FLOAT | N |  |  |
+| purchase_price | FLOAT | Y | 0 |  |
+| total_price | FLOAT | N |  |  |
+| batch_no | VARCHAR(60) | Y |  |  |
+| expiry_date | DATE | Y |  |  |
+| client_id | INTEGER | N |  | FK→clients.id, INDEX |
+
+#### `sale_payments`
+| column | type | null | default | constraints |
+|---|---|---|---|---|
+| id | INTEGER | N |  | PK |
+| sale_id | INTEGER | N |  | FK→sales.id ON DELETE CASCADE |
+| amount | FLOAT | N |  |  |
+| mode | VARCHAR(20) | Y | Cash |  |
+| note | TEXT | Y |  |  |
+| paid_at | DATETIME | Y | callable |  |
+| client_id | INTEGER | N |  | FK→clients.id, INDEX |
+
+#### `sales`
+| column | type | null | default | constraints |
+|---|---|---|---|---|
+| id | INTEGER | N |  | PK |
+| invoice_no | VARCHAR(50) | N |  |  |
+| sale_date | DATETIME | Y | callable |  |
+| customer_name | VARCHAR(120) | Y |  |  |
+| customer_phone | VARCHAR(20) | Y |  |  |
+| subtotal | FLOAT | Y | 0 |  |
+| discount | FLOAT | Y | 0 |  |
+| discount_type | VARCHAR(10) | Y | amount |  |
+| discount_value | FLOAT | Y | 0 |  |
+| gst_percent | FLOAT | Y | 0 |  |
+| gst_amount | FLOAT | Y | 0 |  |
+| grand_total | FLOAT | Y | 0 |  |
+| payment_mode | VARCHAR(20) | Y | Cash |  |
+| payment_splits | TEXT | Y | [] |  |
+| profit | FLOAT | Y | 0 |  |
+| status | VARCHAR(20) | Y | paid |  |
+| amount_paid | FLOAT | Y | 0 |  |
+| notes | TEXT | Y |  |  |
+| created_at | DATETIME | Y | callable |  |
+| client_id | INTEGER | N |  | FK→clients.id, INDEX |
+
+- UNIQUE(client_id, invoice_no)
+
+#### `sales_executives`
+| column | type | null | default | constraints |
+|---|---|---|---|---|
+| id | INTEGER | N |  | PK |
+| name | VARCHAR(120) | N |  |  |
+| username | VARCHAR(80) | N |  | UNIQUE |
+| email | VARCHAR(255) | Y |  |  |
+| mobile | VARCHAR(20) | Y |  |  |
+| password_hash | VARCHAR(255) | N |  |  |
+| commission_percent | FLOAT | Y | 0.0 |  |
+| is_active | BOOLEAN | N | True |  |
+| created_at | DATETIME | Y | callable |  |
+| last_login_at | DATETIME | Y |  |  |
+
+#### `shop_settings`
+| column | type | null | default | constraints |
+|---|---|---|---|---|
+| id | INTEGER | N |  | PK |
+| key | VARCHAR(100) | N |  |  |
+| value | TEXT | Y |  |  |
+| client_id | INTEGER | N |  | FK→clients.id, INDEX |
+
+- UNIQUE(client_id, key)
+
+#### `subscription_plans`
+| column | type | null | default | constraints |
+|---|---|---|---|---|
+| id | INTEGER | N |  | PK |
+| name | VARCHAR(50) | N |  | UNIQUE |
+| price_monthly | FLOAT | Y | 0.0 |  |
+| max_users | INTEGER | Y | 1 |  |
+| max_products | INTEGER | Y | 100 |  |
+| max_bills_per_month | INTEGER | Y | 100 |  |
+| cloud_backup | BOOLEAN | Y | False |  |
+| advanced_reports | BOOLEAN | Y | False |  |
+| barcode_module | BOOLEAN | Y | True |  |
+| multi_user | BOOLEAN | Y | False |  |
+| is_active | BOOLEAN | Y | True |  |
+
+- UNIQUE(name)
+
+#### `super_admins`
+| column | type | null | default | constraints |
+|---|---|---|---|---|
+| id | INTEGER | N |  | PK |
+| username | VARCHAR(80) | N |  | UNIQUE |
+| email | VARCHAR(255) | Y |  | UNIQUE |
+| password_hash | VARCHAR(255) | N |  |  |
+| is_active | BOOLEAN | N | True |  |
+| created_at | DATETIME | Y | callable |  |
+| last_login_at | DATETIME | Y |  |  |
+
+- UNIQUE(email)
+
+#### `suppliers`
+| column | type | null | default | constraints |
+|---|---|---|---|---|
+| id | INTEGER | N |  | PK |
+| agency_name | VARCHAR(200) | N |  |  |
+| contact_person | VARCHAR(120) | Y |  |  |
+| mobile | VARCHAR(20) | Y |  |  |
+| address | TEXT | Y |  |  |
+| gst_number | VARCHAR(30) | Y |  |  |
+| notes | TEXT | Y |  |  |
+| created_at | DATETIME | Y | callable |  |
+| client_id | INTEGER | N |  | FK→clients.id, INDEX |
+
+#### `support_handoffs`
+| column | type | null | default | constraints |
+|---|---|---|---|---|
+| id | INTEGER | N |  | PK |
+| token | VARCHAR(64) | N |  | UNIQUE |
+| tenant_user_id | INTEGER | N |  | FK→tenant_users.id |
+| client_id | INTEGER | N |  | FK→clients.id |
+| acting_super_admin_id | INTEGER | N |  |  |
+| acting_super_admin_username | VARCHAR(80) | N |  |  |
+| created_at | DATETIME | Y | callable |  |
+| used_at | DATETIME | Y |  |  |
+
+#### `tenant_audit_logs`
+| column | type | null | default | constraints |
+|---|---|---|---|---|
+| id | INTEGER | N |  | PK |
+| user_id | INTEGER | Y |  | FK→tenant_users.id |
+| user_label | VARCHAR(120) | Y |  |  |
+| action | VARCHAR(100) | N |  |  |
+| details | TEXT | Y |  |  |
+| ip_address | VARCHAR(64) | Y |  |  |
+| created_at | DATETIME | Y | callable |  |
+| client_id | INTEGER | N |  | FK→clients.id, INDEX |
+
+#### `tenant_users`
+| column | type | null | default | constraints |
+|---|---|---|---|---|
+| id | INTEGER | N |  | PK |
+| name | VARCHAR(120) | N |  |  |
+| mobile | VARCHAR(20) | Y |  |  |
+| username | VARCHAR(80) | N |  |  |
+| password_hash | VARCHAR(255) | N |  |  |
+| role_id | INTEGER | N |  | FK→roles.id |
+| is_owner | BOOLEAN | N | False |  |
+| status | VARCHAR(20) | Y | active |  |
+| notes | TEXT | Y |  |  |
+| created_at | DATETIME | Y | callable |  |
+| last_login_at | DATETIME | Y |  |  |
+| client_id | INTEGER | N |  | FK→clients.id, INDEX |
+
+- UNIQUE(client_id, username)
+
+---
+
+## 4. Auth, sessions, RBAC
+
+### 4.1 Login flows
+| Portal | Flask | Behaviour |
+|---|---|---|
+| Client | `POST /login` form, `app/client/routes.py:login` (L209), limited **10/min per IP** | Looks up **all active `tenant_users` with that username across all shops** and takes the first whose bcrypt hash matches. Fail → flash "Access Denied", HTTP 403. Success → `start_client_session`, writes `AuditLog(action="user.login")`, sets `last_login_at`. |
+| Support mode entry | `GET /support-handoff/<token>`, `consume_support_token` (L236) | Token must exist, unused, `< 60 s` old; marks `used_at`, writes `AuditLog("user.login_support_mode")`, starts a client session and sets `support_mode`, `acting_super_admin_id`, `acting_super_admin_username` in the session. |
+| Super Admin / Sales | `app/superadmin/routes.py`, `app/sales/routes.py` (login routes) | Same pattern with their own cookie. Details **not re-documented** (see §5 tables). |
+
+### 4.2 Session rules
+| Rule | Flask | FastAPI (new, Step 3) |
+|---|---|---|
+| Cookie per portal | `PortalAwareSessionInterface` (`app/__init__.py` L20) | `backend/app/core/session.py` — cookie signed with a salt containing its own name, so a cookie copied to another portal's name fails verification (test: `test_client_cookie_copied_under_superadmin_cookie_name_fails_signature`) |
+| Flags | HttpOnly, SameSite=Lax, Secure unless `DISABLE_SECURE_COOKIE` (`config.py` L55-60) | HttpOnly, SameSite=lax, `Secure = not debug` (`config.py` L84) |
+| Idle timeout | 30 min (`SESSION_TIMEOUT_SECONDS`), `app/core/auth.py` | 30 min, `core/auth.py:is_session_expired` |
+| "8-hour absolute" | `PERMANENT_SESSION_LIFETIME = 8h`, **but** the cookie is re-issued on every request, so in practice it slides | truly absolute from `login_at` (`core/auth.py:is_session_expired`) — **intentional behaviour change** (tracker D15) |
+| Portal tag | `session["portal"]` checked by decorators | same, `core/auth.py:session_belongs_to` |
+| Password hashing | Flask-Bcrypt (`$2b$12$…`) | `bcrypt` package; verifies old hashes as-is (test `test_old_flask_bcrypt_hash_still_verifies`); input truncated to 72 bytes because bcrypt ≥ 5 raises on longer |
+| CSRF | Flask-WTF `CSRFProtect` (all POST) | signed double-submit cookie `csrf_token` + header `X-CSRF-Token` on POST/PUT/PATCH/DELETE; failure = 400 `{"success": false, "error": "Your session security token expired…"}` (`core/csrf.py`) |
+| Rate limit | Flask-Limiter: default `200 per hour`, login `10 per minute`, `/healthz` exempt | slowapi, same numbers (`core/ratelimit.py`, `config.py: ratelimit_default/login`); login-route decorator is applied when the login router is written (Step 4a) |
+| Old Flask cookies | — | **not accepted** by the new signer → everyone logs in once after cutover |
+
+### 4.3 Guards (what protects a request)
+| Guard | Flask | FastAPI |
+|---|---|---|
+| Super Admin | `app/core/decorators.py` | `core/deps.py:require_superadmin` — portal tag + active `SuperAdmin` row |
+| Sales exec | same | `core/deps.py:require_sales_exec` |
+| Client user | `app/client/routes.py:_require_client_login` (L297, a `before_request`) | `core/deps.py:require_client`. Order: portal tag → user exists & `status=="active"` → `user.client_id == session.client_id` → **force-logout** (`login_at < client.force_logout_after`) → **write block** (see §6.9) → touch `last_active` |
+| Permission | `@permission_required(code)` | `core/deps.py:require_permission(code)` → 403 `Missing permission: <code>`; Owner always passes |
+| Cross-portal access | 403 (never a redirect) | 403 `{"success": false, "error": "Access Denied"}` |
+
+### 4.4 Permission catalog (`backend/app/models/tenant.py:Permission.seed_defaults`, same list in Flask `models/tenant.py`)
+Code = `module.lower() + "." + action`. 17 modules / 47 permissions:
+
+| Module | Actions |
+|---|---|
+| Billing | view, create, edit, delete, print, whatsapp_invoice |
+| Inventory | view, add, edit, delete |
+| Purchase | view, create, return |
+| Supplier | view, create, edit, delete |
+| Customer | view, create, edit, delete |
+| Reports | daily, monthly, profit, expense, expiry |
+| Settings | view, edit |
+| Backup | export, import |
+| User_Management | view, create, edit, delete |
+| Repair_Module, Warranty_Module | view, create, edit *(legacy mobile-shop, tracker W4)* |
+| Barcode | use, generate |
+| GST | edit |
+| Discount | apply |
+| Price_Editing | edit |
+| Export, Import | use |
+
+### 4.5 Who can do what
+- **There is no fixed role→permission matrix in code.** Roles are rows (`roles`), permissions are rows (`role_permissions`). `TenantUser.has_permission` returns True for `is_owner`; otherwise it checks the user's role (tenant.py L153).
+- **Defaults at client creation** (`core/provisioning.py:create_client_with_owner`): roles Owner (`is_system=True`), Manager, Cashier, Worker — **all four get every permission**. The Owner then restricts roles in the UI (`app/client/employees.py`).
+- Rules in `app/client/employees.py`: the Owner user cannot be edited / deactivated / deleted (L109, L141, L156); the system Owner role cannot be renamed, deleted or have permissions edited (L208, L232, L259); a role that still has employees cannot be deleted (L237).
+- **Enforced permissions by endpoint** are in the §5 tables (column "auth / permission"). Endpoints with `—` have **no** permission check beyond being logged in (e.g. all `GET /api/products*`, `/api/suppliers*`, `/api/dashboard`, `/api/settings`, `/api/customers*`, `/api/sales*` reads).
+- Note: `discount.apply`, `gst.edit`, `price_editing.edit`, `barcode.*`, `customer.*`, `reports.daily/monthly/profit/expense` are in the catalog but see §10 for which are actually checked.
+
+---
+
+## 5. API reference
+
+**Status of every endpoint below: Flask only.** FastAPI currently exposes exactly one: `GET /healthz` (`backend/app/main.py:healthz`, rate-limit exempt, runs `SELECT 1`, 200 `{"status":"ok"}` / 503 on DB failure; test: `tests/test_foundation.py`). Auth for the client portal = the `before_request` guard (§4.3) for every route except `/login` and `/support-handoff/<token>`; the column "auth / permission" shows the *extra* `@permission_required` code (`—` = only "logged in"). Frontend sends/expects `{"success": bool, "error": str}`; Flask returns **HTML** for guard failures (`abort(403)`), FastAPI will always return JSON (tracker D5).
+
+### 5.0 Generated route inventory (from the Flask AST)
+
+### Client portal (`client_bp`, no URL prefix) — `app/client/routes.py`
+
+| method | path | auth / permission | source | test? |
+|---|---|---|---|---|
+| GET/POST | `/login` | — | `app/client/routes.py:login` (L209) | yes |
+| GET | `/support-handoff/<token>` | — | `app/client/routes.py:consume_support_token` (L236) | no |
+| GET | `/logout` | — | `app/client/routes.py:logout` (L261) | yes |
+| GET | `/audit-logs` | — | `app/client/routes.py:audit_logs` (L333) | yes |
+| GET | `/` | — | `app/client/routes.py:index` (L351) | no |
+| GET | `/api/settings` | — | `app/client/routes.py:api_get_settings` (L364) | no |
+| POST | `/api/settings` | `settings.edit` | `app/client/routes.py:api_save_settings` (L374) | no |
+| GET | `/api/dashboard` | — | `app/client/routes.py:api_dashboard` (L392) | yes |
+| GET | `/api/suppliers` | — | `app/client/routes.py:api_get_suppliers` (L474) | yes |
+| GET | `/api/suppliers/<int:sid>` | — | `app/client/routes.py:api_get_supplier` (L493) | yes |
+| POST | `/api/suppliers` | `supplier.create` | `app/client/routes.py:api_add_supplier` (L506) | yes |
+| PUT | `/api/suppliers/<int:sid>` | `supplier.edit` | `app/client/routes.py:api_update_supplier` (L530) | yes |
+| DELETE | `/api/suppliers/<int:sid>` | `supplier.delete` | `app/client/routes.py:api_delete_supplier` (L556) | yes |
+| GET | `/api/products` | — | `app/client/routes.py:api_get_products` (L635) | yes |
+| GET | `/api/products/<int:pid>` | — | `app/client/routes.py:api_get_product` (L654) | yes |
+| GET | `/api/products/barcode/<barcode>` | — | `app/client/routes.py:api_get_product_by_barcode` (L666) | yes |
+| GET | `/api/products/generate-barcode` | — | `app/client/routes.py:api_generate_barcode` (L678) | no |
+| POST | `/api/products` | `inventory.add` | `app/client/routes.py:api_add_product` (L684) | yes |
+| PUT | `/api/products/<int:pid>` | `inventory.edit` | `app/client/routes.py:api_update_product` (L701) | yes |
+| DELETE | `/api/products/<int:pid>` | `inventory.delete` | `app/client/routes.py:api_delete_product` (L723) | yes |
+| GET | `/api/purchases` | — | `app/client/routes.py:api_get_purchases` (L741) | no |
+| POST | `/api/purchases` | `purchase.create` | `app/client/routes.py:api_add_purchase` (L752) | no |
+| POST | `/api/purchases/bulk` | `purchase.create` | `app/client/routes.py:api_add_purchase_bulk` (L832) | no |
+| GET | `/api/products/<int:pid>/batches` | — | `app/client/routes.py:api_get_product_batches` (L1070) | no |
+| GET | `/api/reports/expiring-stock` | `reports.expiry` | `app/client/routes.py:api_expiring_stock_report` (L1093) | no |
+| GET | `/api/purchase-returns` | `purchase.view` | `app/client/routes.py:api_get_purchase_returns` (L1141) | no |
+| POST | `/api/purchase-returns` | `purchase.return` | `app/client/routes.py:api_add_purchase_return` (L1152) | no |
+| PUT | `/api/purchase-returns/<int:rid>` | `purchase.return` | `app/client/routes.py:api_update_purchase_return` (L1206) | no |
+| GET | `/api/billing/new-invoice-no` | — | `app/client/routes.py:api_new_invoice_no` (L1230) | no |
+| POST | `/api/sales` | `billing.create` | `app/client/routes.py:api_create_sale` (L1240) | no |
+| GET | `/api/sales` | — | `app/client/routes.py:api_get_sales` (L1375) | no |
+| GET | `/api/sales/<int:sid>` | — | `app/client/routes.py:api_get_sale` (L1394) | no |
+| GET | `/api/reports/daily-sales` | `reports.daily` | `app/client/routes.py:api_daily_sales` (L1453) | no |
+| GET | `/api/reports/monthly-sales` | `reports.monthly` | `app/client/routes.py:api_monthly_sales` (L1480) | no |
+| GET | `/api/reports/profit` | `reports.profit` | `app/client/routes.py:api_profit_report` (L1507) | no |
+| GET | `/api/reports/low-stock` | — | `app/client/routes.py:api_low_stock_report` (L1540) | no |
+| GET | `/api/reports/stock-valuation` | — | `app/client/routes.py:api_stock_valuation` (L1552) | no |
+| GET | `/api/export/sales-csv` | `export.use` | `app/client/routes.py:export_sales_csv` (L1581) | no |
+| GET | `/api/backup/export` | `backup.export` | `app/client/routes.py:backup_export` (L1607) | no |
+| POST | `/api/backup/import` | `backup.import` | `app/client/routes.py:backup_import` (L1638) | no |
+| GET | `/api/drafts` | — | `app/client/routes.py:api_get_drafts` (L1694) | no |
+| POST | `/api/drafts` | `billing.create` | `app/client/routes.py:api_save_draft` (L1705) | no |
+| DELETE | `/api/drafts/<int:did>` | `billing.delete` | `app/client/routes.py:api_delete_draft` (L1725) | no |
+| POST | `/api/sales/<int:sid>/refund` | `billing.delete` | `app/client/routes.py:api_refund_sale` (L1752) | no |
+| GET | `/api/sales/<int:sid>/payments` | — | `app/client/routes.py:api_get_sale_payments` (L1835) | no |
+| POST | `/api/sales/<int:sid>/payments` | `billing.edit` | `app/client/routes.py:api_add_sale_payment` (L1855) | no |
+| GET | `/api/customers` | — | `app/client/routes.py:api_get_customers` (L1892) | no |
+| GET | `/api/customers/<path:phone>/ledger` | — | `app/client/routes.py:api_customer_ledger` (L1920) | no |
+
+### Client portal — staff & roles — `app/client/employees.py`
+
+| method | path | auth / permission | source | test? |
+|---|---|---|---|---|
+| GET | `/employees` | `user_management.view` | `app/client/employees.py:employee_list` (L51) | yes |
+| GET/POST | `/employees/new` | `user_management.create` | `app/client/employees.py:employee_new` (L61) | yes |
+| GET/POST | `/employees/<int:employee_id>/edit` | `user_management.edit` | `app/client/employees.py:employee_edit` (L105) | no |
+| POST | `/employees/<int:employee_id>/toggle-status` | `user_management.edit` | `app/client/employees.py:employee_toggle_status` (L139) | no |
+| POST | `/employees/<int:employee_id>/delete` | `user_management.delete` | `app/client/employees.py:employee_delete` (L154) | no |
+| GET | `/roles` | `user_management.view` | `app/client/employees.py:role_list` (L173) | yes |
+| GET/POST | `/roles/new` | `user_management.create` | `app/client/employees.py:role_new` (L184) | yes |
+| POST | `/roles/<int:role_id>/rename` | `user_management.edit` | `app/client/employees.py:role_rename` (L206) | no |
+| POST | `/roles/<int:role_id>/delete` | `user_management.delete` | `app/client/employees.py:role_delete` (L230) | no |
+| GET/POST | `/roles/<int:role_id>/permissions` | `user_management.edit` | `app/client/employees.py:role_permissions` (L256) | no |
+
+### Sales Executive portal (`/sales`) — `app/sales/routes.py`
+
+| method | path | auth / permission | source | test? |
+|---|---|---|---|---|
+| GET/POST | `/login` | — | `app/sales/routes.py:login` (L24) | yes |
+| GET | `/logout` | sales_required | `app/sales/routes.py:logout` (L42) | yes |
+| GET | `/dashboard` | sales_required | `app/sales/routes.py:dashboard` (L79) | yes |
+| GET/POST | `/clients/new` | sales_required | `app/sales/routes.py:new_client` (L92) | no |
+| GET | `/clients/<int:client_id>` | sales_required | `app/sales/routes.py:client_detail` (L125) | no |
+| GET/POST | `/clients/<int:client_id>/edit` | sales_required | `app/sales/routes.py:edit_client` (L138) | no |
+| POST | `/clients/<int:client_id>/assign-trial` | sales_required | `app/sales/routes.py:assign_trial` (L166) | no |
+| POST | `/clients/<int:client_id>/send-credentials` | sales_required | `app/sales/routes.py:send_credentials` (L193) | no |
+| POST | `/clients/<int:client_id>/renew` | sales_required | `app/sales/routes.py:renew_subscription` (L228) | no |
+| GET | `/commission` | sales_required | `app/sales/routes.py:commission_detail` (L270) | no |
+
+### Super Admin portal (`/superadmin`) — `app/superadmin/routes.py`
+
+| method | path | auth / permission | source | test? |
+|---|---|---|---|---|
+| GET/POST | `/login` | — | `app/superadmin/routes.py:login` (L55) | yes |
+| GET | `/logout` | superadmin_required | `app/superadmin/routes.py:logout` (L74) | yes |
+| GET | `/dashboard` | superadmin_required | `app/superadmin/routes.py:dashboard` (L81) | yes |
+| GET | `/clients` | superadmin_required | `app/superadmin/routes.py:client_list` (L123) | no |
+| GET/POST | `/clients/new` | superadmin_required | `app/superadmin/routes.py:new_client` (L137) | no |
+| GET | `/clients/<int:client_id>` | superadmin_required | `app/superadmin/routes.py:client_detail` (L173) | no |
+| GET/POST | `/clients/<int:client_id>/edit` | superadmin_required | `app/superadmin/routes.py:edit_client` (L182) | no |
+| POST | `/clients/<int:client_id>/reset-password` | superadmin_required | `app/superadmin/routes.py:reset_client_password` (L201) | no |
+| POST | `/clients/<int:client_id>/change-plan` | superadmin_required | `app/superadmin/routes.py:change_client_plan` (L228) | no |
+| POST | `/clients/<int:client_id>/extend-subscription` | superadmin_required | `app/superadmin/routes.py:extend_subscription` (L245) | no |
+| POST | `/clients/<int:client_id>/convert-trial` | superadmin_required | `app/superadmin/routes.py:convert_trial_to_paid` (L287) | no |
+| POST | `/clients/<int:client_id>/delete` | superadmin_required | `app/superadmin/routes.py:delete_client` (L326) | no |
+| POST | `/clients/<int:client_id>/suspend` | superadmin_required | `app/superadmin/routes.py:suspend_client` (L338) | no |
+| POST | `/clients/<int:client_id>/activate` | superadmin_required | `app/superadmin/routes.py:activate_client` (L349) | no |
+| GET | `/sales-executives` | superadmin_required | `app/superadmin/routes.py:sales_exec_list` (L365) | no |
+| GET/POST | `/sales-executives/new` | superadmin_required | `app/superadmin/routes.py:new_sales_exec` (L378) | no |
+| GET/POST | `/sales-executives/<int:exec_id>/edit` | superadmin_required | `app/superadmin/routes.py:edit_sales_exec` (L411) | no |
+| POST | `/sales-executives/<int:exec_id>/deactivate` | superadmin_required | `app/superadmin/routes.py:deactivate_sales_exec` (L434) | no |
+| POST | `/sales-executives/<int:exec_id>/activate` | superadmin_required | `app/superadmin/routes.py:activate_sales_exec` (L445) | no |
+| POST | `/clients/<int:client_id>/login-as` | superadmin_required | `app/superadmin/routes.py:login_as_client` (L459) | no |
+| GET | `/support-return/<token>` | — | `app/superadmin/routes.py:consume_return_token` (L495) | no |
+| POST | `/clients/<int:client_id>/force-logout` | superadmin_required | `app/superadmin/routes.py:force_logout_client_users` (L531) | no |
+| GET/POST | `/broadcasts` | superadmin_required | `app/superadmin/routes.py:broadcasts` (L552) | no |
+| GET | `/logs` | superadmin_required | `app/superadmin/routes.py:audit_logs` (L580) | no |
+
+> "test?" = path string appears in `tests/` (heuristic, see top of document). Superadmin/sales rows with decorator `superadmin_required` / `sales_required` use the guards in §4.3.
+
+### 5.1 Detailed contracts (money-critical endpoints)
+
+**`POST /login`** — `app/client/routes.py:login` (L209) · rate limit 10/min/IP · form fields `username`, `password` · success: 302 → `/`, DB: `audit_logs` row `user.login`, `tenant_users.last_login_at` · errors: 403 HTML "Access Denied" · test: yes (`tests/test_auth.py`).
+
+**`POST /api/sales`** — `api_create_sale` (L1240) · perm `billing.create`
+- Request: `items:[{product_id, quantity}]`, `discount_type` (`"amount"` default | `"percent"`), `discount_value` (or legacy `discount`), `gst_percent`, `customer_name`, `customer_phone`, `payment_mode` (default `"Cash"`), `payment_splits:[{mode, amount}]`, `is_due` (bool).
+- Success: `{"success":true,"sale_id":<id>,"invoice_no":"INV-YYYYMMDD-NNNN"}`.
+- Errors: 400 `Add at least one product.` · 400 `Discount and GST must be numbers.` · 400 `Quantity must be > 0.` · 404 `Product id=<n> not found.` · 400 `Insufficient stock for '<name>'. Available: <n>` · 500 `Something went wrong…` (also what a missing/non-numeric `product_id`/`quantity` produces — it is **not** a 400).
+- DB: `SELECT … FOR UPDATE` on each product; INSERT `sales` (`status` = `due` if `is_due` else `paid`), `sale_payments` (one per split with amount > 0, only when not due), `sale_items` (price/cost copied **from the DB product, not from the request**; `batch_no`/`expiry_date` of the first tracked batch consumed); UPDATE `product_batches.qty_remaining` (FEFO) and `products.stock_qty`; one commit, rollback on any exception. **No audit-log row is written** by this endpoint.
+- Test: no.
+
+**`POST /api/sales/<id>/refund`** — `api_refund_sale` (L1752) · perm `billing.delete` · request `{items?:[{sale_item_id, quantity}], reason?}` (default = all lines) · success `{"success":true,"refund_sale_id","invoice_no":"REF-…","refund_amount"}` · errors 404 `Sale not found.`, 400 `No valid items to refund.` · DB: INSERT negative `sales` row (`payment_mode="Refund"`) + negative `sale_items`; `products.stock_qty += qty`; appends to original `sales.notes`; audit `billing.delete`. **Does not touch `product_batches`** (see §10 K2). Test: no.
+
+**`GET /api/sales/<id>/payments`**, **`POST /api/sales/<id>/payments`** — `api_get_sale_payments` (L1835) / `api_add_sale_payment` (L1855) · POST perm `billing.edit` · request `{amount, mode?, note?}` · success `{"success":true,"total_paid","status"}` (`status` = `paid` or `partial`) · errors 400 `Amount must be > 0.`, 404 `Sale not found.` · DB: INSERT `sale_payments`; UPDATE `sales.amount_paid/status`; audit `billing.edit`. Test: no.
+
+**`POST /api/purchase-returns`** — `api_add_purchase_return` (L1152) · perm `purchase.return` · request `{batch_id, quantity, reason?, credit_note_no?, notes?}` · success `{"success":true,"id","message"}` · errors 400 `Select a batch to return.` / `Quantity must be > 0.` / `Only N unit(s) left in batch 'X'.`, 404 `Batch not found.` / `Product not found.` · DB: locks batch + product; INSERT `purchase_returns` (`status="pending"`, `unit_cost` = batch purchase price, `reason` outside `PurchaseReturn.REASONS` → `"Other"`); `product_batches.qty_remaining -= q`, `products.stock_qty -= q`; audit `purchase.return`. `PUT /api/purchase-returns/<id>` only edits `credit_note_no` / sets `status="credited"`. Test: no.
+
+**`GET /api/reports/expiring-stock?days=N`** — `api_expiring_stock_report` (L1093) · perm `reports.expiry` · `days` default 90, clamped 1..730 · success `{"success":true,"report":[batch+product_name,days_left,value,status],"days","expired_count","total_value"}` · only batches with `qty_remaining > 0` and an expiry date ≤ today+days · test: no.
+
+**`GET /api/backup/export`** — `backup_export` (L1607) · perm `backup.export` · JSON file `version:3` with settings, suppliers, products, purchases, sales, sale_items, sale_payments, draft_bills (**no batches, no purchase returns**), file name `mobileshop-backup-<date>.json` (legacy name).
+**`POST /api/backup/import`** — `backup_import` (L1638) · perm `backup.import` · **destructive**, see §8.2 and §10 K1.
+
+**Purchases** (`POST /api/purchases` L752, `POST /api/purchases/bulk` L832, both perm `purchase.create`): single purchase does `stock_qty += quantity` and creates/tops-up a batch via `get_or_create_batch` (L805); bulk adds `quantity + free_qty` (L1000, L1014), `free_qty` outside 0..100000 is reset to 0 (L934); the bulk route can also create a missing product (`Product(...)` ~L967, `low_stock_threshold=LOW_STOCK_THRESHOLD`). Request/response shapes for these two: **partly documented, UNVERIFIED in detail** — read the functions before porting (Step 4e).
+
+### 5.2 Other Flask endpoints
+All remaining rows in §5.0: contract = read the cited function; behaviour summary is in §6/§7. Standard error shape `{"success": false, "error": "..."}` with 400 validation / 404 not-found / 500 generic `Something went wrong. Please try again.`
+
+### 5.3 FastAPI core contracts already implemented (Step 3)
+| Piece | Contract | Source | Tests |
+|---|---|---|---|
+| Error shape | every error is `{"success": false, "error": "<msg>"}` (HTTP, validation, 500, 429, CSRF 400) | `backend/app/main.py` handlers, `core/csrf.py`, `core/ratelimit.py` | `test_foundation.py`, `test_csrf_ratelimit.py` |
+| Guards | `require_superadmin`, `require_sales_exec`, `require_client`, `require_permission(code)`, `get_tenant` | `backend/app/core/deps.py` | `test_core_deps.py` (17) |
+| Tenancy | `scoped`, `create_for_tenant`, `TenantScope` | `core/tenancy.py` | `test_core_tenancy_audit_provisioning.py` |
+| Audit | `log_tenant_action(db, ctx, request, action, details)` — labels support-mode actions with the real Super Admin | `core/audit.py` | same file |
+| Provisioning | `create_client_with_owner(...)` — 4 roles × all permissions + Owner + `client.create` platform audit; accepts ISO-string expiry | `core/provisioning.py` | same file |
+| Scripts | `python -m scripts.seed`, `python -m scripts.backfill_role_permissions [--dry-run]` | `backend/scripts/` | `test_scripts.py` |
+
+---
+
+## 6. Business rules (exact, from Flask code)
+
+**6.1 Invoice numbering** — `generate_invoice_no` (L191): prefix `INV-<today YYYYMMDD>-`; find the newest sale of **this tenant** whose `invoice_no LIKE prefix%` (ordered by `Sale.id desc`), `seq = last 4-digit suffix + 1`, else `1`; format `{prefix}{seq:04d}`. Resets daily, per tenant. **No lock** — two simultaneous bills can compute the same number; DB `UNIQUE(client_id, invoice_no)` is the only backstop (UNVERIFIED under load). Refund invoice = `"REF-" + generate_invoice_no().replace("INV-","")` (reuses the next INV sequence number).
+
+**6.2 FEFO batch draw-down** — `consume_batches_fefo` (L133): batches of the product with `qty_remaining > 0`, ordered **expiry ascending, NULL expiry last, then id**, `FOR UPDATE`. Take `min(qty_remaining, still_needed)` from each until satisfied. If batch stock runs short (legacy stock without batches) the remainder is returned with batch `None` and billing **still succeeds**. Expired batches are **not skipped**. `products.stock_qty` is decremented separately by the full line quantity (`api_create_sale`).
+**Batch creation** — `get_or_create_batch` (L88): key = (product, batch_no) per tenant; empty batch_no → placeholder `NB-<product_id>-<YYYYMMDD of today>`; always adds `qty` to `qty_received` and `qty_remaining`; refreshes expiry (only if none yet), mrp, purchase_price, gst_percent, hsn_code, supplier when provided.
+
+**6.3 Discount / GST / profit** — `api_create_sale`:
+```
+line_total  = round2(selling_price × qty)                 (price from DB)
+subtotal    = round2(Σ line_total)
+discount    = percent: round2(min(subtotal × value / 100, subtotal))
+              amount : round2(min(value, subtotal))
+taxable     = round2(max(subtotal − discount, 0))
+gst_amount  = round2(taxable × gst_percent / 100)         (ONE sale-level gst_percent from the request)
+grand_total = round2(taxable + gst_amount)
+profit      = round2(subtotal − Σ(purchase_price × qty) − discount)    (GST excluded)
+amount_paid = 0 if is_due; else Σ split amounts if splits given; else grand_total
+```
+`round2(n) = round(float(n or 0), 2)` (L59). `sale_items.item_gst_percent` is stored per line but **not used** in the math.
+
+**6.4 Refund** — `api_refund_sale`: per requested line `qty = min(requested, original line qty)`; `refund_subtotal = Σ round2(unit_price × qty)`; `ratio = refund_subtotal / original subtotal (or 1)`; `refund_discount = round2(original discount × ratio)`; `taxable = refund_subtotal − refund_discount`; `gst = round2(taxable × original gst_percent / 100)`; `grand = taxable + gst`; `profit = refund_subtotal − Σ(purchase_price × qty) − refund_discount`. Creates a **new** sale with all money fields negated; original sale untouched except `notes`. Restocks `products.stock_qty` only.
+
+**6.5 Due payments** — sale starts `due` (amount_paid 0, no payment rows). Each payment: INSERT `sale_payments`; `total_paid = SUM(payment.amount)`; `sales.amount_paid = total_paid`; `status = "paid"` if `total_paid >= grand_total` else `"partial"` (`api_add_sale_payment`). Balance (GET) = `grand_total − Σ payments`.
+
+**6.6 Purchase return** — see §5.1: reduces batch and product stock, status `pending` → `credited` via PUT.
+
+**6.7 Expiry alerts** — report status by days left: `<0` expired, `≤30` critical, `≤60` warning, else notice (`api_expiring_stock_report`). Dashboard shows `expiring_soon_batch_count` (`api_dashboard` L425-462) and low stock = `stock_qty < coalesce(low_stock_threshold, LOW_STOCK_THRESHOLD)` (L416). `Config.EXPIRY_NOTIFY_DAYS = (7,3,0)` (`config.py` L66) is **not referenced** in `app/` — subscription expiry notification is not implemented there (UNVERIFIED outside `app/`).
+
+**6.8 Subscription expiry & plans** — `Client.is_expired = today > subscription_expiry`; `status` values used: `active`, `suspended` (`"expired"` is checked in `sales/routes.py:renew_subscription` L245 and `superadmin/routes.py:extend_subscription` L265 but never assigned anywhere in `app/`). Extension: `superadmin/routes.py:extend_subscription` (L245; L259 `expiry = base + days`); `superadmin/routes.py:convert_trial_to_paid` (L287; L305 `max(expiry, today) + days`). `sales/routes.py:renew_subscription` (L228): details not re-documented here (UNVERIFIED).
+
+**6.9 Expired / suspended tenant = read-only** — on every POST/PUT/DELETE/PATCH in the client portal: if `client.is_expired or client.status == "suspended"` → 403 `Subscription expired or account suspended. Read-only mode.`; reads still work. Live check (no caching). Flask: `_require_client_login` (L297); FastAPI: `core/deps.py:require_client` (tests `test_expired_tenant_is_read_only`, `test_suspended_tenant_is_read_only`).
+
+**6.10 Support mode** — Super Admin "Login as Client" (`superadmin/routes.py` ~L461-491) creates a `SupportHandoff(token=secrets.token_urlsafe(32))`; the browser is redirected to `/support-handoff/<token>`; token is **single-use and valid 60 s** (`SupportHandoff.is_expired`). The client session then carries `support_mode`, `acting_super_admin_id/username`; every `log_tenant_action` is labelled `"<user> (via Support Mode — Super Admin '<name>')"` (`core/audit.py`; test `test_support_mode_actions_are_labelled_with_the_real_super_admin`). Returning: client `logout` creates a `ReturnHandoff`; `GET /support-return/<token>` (`superadmin/routes.py:consume_return_token` ~L494) is single-use, 60 s, and starts the Super Admin session again. Support-mode details beyond this: UNVERIFIED (not run).
+
+**6.11 Force logout** — `superadmin/routes.py:force_logout_client_users` (~L531) sets `clients.force_logout_after = now`; the guard rejects any client session whose `login_at < force_logout_after` and wipes it (Flask `_require_client_login`; FastAPI `require_client`, test `test_force_logout_kills_older_sessions`).
+
+**6.12 Provisioning** — §5.3. **Product barcode** — `generate_barcode` = `"BC" + 10 random digits` (uniqueness not checked in that helper).
+
+---
+
+## 7. Frontend
+
+### 7.1 Legacy client SPA — `app/templates/client/index.html` (3,325 lines, vanilla JS + Bootstrap/Tesseract from CDN)
+- Login page: `app/templates/client/login.html` (form POST `/login`, server-rendered).
+- All calls go through the `api()` helper (`index.html` ~L846-870) which adds the CSRF header and JSON handling. Other templates: `client/audit_logs.html`, 11 Super Admin templates, 7 Sales templates (server-rendered, not mapped here).
+- Capabilities present in the page (grep): Tesseract OCR, browser speech recognition (voice billing) — **UNVERIFIED** at runtime.
+
+**API calls by JS function** (heuristic: nearest preceding named function; line numbers are exact; method inferred from nearby `method:`):
+
+| JS function (nearest preceding) | method | API path | line |
+|---|---|---|---|
+| `(top level)` | GET | `/api/export/sales-csv` | L341 |
+| `(top level)` | GET | `/api/backup/export` | L770 |
+| `loadDashboard` | GET | `/api/dashboard` | L879 |
+| `loadProducts` | GET | `/api/products` | L931 |
+| `loadProducts` | GET | `/api/suppliers` | L942 |
+| `loadProducts` | GET | `/api/products/generate-barcode` | L986 |
+| `populateSupplierDropdown` | GET | `/api/suppliers` | L991 |
+| `openEditProduct` | GET | `/api/products/{id}` | L1001 |
+| `openEditProduct` | PUT | `/api/products/{id}` | L1038 |
+| `openEditProduct` | POST | `/api/products` | L1039 |
+| `confirmDelete` | DELETE | `/api/products/{id}` | L1054 |
+| `confirmDelete` | DELETE | `/api/suppliers/{id}` | L1055 |
+| `initBilling` | GET | `/api/products` | L1062 |
+| `initBilling` | GET | `/api/billing/new-invoice-no` | L1063 |
+| `setupAutocomplete` | GET | `/api/products/barcode/${encodeURIComponent` | L1130 |
+| `handleVoiceCommand` | GET | `/api/products` | L1285 |
+| `updateSplitRemaining` | POST | `/api/sales` | L1492 |
+| `resetBill` | POST | `/api/drafts` | L1525 |
+| `refreshDraftBadge` | GET | `/api/drafts` | L1541 |
+| `openDraftsModal` | GET | `/api/drafts` | L1552 |
+| `loadDraft` | GET | `/api/drafts` | L1574 |
+| `loadDraft` | GET | `/api/products` | L1577 |
+| `loadDraft` | DELETE | `/api/drafts/{id}` | L1587 |
+| `deleteDraft` | DELETE | `/api/drafts/{id}` | L1596 |
+| `repeatBill` | GET | `/api/sales/{id}` | L1617 |
+| `repeatBill` | GET | `/api/products` | L1618 |
+| `viewInvoice` | GET | `/api/sales/{id}` | L1638 |
+| `viewInvoice` | POST | `/api/sales/{id}/refund` | L1716 |
+| `loadSales` | GET | `/api/sales` | L1727 |
+| `openAddPayment` | POST | `/api/sales/{id}/payments` | L1775 |
+| `loadCustomers` | GET | `/api/customers` | L1790 |
+| `openLedger` | GET | `/api/customers/${encodeURIComponent` | L1820 |
+| `loadSuppliers` | GET | `/api/suppliers` | L1843 |
+| `openEditSupplier` | GET | `/api/suppliers/{id}` | L1871 |
+| `openEditSupplier` | PUT | `/api/suppliers/{id}` | L1891 |
+| `openEditSupplier` | POST | `/api/suppliers` | L1892 |
+| `loadPurchases` | GET | `/api/products` | L1902 |
+| `loadPurchases` | GET | `/api/suppliers` | L1903 |
+| `loadPurchases` | GET | `/api/purchases` | L1908 |
+| `loadPurchases` | POST | `/api/purchases` | L1928 |
+| `ocrResetModal` | GET | `/api/products` | L1971 |
+| `ocrResetModal` | GET | `/api/suppliers` | L1972 |
+| `ocrUpdateSummary` | POST | `/api/purchases/bulk` | L3106 |
+| `loadDailyReport` | GET | `/api/reports/daily-sales` | L3137 |
+| `loadMonthlyReport` | GET | `/api/reports/monthly-sales` | L3149 |
+| `loadProfitReport` | GET | `/api/reports/profit` | L3164 |
+| `loadLowStockReport` | GET | `/api/reports/low-stock` | L3179 |
+| `loadValuationReport` | GET | `/api/reports/stock-valuation` | L3195 |
+| `loadExpiryReport` | GET | `/api/reports/expiring-stock` | L3214 |
+| `loadPurchaseReturns` | GET | `/api/purchase-returns` | L3235 |
+| `openReturnModal` | POST | `/api/purchase-returns` | L3265 |
+| `openReturnModal` | GET | `/api/settings` | L3281 |
+| `openReturnModal` | POST | `/api/settings` | L3291 |
+| `openReturnModal` | POST | `/api/backup/import` | L3305 |
+
+Observations: `GET /api/products/<id>/batches`, `PUT /api/purchase-returns/<id>` and `GET /api/sales/<id>/payments` are **not called** by this page (batches/payments data comes from other responses or the endpoints are unused) — decide in Step 8 whether to keep them.
+
+### 7.2 New React app — `frontend/` (Step 7a only)
+| File | What it does |
+|---|---|
+| `frontend/src/lib/api.ts` | fetch wrapper: `credentials: "include"`, reads cookie `csrf_token` and sends `X-CSRF-Token` on mutating calls, parses `{success, error}` |
+| `frontend/src/App.tsx` | router with the 3 portal areas (placeholders) |
+| `frontend/src/pages/StatusPage.tsx` | calls `GET /healthz` and shows backend status |
+| `frontend/vite.config.ts` | dev server 5173, proxy `/api` + `/healthz` → `127.0.0.1:8000` |
+No page calls any business API yet (none exist in FastAPI). Verified in sandbox: `npm run typecheck` OK, `npm run build` OK (204 kB JS). Runtime in a browser: UNVERIFIED.
+
+---
+
+## 8. Migrations + backup/restore
+
+### 8.1 Alembic (Flask-Migrate, `migrations/versions/`)
+| Revision | Date (file header) | Does |
+|---|---|---|
+| `5b82d5b4ae73_initial` | 2026-06-28 | **Only ALTER/ADD COLUMN** (adds `sales.payment_splits`) — does *not* create tables (`MIGRATION_BASELINE.md`, tracker W6) |
+| `8f3c1a9d2b41_medical_invoice_fields` | 2026-06-30 | adds `hsn_code, pack_size, mfg_code, latest_batch_no, latest_expiry_date` to products and `batch_no, expiry_date, hsn_code, pack_size, mfg_code, free_qty, discount_percent, gst_percent, mrp` to purchases |
+| `c1a7e9f4d2b6_batch_tracking_and_returns` | 2026-07-03 | creates `product_batches` + `purchase_returns`; adds `purchases.batch_id`, `sale_items.batch_no/expiry_date`; **backfills one batch per product with stock** using PostgreSQL `INSERT … ON CONFLICT (client_id, product_id, batch_no) DO NOTHING`. It does **not** insert the new permissions (`reports.expiry`, `purchase.return`) — they come from `Permission.seed_defaults` |
+- **Fresh database:** `python seed.py` (Flask) / `python -m scripts.seed` (FastAPI) → `create_all`; the Alembic history then needs `flask db stamp head` — **UNVERIFIED here** (not run). **Existing database:** do not recreate, just run the new backend against it (D9: zero schema change during the port).
+- New backend has **no Alembic yet** (tracker step 2d).
+- PostgreSQL-only SQL: `func.to_char(Sale.sale_date, "YYYY-MM")` in the monthly report (`client/routes.py` L1484, L1492, L1493 → `api_monthly_sales`) and `ON CONFLICT` in migration `c1a7e9f4d2b6`. (`ilike` appears 12× but is portable through SQLAlchemy.) SQLite-based tests cannot run the monthly report as written.
+
+### 8.2 Backup / restore (client data, per tenant)
+- **Export** (`backup_export`): version 3 JSON with settings, suppliers, products, purchases, sales, sale_items, sale_payments, draft_bills. **Not included:** `product_batches`, `purchase_returns`, product `hsn_code/pack_size/mfg_code`.
+- **Import** (`backup_import`, L1638): requires `sales` or `products` in the file; then, for this tenant, **deletes** `SaleItem, SalePayment, Sale, Purchase, DraftBill, Product, Supplier, ShopSetting` and re-creates **only settings, suppliers and products**. Sales, payments, purchases and drafts from the file are **not restored** (code comment: product IDs shift). Batches vanish with their products (FK cascade) and restored products have `stock_qty` but no batches. Success message: "Backup restored (products & settings)." → **this wipes the shop's sales history** (§10 K1).
+- **Database-level backup** (pg_dump etc.): not in the repo — UNVERIFIED / not documented.
+- CSV: `GET /api/export/sales-csv` (perm `export.use`).
+
+---
+
+## 9. Tests
+
+### 9.1 Legacy Flask suite (`billing_app_full/tests/`, 30 tests)
+| File | Tests | Covers |
+|---|---|---|
+| `test_auth.py` | 9 | login / logout / cross-portal access |
+| `test_permissions.py` | 3 | permission enforcement |
+| `test_products_api.py` | 11 | product CRUD API |
+| `test_tenant_isolation.py` | 7 | one shop cannot read/modify another's data |
+**Known failing (from `.pytest_cache/v/cache/lastfailed` shipped in the zip):** `test_tenant_isolation.py::test_b_cannot_edit_or_delete_a_product_by_guessing_its_id` — expects 404, code returns 200 `{"success": true}` (§10 K9). I did not run the Flask suite (only the cache was read) → whether it still fails today is UNVERIFIED.
+
+### 9.2 New FastAPI suite (`backend/tests/`, **60 tests — run in this session: 60 passed**, in-memory SQLite)
+| File | Tests | Covers |
+|---|---|---|
+| `test_foundation.py` | 4 | `/healthz`, JSON error contract, security headers |
+| `test_models.py` | 3 | 24 tables, mappers, defaults |
+| `test_core_auth.py` | 10 | bcrypt incl. **old Flask hash**, cookie names, idle + absolute timeout, session starters |
+| `test_core_deps.py` | 17 | per-portal cookies, tamper/copy rejection, deactivated users, client-id mismatch, force logout, expired/suspended read-only, `require_permission` |
+| `test_core_tenancy_audit_provisioning.py` | 10 | tenant scoping, audit + support label, provisioning (roles/perms/owner/audit), same username in two shops |
+| `test_csrf_ratelimit.py` | 12 | signed double-submit CSRF, 429 JSON, healthz exempt |
+| `test_scripts.py` | 4 | seed idempotent, backfill (dry-run, only empty non-Owner roles) |
+Mutation check done once: 4 deliberate bugs (force-logout off, write-block off, portal check off, absolute timeout off) each made ≥1 test fail.
+
+### 9.3 NOT covered by any test
+Billing (`POST /api/sales`, FEFO, math), refunds, due payments, purchases (single + bulk), purchase returns, batches, expiring-stock report, reports/dashboard, backup export/import, drafts, employees/roles routes, Super Admin and Sales portals (login, create client, support mode, force-logout endpoint, broadcasts), Redis-backed rate limiting, anything on real PostgreSQL, the React UI. Legacy suite never exercised the money paths either (heuristic column in §5.0).
+
+---
+
+## 10. Security notes + known issues + TODO
+
+Severity: **H** = data loss / wrong money / security hole · **M** = wrong behaviour · **L** = cosmetic/dead code. All "UNVERIFIED" = evident from code but not reproduced by running.
+
+### 10.1 Known issues (legacy Flask behaviour — to be decided before/while porting)
+| # | Sev | Issue | Source |
+|---|---|---|---|
+| K1 | **H** | **Backup import wipes sales history.** It deletes Sale/SaleItem/SalePayment/Purchase/DraftBill/Product/Supplier/Setting of the tenant and restores only products, suppliers, settings. Batches are lost with products. | `client/routes.py:backup_import` (L1638) |
+| K2 | **H** | **Refund does not restore batch stock** (`product_batches.qty_remaining`), only `products.stock_qty` → batch totals and product total drift apart. **A sale can be refunded repeatedly:** the cap is "≤ original quantity" per request, with no record of what was already refunded; payments/`amount_paid` are not adjusted. (Tracker 4k assumed "batch restock" — see Appendix A.) | `api_refund_sale` (L1752) |
+| K3 | **H** | **Oversell with duplicate cart lines:** stock is checked per line before anything is decremented, so the same product twice in one cart can exceed stock. | `api_create_sale` (L1240) |
+| K4 | M | **Invoice number race** — no lock; concurrent bills can collide → `UNIQUE(client_id, invoice_no)` violation → generic 500. UNVERIFIED under load. | `generate_invoice_no` (L191) |
+| K5 | M | **Expired batches are sold normally** — FEFO does not skip `expiry_date < today`; only the report flags them. | `consume_batches_fefo` (L133) |
+| K6 | M | **GST is one sale-level percent from the request**; per-item `item_gst_percent` is stored but unused; client can send any `gst_percent`. | `api_create_sale` |
+| K7 | M | Paid sale with split payments that sum to **less than** `grand_total` is still `status="paid"` (amount_paid = sum of splits). | `api_create_sale` |
+| K8 | M | **23 of 47 catalog permissions are never enforced**: `billing.view/print/whatsapp_invoice`, `inventory.view`, `supplier.view`, `customer.*`, `discount.apply`, `gst.edit`, `price_editing.edit`, `barcode.*`, `import.use`, `reports.expense`, `settings.view`, `repair_module.*`, `warranty_module.*`. A role without e.g. `discount.apply` can still give discounts. Every `GET /api/products|suppliers|customers|sales|…` is open to any logged-in user. | `grep permission_required` over `app/` |
+| K9 | M | Cross-tenant `DELETE /api/products/<id>` by a guessed id returns **200 success** (nothing is deleted) — the test expects 404. | `api_delete_product` (L723), `tests/test_tenant_isolation.py` |
+| K10 | M | **New permissions are not granted to existing roles.** `Permission.seed_defaults` adds `purchase.*` / `reports.expiry` etc. to the catalog, but `backfill_role_permissions` only fills roles that have **zero** permissions → Managers/Cashiers of already-configured shops can get 403 on the new endpoints. UNVERIFIED (needs a real DB). | `scripts/backfill_role_permissions.py`, `models/tenant.py:Permission.seed_defaults` |
+| K11 | M | `Client.status == "expired"` branches in renew/extend are dead (status is never set to `expired`; expiry is computed). | `sales/routes.py:renew_subscription` L245, `superadmin/routes.py:extend_subscription` L265 |
+| K12 | M | `superadmin/routes.py:delete_client` relies on cascades that the migrations do not create (`roles`, products, … have FKs to `clients` without ON DELETE) → likely 500 / FK error for any real client. UNVERIFIED. | `delete_client` L326 |
+| K13 | M | **Broadcasts are created but never shown** — no consumer in the client portal. | grep: only `superadmin/routes.py:broadcasts` + model |
+| K14 | M | Client login matches by username across **all** shops and accepts the first matching password (two shops with the same username + password are indistinguishable). | `client/routes.py:login` (L209) |
+| K15 | M | `func.to_char` (3 uses) makes the monthly report PostgreSQL-only → the port's SQLite tests need a dialect switch for `api_monthly_sales`. | `client/routes.py` L1484-1493 |
+| K16 | M | Alembic baseline is broken (initial revision creates no tables). | `MIGRATION_BASELINE.md`, tracker W6 |
+| K17 | L | **No audit-log row** for: create sale, create supplier, create product, bulk purchase (update/delete/refund/payment/return/single purchase/settings do log). | `api_create_sale`, `api_add_supplier`, `api_add_product`, `api_add_purchase_bulk` (AST check) |
+| K18 | L | `Config.EXPIRY_NOTIFY_DAYS` unused; backup file name still `mobileshop-backup-…`; legacy `imei`/`warranty_months` fields. | `config.py` L66, `backup_export`, tracker W4 |
+| K19 | L | Guard failures (`abort(403)`) are HTML pages while the SPA expects JSON (fixed by design in FastAPI, tracker D5). | `_require_client_login` |
+
+### 10.2 Security notes (what exists)
+- Passwords: bcrypt cost 12 (`core/auth.py:hash_password`); input capped to 72 bytes.
+- Sessions: HttpOnly + SameSite=Lax + Secure (prod); per-portal cookie; idle 30 min; absolute 8 h (FastAPI); force-logout; inactive/deactivated users locked out on the next request (tests).
+- CSRF: signed double-submit (FastAPI) / Flask-WTF (Flask). Rate limit: 200/h default, 10/min login (Redis in prod; startup refuses `memory://` unless `ALLOW_MEMORY_RATELIMIT=true` — verified: importing `app.main` with `APP_ENV=production` and no `REDIS_URL` fails).
+- Headers (`backend/app/main.py`, Flask `app/__init__.py` L125-137): `X-Content-Type-Options`, `X-Frame-Options: DENY`, `Referrer-Policy`, `Permissions-Policy` (camera/microphone allowed for OCR/voice), HSTS in production, CSP (still allows `unsafe-inline` + `cdn.jsdelivr.net` + `wasm-unsafe-eval`; tightening = tracker 10a).
+- Tenant isolation: structural (`scoped`), tested in both suites for products; **other models' isolation is untested**.
+- Secrets: `.env` shipped inside both zips and, per tracker W1, committed to git → **rotate `SECRET_KEY` + DB password**, remove from history. Never put real values in this doc.
+- Docs/OpenAPI exposed only when `APP_ENV=development`.
+
+### 10.3 TODO (from tracker + this review)
+1. Decide D13 (refund batch restock), D14 (404 vs 200 on foreign-id delete), K1 (make import non-destructive or warn), K3/K5/K7 behaviour before porting billing (Step 4i).
+2. Run `python -m scripts.check_models` against the real Postgres and send the output (tracker 2c✔).
+3. Step 4a onwards (client routers), then tests for billing math/FEFO/refunds on PostgreSQL.
+4. Alembic for the new backend (2d), fix baseline (W6).
+5. Rotate secrets (W1), commit the zip contents to git (W5).
+
+---
+
+## 11. Migration status (Flask → FastAPI / React) — synced with `MIGRATION_TRACKER.md` (updated 2026-10-09)
+
+| Phase | Step | Status | Verified how |
+|---|---|---|---|
+| 1 Foundation | 1a–1e config / database / main / healthz / pytest | ✅ | pytest 7 → part of the 60 passed |
+| | 2a–2c models (24 tables) | ✅ | diff vs Flask models; `test_models.py`; **real Postgres check (`check_models`) not run** ⚠️ |
+| | 2d Alembic for new backend | ⬜ | — |
+| | **3a–3g core auth** (session, auth, deps, tenancy, audit, provisioning, CSRF, rate limit, seed, backfill) | ✅ | 53 new tests, mutation check, uvicorn smoke run, old Flask bcrypt hash verified, prod guard verified. **Not run on Postgres / Redis** |
+| 2 Client API | 4a–4r (48 client-portal routes), 5a–5b employees/roles (10 routes) | ⬜ | **Next: Step 4a** (login/logout/support-handoff) |
+| 3 Admin API | 6a Sales exec, 6b Super Admin | ⬜ | — |
+| 4 React foundation | 7a scaffold ✅ (typecheck + build verified) · 7b auth/guards ⬜ · 7c layout ⬜ | | |
+| 5 Client UI | 8a–8m | ⬜ | — |
+| 6 Admin UI | 9a–9b | ⬜ | — |
+| 7 Cutover | 10a–10d | ⬜ | — |
+
+Endpoints migrated: **0 of 92 Flask route rows** (48 client portal + 10 staff/roles + 10 sales + 24 super admin, counted from the AST in §5.0); FastAPI-only: `GET /healthz`.
+Open decisions (tracker §2): **D13** refund batch restock, **D14** cross-tenant delete 404.
+
+---
+
+## 12. Changelog
+See the table at the top of this document (newest entry first).
+
+---
+
+## Appendix A — Mismatches (documentation / tracker / tests vs code)
+
+| # | Where the claim is | Claim | What the code says | Source |
+|---|---|---|---|---|
+| A1 | `MIGRATION_TRACKER.md` §3 step 4k and §4 | refund restocks "batch-aware" | refund only increments `Product.stock_qty`; `ProductBatch` is never touched | `client/routes.py:api_refund_sale` (L1752) |
+| A2 | tracker D1 / `config.py` comment | "8-hr absolute" session | cookie is re-issued every request → effectively sliding; **fixed** in FastAPI (D15) | `config.py` L62, `core/auth.py` |
+| A3 | `tests/test_tenant_isolation.py::test_b_cannot_edit_or_delete_a_product_by_guessing_its_id` | foreign-id delete → 404 | endpoint returns 200 `{"success": true}` | `api_delete_product` L723; `.pytest_cache` lists the test as failed |
+| A4 | tracker step 1c ("CSRF, limiter, cookie-name logic → 3f") | pending | done in Step 3f | `backend/app/main.py`, `core/*` |
+| A5 | `backend/README.md` (before this update) | `pip install -r requirements.txt` only | tests need `requirements-dev.txt` | `backend/requirements-dev.txt` — README now fixed |
+| A6 | `MIGRATION_README.md` / tracker 2c | "Runtime tests / React build not run in sandbox" | **Now run**: backend `pytest` 60 passed; `npm run typecheck` + `npm run build` OK | this session |
+| A7 | tracker W3 | `run_offline.py`, Schedule H/H1/X, prescription, CGST/SGST absent from `billing_app_full` | re-confirmed by grep (no matches) | whole zip |
+| A8 | `Config.EXPIRY_NOTIFY_DAYS` | subscription expiry notification thresholds | not used anywhere in `app/` | `config.py` L66 |
+| A9 | `client/routes.py:backup_import` success message | "Backup restored (products & settings)" | also **deletes** sales/payments/purchases/drafts (not mentioned to the user) | `backup_import` (L1638) |
+| A10 | Permission catalog | 47 permissions | 23 are never enforced (K8) | `grep permission_required` |
