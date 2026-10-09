@@ -1,0 +1,64 @@
+/**
+ * Tiny fetch wrapper that speaks the backend's contract:
+ *   - success:  any JSON body
+ *   - failure:  { "success": false, "error": "<message>" } with a non-2xx status
+ * Cookies (httpOnly session) are sent automatically; for mutating requests the
+ * CSRF double-submit token is copied from the `csrf_token` cookie into the
+ * `X-CSRF-Token` header (backend side arrives in Step 3f).
+ */
+export class ApiError extends Error {
+  status: number;
+  constructor(message: string, status: number) {
+    super(message);
+    this.name = "ApiError";
+    this.status = status;
+  }
+}
+
+type JsonBody = Record<string, unknown> | unknown[];
+
+function getCookie(name: string): string | null {
+  for (const part of document.cookie.split("; ")) {
+    const idx = part.indexOf("=");
+    if (idx > -1 && part.slice(0, idx) === name) return decodeURIComponent(part.slice(idx + 1));
+  }
+  return null;
+}
+
+async function request<T>(method: string, path: string, body?: JsonBody): Promise<T> {
+  const headers: Record<string, string> = { Accept: "application/json" };
+  if (body !== undefined) headers["Content-Type"] = "application/json";
+  if (method !== "GET" && method !== "HEAD") {
+    const csrf = getCookie("csrf_token");
+    if (csrf) headers["X-CSRF-Token"] = csrf;
+  }
+
+  const res = await fetch(path, {
+    method,
+    headers,
+    credentials: "include",
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+
+  let data: { success?: boolean; error?: string } | null = null;
+  const text = await res.text();
+  if (text) {
+    try {
+      data = JSON.parse(text);
+    } catch {
+      /* non-JSON response (e.g. proxy error page) */
+    }
+  }
+
+  if (!res.ok || data?.success === false) {
+    throw new ApiError(data?.error ?? `Request failed (${res.status})`, res.status);
+  }
+  return data as T;
+}
+
+export const api = {
+  get: <T>(path: string) => request<T>("GET", path),
+  post: <T>(path: string, body?: JsonBody) => request<T>("POST", path, body),
+  put: <T>(path: string, body?: JsonBody) => request<T>("PUT", path, body),
+  delete: <T>(path: string) => request<T>("DELETE", path),
+};

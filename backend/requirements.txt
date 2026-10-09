@@ -1,0 +1,13 @@
+# Backend dependencies. New packages get added here as each migration step needs them.
+fastapi>=0.115,<1.0
+uvicorn[standard]>=0.30
+SQLAlchemy>=2.0.30,<2.1
+psycopg2-binary>=2.9.9        # binary wheel: no C compiler / libpq needed on Windows
+alembic>=1.13
+python-dotenv>=1.0.1
+sentry-sdk[fastapi]>=2.14     # only used if SENTRY_DSN is set
+# Step 3 (auth / sessions / CSRF / rate limiting)
+bcrypt>=4.2,<6                # password hashing; verifies the old Flask-Bcrypt ($2b$) hashes as-is
+itsdangerous>=2.2             # signed per-portal session cookies + CSRF token
+slowapi>=0.1.9                # rate limiting (port of Flask-Limiter)
+redis>=5.0                    # rate-limit storage in production (REDIS_URL)

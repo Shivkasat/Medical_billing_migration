@@ -1,0 +1,59 @@
+# Backend (FastAPI) — abhi tak kya chalega
+
+Abhi **foundation + models + core auth (Step 3)** bane hain; business endpoints (login, products, billing …) Step 4 se aayenge. Isse tu verify kar sakta hai ki:
+1. app start hota hai, 2. DB se connect hota hai (`/healthz`), 3. models tere **asli database** se match karte hain.
+
+## Run (Windows PowerShell)
+
+```powershell
+cd backend
+python -m venv venv
+venv\Scripts\activate
+pip install -r requirements.txt -r requirements-dev.txt
+
+copy .env.example .env
+notepad .env
+```
+
+`.env` mein 2 cheez bharo — **wahi jo purani Flask app use karti hai** (naya DB mat banao):
+```
+SECRET_KEY=...            # purani .env se copy karo
+DATABASE_URL=postgresql://user:password@localhost:5432/dbname
+APP_ENV=development
+```
+
+### 1) Models vs real DB check (sabse zaroori)
+```powershell
+python -m scripts.check_models
+```
+Expected: `Mappers OK` + `No differences found.`
+Kuch aur aaye (MISSING/EXTRA) toh output mujhe paste kar dena.
+
+### 1b) Tests (asli DB ko touch nahi karte — in-memory SQLite)
+```powershell
+pytest
+```
+Expected: `60 passed`.
+
+### 1c) Fresh DB / first Super Admin (sirf nayi DB par, ya jab Super Admin na ho)
+```powershell
+python -m scripts.seed                         # tables + permissions + 4 plans + first Super Admin (interactive)
+python -m scripts.backfill_role_permissions --dry-run   # purani DB: kya badlega
+python -m scripts.backfill_role_permissions              # apply (idempotent)
+```
+> Same Postgres DB par chalao to `seed` kuch tod nahi sakta: sirf missing cheezein banata hai.
+
+### 2) Server chalao
+```powershell
+uvicorn app.main:app --reload --port 8000
+```
+- Health: http://localhost:8000/healthz → `{"status":"ok"}`
+- API docs (sirf `APP_ENV=development`): http://localhost:8000/api/docs
+
+Purani Flask app port 5000 par chalti hai, yeh 8000 par — dono ek saath chal sakte hain.
+
+## Common problems
+- `Missing required environment variables` → `.env` `backend/` folder ke andar honi chahiye, aur SECRET_KEY + DATABASE_URL bhare hone chahiye.
+- `/healthz` 503 → Postgres chal nahi raha ya DATABASE_URL galat hai.
+- `ModuleNotFoundError: app` → command `backend/` folder ke andar se chalao.
+- Postgres abhi set nahi hai? Server check ke liye `DATABASE_URL=sqlite:///./dev.db` se `/healthz` chal jayega, par `check_models` tab sirf "MISSING TABLE" dikhayega (woh normal hai).

@@ -1,0 +1,58 @@
+# Flask → FastAPI + React — initial setup
+
+Yeh zip **purane Flask code ko touch nahi karta**. Naye folders add hote hain, dono ek saath chal sakte hain.
+
+## 1. Paste kaise karna hai
+Repo root (jahan `app/`, `config.py`, `migrations/` hain) mein unzip karke yeh copy karo:
+
+```
+Medical-Billing/            <- repo root
+├─ app/ config.py ...       (purana Flask — as it is)
+├─ backend/                 NEW  (FastAPI)
+├─ frontend/                NEW  (React + Vite + TypeScript)
+├─ MIGRATION_TRACKER.md     NEW  (kya hua / kya baaki — yehi mera "memory" hai)
+├─ MIGRATION_README.md      NEW  (yeh file)
+└─ .gitignore               NEW  (agar tera pehle se hai toh merge karna, overwrite nahi)
+```
+**Pehle:** purani `.env` ko git se hatao (`git rm --cached .env`) aur SECRET_KEY / DB password badlo.
+
+## 2. Backend chalao (Terminal 1)
+```powershell
+cd backend
+python -m venv venv
+venv\Scripts\activate
+pip install -r requirements.txt -r requirements-dev.txt
+copy .env.example .env
+notepad .env
+```
+`.env` mein purani Flask app wali `SECRET_KEY` aur `DATABASE_URL` daalo (**naya DB mat banao**), `APP_ENV=development`.
+```powershell
+python -m scripts.check_models      # models vs asli DB
+pytest                              # smoke tests (in-memory SQLite, asli DB ko touch nahi karte)
+uvicorn app.main:app --reload --port 8000
+```
+
+## 3. Frontend chalao (Terminal 2)
+```powershell
+cd frontend
+npm install
+npm run dev
+```
+Browser: http://localhost:5173
+
+## 4. Verify checklist — yeh 4 cheezein mujhe batao
+| # | Command / URL | Expected |
+|---|---|---|
+| 1 | `python -m scripts.check_models` | `Mappers OK` + `No differences found.` |
+| 2 | `pytest` | `60 passed` (Step 3 ke baad; pehle 7) |
+| 3 | http://localhost:8000/healthz | `{"status":"ok"}` |
+| 4 | http://localhost:5173 | green badge "backend OK" |
+
+Kuch fail ho toh **poora error text** paste kar dena — screenshot se text paste better hai.
+
+## 5. Ports
+| Kya | Port |
+|---|---|
+| Purani Flask app | 5000 |
+| FastAPI | 8000 (docs: `/api/docs`) |
+| React dev server | 5173 |

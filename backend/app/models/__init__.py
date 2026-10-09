@@ -1,0 +1,14 @@
+# Import all models here so Alembic / Base.metadata.create_all() sees them.
+from app.models.platform import (  # noqa: F401
+    SuperAdmin, SalesExecutive, SubscriptionPlan,
+    Client, Payment, PlatformAuditLog,
+    Broadcast, SupportHandoff, ReturnHandoff,
+)
+from app.models.tenant import (    # noqa: F401
+    Role, Permission, RolePermission, TenantUser, AuditLog,
+)
+from app.models.business import (  # noqa: F401
+    ShopSetting, Supplier, Product, Purchase,
+    Sale, SaleItem, SalePayment, DraftBill,
+    ProductBatch, PurchaseReturn,
+)

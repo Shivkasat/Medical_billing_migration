@@ -1,0 +1,95 @@
+"""
+Central configuration (FastAPI port of the Flask config.py).
+
+All secrets / DB info come from environment variables. Missing required vars
+crash the process at import time — a safe crash beats silently starting with
+insecure defaults (same rule as the Flask version).
+"""
+import os
+from dataclasses import dataclass
+from pathlib import Path
+
+from dotenv import load_dotenv
+
+BASE_DIR = Path(__file__).resolve().parent.parent  # backend/
+load_dotenv(BASE_DIR / ".env")
+
+_REQUIRED_ENV = ["SECRET_KEY", "DATABASE_URL"]
+_missing = [k for k in _REQUIRED_ENV if not os.environ.get(k)]
+if _missing:
+    raise RuntimeError(
+        f"Missing required environment variables: {', '.join(_missing)}\n"
+        f"Copy backend/.env.example to backend/.env and fill in the values."
+    )
+
+
+def _normalize_db_url(url: str) -> str:
+    # SQLAlchemy 1.4+ rejects the old "postgres://" scheme some hosts still hand out.
+    if url.startswith("postgres://"):
+        return "postgresql://" + url[len("postgres://"):]
+    return url
+
+
+@dataclass(frozen=True)
+class Settings:
+    env: str                 # development | production | testing
+    debug: bool              # True for development AND testing (same as Flask TestingConfig)
+    testing: bool
+    secret_key: str
+    database_url: str
+
+    # DB pool — max connections this ONE process opens = pool_size + max_overflow.
+    # Real ceiling = that * worker processes * app instances. Defaults (5+10) are
+    # deliberately conservative to stay under Postgres' typical max_connections=100.
+    db_pool_size: int
+    db_max_overflow: int
+
+    # Cookies. dev/testing = plain HTTP ok, production = Secure only.
+    cookie_secure: bool
+
+    # Rate limiting storage (slowapi, wired in Step 3f).
+    ratelimit_storage_url: str
+    allow_memory_ratelimit: bool
+    ratelimit_enabled: bool
+
+    # Sentry (optional)
+    sentry_dsn: str
+    sentry_environment: str
+    sentry_traces_sample_rate: float
+
+    cookie_samesite: str = "lax"
+    session_lifetime_seconds: int = 60 * 60 * 8   # 8 hours absolute
+    session_timeout_seconds: int = 60 * 30        # 30 min idle timeout
+    expiry_notify_days: tuple = (7, 3, 0)         # subscription expiry notification thresholds
+    ratelimit_default: str = "200 per hour"
+    ratelimit_login: str = "10 per minute"
+    csrf_enabled: bool = True                     # switched off for APP_ENV=testing (same as Flask WTF_CSRF_ENABLED=False)
+
+
+def _load() -> Settings:
+    # APP_ENV is the new name; FLASK_ENV is still honoured so the old .env keeps working.
+    env = os.environ.get("APP_ENV", os.environ.get("FLASK_ENV", "production")).lower()
+    if env not in ("development", "production", "testing"):
+        env = "production"   # same fallback as the Flask config_by_name.get(...)
+    testing = env == "testing"
+    debug = env in ("development", "testing")
+    return Settings(
+        env=env,
+        debug=debug,
+        testing=testing,
+        secret_key=os.environ["SECRET_KEY"],
+        database_url=_normalize_db_url(os.environ["DATABASE_URL"]),
+        db_pool_size=int(os.environ.get("DB_POOL_SIZE", "5")),
+        db_max_overflow=int(os.environ.get("DB_MAX_OVERFLOW", "10")),
+        cookie_secure=not debug,
+        ratelimit_storage_url=os.environ.get("REDIS_URL", "memory://"),
+        allow_memory_ratelimit=os.environ.get("ALLOW_MEMORY_RATELIMIT", "").lower() == "true",
+        ratelimit_enabled=not testing,
+        csrf_enabled=not testing,
+        sentry_dsn=os.environ.get("SENTRY_DSN", ""),
+        sentry_environment=os.environ.get("SENTRY_ENVIRONMENT", "production"),
+        sentry_traces_sample_rate=float(os.environ.get("SENTRY_TRACES_SAMPLE_RATE", "0.0")),
+    )
+
+
+settings = _load()

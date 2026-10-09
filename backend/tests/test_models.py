@@ -1,0 +1,30 @@
+"""Smoke tests for the ported models."""
+from sqlalchemy.orm import configure_mappers
+
+from app.database import Base
+
+# Derived from the ORIGINAL Flask model files (__tablename__ values) — 24 tables.
+EXPECTED_TABLES = set("broadcasts,clients,draft_bills,payments,permissions,platform_audit_logs,product_batches,products,purchase_returns,purchases,return_handoffs,role_permissions,roles,sale_items,sale_payments,sales,sales_executives,shop_settings,subscription_plans,super_admins,suppliers,support_handoffs,tenant_audit_logs,tenant_users".split(","))
+
+
+def test_mappers_configure():
+    # Fails loudly on any broken relationship() / back_populates.
+    configure_mappers()
+
+
+def test_all_expected_tables_registered():
+    registered = {t.name for t in Base.metadata.sorted_tables}
+    assert registered == EXPECTED_TABLES
+
+
+def test_permission_seed_is_idempotent():
+    from app.database import SessionLocal
+    from app.models.tenant import Permission
+
+    with SessionLocal() as db:
+        Permission.seed_defaults(db)
+        first = db.query(Permission).count()
+        Permission.seed_defaults(db)
+        second = db.query(Permission).count()
+    assert first > 0
+    assert first == second

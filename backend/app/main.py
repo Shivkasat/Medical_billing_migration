@@ -1,0 +1,172 @@
+"""
+FastAPI entrypoint (port of app/__init__.py — create_app).
+
+Done so far:  Sentry (optional), security headers + CSP, JSON error contract,
+              rate-limit-storage guard, /healthz,
+              per-portal cookie sessions (core/session.py), CSRF (core/csrf.py),
+              rate limiting (core/ratelimit.py).
+Coming later (see MIGRATION_TRACKER.md): routers for the client / sales / superadmin portals.
+
+Run (from backend/):   uvicorn app.main:app --reload --port 8000
+"""
+import logging
+
+from fastapi import Depends, FastAPI, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+from slowapi.errors import RateLimitExceeded
+from slowapi.middleware import SlowAPIMiddleware
+from sqlalchemy import text
+from sqlalchemy.orm import Session
+from starlette.exceptions import HTTPException as StarletteHTTPException
+
+from app.config import settings
+from app.core.csrf import csrf_middleware
+from app.core.ratelimit import limiter, rate_limit_handler
+from app.core.session import session_middleware
+from app.database import get_db
+
+logger = logging.getLogger("billing")
+
+
+def _init_sentry() -> None:
+    """No-ops entirely if SENTRY_DSN isn't set (safe for local dev)."""
+    if not settings.sentry_dsn:
+        return
+    import sentry_sdk
+
+    sentry_sdk.init(
+        dsn=settings.sentry_dsn,
+        environment=settings.sentry_environment,
+        # Billing data can appear in request bodies (prices, GST numbers) —
+        # keep PII capture off by default rather than opting in blind.
+        send_default_pii=False,
+        traces_sample_rate=settings.sentry_traces_sample_rate,
+    )
+
+
+def _check_production_guards() -> None:
+    if not settings.debug:
+        logging.basicConfig(
+            level=logging.INFO,
+            format="%(asctime)s %(levelname)s %(name)s: %(message)s",
+        )
+        if settings.ratelimit_storage_url == "memory://":
+            # Hard failure, same as the Flask version: per-worker limits that reset on every
+            # deploy are a real security gap, so production refuses to start unless explicitly allowed.
+            if not settings.allow_memory_ratelimit:
+                raise RuntimeError(
+                    "REDIS_URL is not set, so rate limiting would fall back to memory:// in "
+                    "production — per-worker (looser with multiple workers) and reset on every "
+                    "deploy. Set REDIS_URL, or set ALLOW_MEMORY_RATELIMIT=true to explicitly "
+                    "accept this for a staging/low-stakes deployment."
+                )
+            logger.warning(
+                "RATELIMIT storage is memory:// — ALLOW_MEMORY_RATELIMIT=true is set, so continuing "
+                "anyway. This should not be set on a real production deployment."
+            )
+
+
+def create_app() -> FastAPI:
+    _init_sentry()
+    _check_production_guards()
+
+    # Swagger/OpenAPI docs only in development — don't advertise the API surface in prod.
+    app = FastAPI(
+        title="Pharmacy Billing API",
+        docs_url="/api/docs" if settings.debug else None,
+        redoc_url=None,
+        openapi_url="/api/openapi.json" if settings.debug else None,
+    )
+
+    # Middleware order: the LAST one added is the OUTERMOST. Request flows
+    #   security headers -> rate limit -> CSRF -> session -> endpoint
+    # so even rejected requests (429 / CSRF 400) still get the security headers.
+    app.state.limiter = limiter
+    app.add_exception_handler(RateLimitExceeded, rate_limit_handler)
+    app.middleware("http")(session_middleware)
+    app.middleware("http")(csrf_middleware)
+    app.add_middleware(SlowAPIMiddleware)
+
+
+    # ── Security headers (same values as the Flask after_request hook) ───────────
+
+    @app.middleware("http")
+    async def set_security_headers(request: Request, call_next):
+        response = await call_next(request)
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["X-Frame-Options"] = "DENY"
+        response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+        # Camera/mic stay enabled for this origin — OCR invoice scanner + voice billing need them.
+        response.headers["Permissions-Policy"] = "geolocation=(), camera=(self), microphone=(self)"
+        if not settings.debug:
+            response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
+        response.headers["Content-Security-Policy"] = (
+            "default-src 'self'; "
+            # 'wasm-unsafe-eval' is required by Tesseract.js (OCR) — see the earlier CSP bug fix.
+            "script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://cdn.jsdelivr.net; "
+            "style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; "
+            "img-src 'self' data: blob:; "
+            "font-src 'self' https://cdn.jsdelivr.net data:; "
+            "connect-src 'self' https://cdn.jsdelivr.net; "
+            "worker-src 'self' blob: https://cdn.jsdelivr.net; "
+            "media-src 'self' blob:; "
+            "frame-ancestors 'none'; "
+            "base-uri 'self'; "
+            "form-action 'self'; "
+            "object-src 'none'"
+        )
+        return response
+
+
+    # ── Error contract: every error is {"success": false, "error": "<message>"} ──
+    # The existing frontend JS already expects exactly this shape.
+
+    @app.exception_handler(StarletteHTTPException)
+    async def http_exception_handler(request: Request, exc: StarletteHTTPException):
+        return JSONResponse(
+            {"success": False, "error": str(exc.detail)},
+            status_code=exc.status_code,
+            headers=getattr(exc, "headers", None),
+        )
+
+
+    @app.exception_handler(RequestValidationError)
+    async def validation_exception_handler(request: Request, exc: RequestValidationError):
+        parts = []
+        for err in exc.errors():
+            field = ".".join(str(p) for p in err["loc"] if p not in ("body", "query", "path"))
+            parts.append(f"{field}: {err['msg']}" if field else err["msg"])
+        return JSONResponse(
+            {"success": False, "error": "; ".join(parts) or "Invalid request."},
+            status_code=400,   # the Flask version used 400 for validation errors
+        )
+
+
+    @app.exception_handler(Exception)
+    async def unhandled_exception_handler(request: Request, exc: Exception):
+        logger.exception("Unhandled error on %s %s", request.method, request.url.path)
+        return JSONResponse(
+            {"success": False, "error": "Something went wrong. Please try again."},
+            status_code=500,
+        )
+
+
+    # ── Health check (same path as the Flask app: /healthz) ──────────────────────
+    # Confirms the app can actually reach its database, not just that the process is alive.
+    # Exempt from rate limiting so load balancers can poll freely.
+
+    @app.get("/healthz", include_in_schema=False)
+    @limiter.exempt
+    def healthz(db: Session = Depends(get_db)):
+        try:
+            db.execute(text("SELECT 1"))
+        except Exception:
+            logger.exception("Health check DB connectivity failure")
+            return JSONResponse({"status": "error", "detail": "database unreachable"}, status_code=503)
+        return {"status": "ok"}
+
+    return app
+
+
+app = create_app()

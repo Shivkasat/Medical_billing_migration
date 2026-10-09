@@ -1,0 +1,177 @@
+# MIGRATION_TRACKER — Flask → FastAPI + React
+
+> **Resume rule:** naye session mein sirf yeh file (aur zaroorat ho toh `billing_app_full.zip`) do aur bolo "continue".
+> Claude "Current step" se aage badhega. Har step ke baad yeh file update hoti hai.
+
+Legend: ✅ done · 🔄 in progress · ⬜ todo · ⚠️ needs your attention / decision
+
+---
+
+## 0. Current step
+
+**Pehle tu verify kar:** `cd backend` → `pip install -r requirements.txt -r requirements-dev.txt` → `pytest` (expected **60 passed**) → `python -m scripts.check_models` (real Postgres).
+**Phir → Step 4a: client auth router** (`POST /api/auth/login`, support-handoff, logout) — Step 3 (core auth) ab ✅.
+
+Last updated: 2026-10-09 · Done: Step 0, Step 1 (+pytest), Step 2a–2c (models), **Step 3a–3g (core auth)**, Step 7a (React scaffold)
+**Migration source = `billing_app_full.zip`**. Saare decisions locked (section 2).
+---
+
+## 1. Warnings (pehle yeh dekho)
+
+| # | Issue | Action |
+|---|---|---|
+| W1 | ⚠️ **Dono zips mein `.env` hai** (purane zip mein toh git mein committed bhi tha: `git ls-files` mein dikha). Matlab SECRET_KEY / DB password repo history mein ho sakta hai. Maine kisi `.env` ko khola/padha nahi. | `SECRET_KEY` + DB password **rotate karo** → `git rm --cached .env` → `.gitignore` (is zip mein hai) lagao → repo kabhi public/shared hua ho toh history clean karo (`git filter-repo` / BFG). |
+| W2 | `billing_app_full` mein **hai**: FEFO batch tracking (`ProductBatch`), purchase returns, expiring-stock report, Sentry, `/healthz`, DB pool tuning, rate-limit hard-fail, pytest suite (4 files), baseline-migration scripts. | — |
+| W3 | `billing_app_full` mein **nahi hai** (grep se verify kiya): `run_offline.py`, Schedule H/H1/X register, prescription tracking, CGST/SGST. Yeh ya toh kisi aur folder/branch mein hain, ya abhi bane nahi. | Agar kahin aur hain toh woh folder/zip bhi de do, warna yeh migration ke baad naye stack par banenge. |
+| W4 | Legacy mobile-shop leftovers abhi bhi hain: `imei`, `warranty_months` (Product/SaleItem), `Repair_Module` / `Warranty_Module` permissions. | Migration ke saath hi hata sakte ho — decide karo (default: **pehle same schema port, cleanup baad mein**, taaki DB diff zero rahe). |
+| W5 | Is zip mein `.git` folder nahi hai. | Is version ko GitHub repo mein commit/push kar do, warna repo purane version par hi rahega. |
+| W6 | Alembic baseline toota hua hai (`MIGRATION_BASELINE.md`): `5b82d5b4ae73_initial.py` tables create nahi karta, schema `db.create_all()` se aata hai. | Step 2d mein handle hoga. Tab tak: **same existing DB use karo**, fresh DB ke liye `seed.py` port (Step 3g). |
+| W7 | Purani app **Bootstrap + Tesseract.js CDN (jsdelivr)** se load karti hai → offline tiers (single-counter / LAN) mein internet na ho toh UI/OCR toot jayega. | Bootstrap ab npm se bundle hota hai (D11). Tesseract.js (worker + wasm + `eng.traineddata`) Step 8f mein self-host hoga. |
+
+---
+
+## 2. Decisions (default laga diya hai — badalna ho toh bol do)
+
+| # | Topic | Default | Status |
+|---|---|---|---|
+| D1 | Auth | Per-portal **httpOnly signed cookie** (same as today: `sa_session` / `sales_session` / `client_session`, 30-min idle, 8-hr absolute, force-logout via `login_at`). CSRF: double-submit header on mutating requests. | ✅ locked |
+| D2 | DB layer | SQLAlchemy 2.0 **sync** + psycopg2, plain `def` endpoints (`with_for_update` row-locking same rahegi). Same DB, same migration files. | ✅ locked |
+| D3 | Repo layout | `backend/` + `frontend/` naye folders. Purana Flask code cutover tak **touch nahi hoga** (side-by-side). | ✅ locked |
+| D4 | Frontend | React 18 + Vite + **TypeScript (strict)** + React Router + TanStack Query. TS isliye: 3,300 lines vanilla JS port ho rahi hai, API ke `{success,error}` shapes typed rahenge toh port ki galtiyan build time par pakdi jayengi. | ✅ locked |
+| D5 | API contract | Client portal ke `/api/*` JSON shapes **1:1 same**. Error shape hamesha `{"success": false, "error": "..."}`. | ✅ |
+| D6 | Admin portals | Pehle JSON API, React pages last phase mein. | ✅ |
+| D7 | Offline tier | FastAPI hi React build ko static serve karega (customer ko Node na chahiye). Offline launcher cutover phase mein. | ✅ |
+| D8 | psycopg2 | Windows ke liye `psycopg2-binary`. | ✅ |
+| D9 | Schema | Port ke dauran **schema change nahi** (zero Alembic diff). Cleanup (W4) alag step. | ✅ |
+| D10 | URL layout | **API:** client portal `/api/...` (same as today, login = `/api/auth/login`), super admin `/api/superadmin/...`, sales exec `/api/sales-exec/...` (**`/api/sales` client ke billing ka hai — collision se bachne ke liye `sales-exec`**). Session cookie API-path prefix se chuni jaati hai (`sa_session` / `sales_session` / `client_session`). **SPA routes:** `/login`, `/superadmin/*`, `/sales/*`. | ✅ locked |
+| D11 | UI library | **Bootstrap 5 via npm** (bundled, CDN nahi): purana markup/classes 1:1 port hote hain, offline tier chalta hai, CSP tight rehti hai. | ✅ locked |
+| D12 | Dev / prod serving | Dev: Vite (5173) `/api` + `/healthz` ko FastAPI (8000) par **proxy** karta hai → same-origin, cookies chalti hain, CORS nahi. Prod/offline: FastAPI `frontend/dist` serve karega. | ✅ locked |
+
+| D13 | ⚠️ **Refund + batch stock** | Flask `api_refund_sale` (client/routes.py:1750) sirf `Product.stock_qty` wapas badhata hai, **`ProductBatch.quantity` nahi**. Tracker 4k "batch restock" maanta tha — code mein nahi hai. Default: **pehle 1:1 port (batch restock nahi)**, phir alag bugfix. | ⚠️ **tu decide kar** |
+| D14 | ⚠️ **Cross-tenant product DELETE** | Flask `api_delete_product` guess ki gayi dusre tenant ki id par bhi `200 {"success":true}` deta hai (kuch delete nahi hota). Purana test `test_b_cannot_edit_or_delete_a_product_by_guessing_its_id` **404** expect karta hai → woh test fail hai (`.pytest_cache/lastfailed`). Default: naye router mein **404** (test ke hisaab se). | ⚠️ **tu confirm kar** |
+| D15 | Absolute session timeout | Flask mein "8 hr absolute" asal mein sliding tha (cookie har request par re-issue). Naye code mein `login_at` se **sach mein absolute 8 hr** (D1 ka intent). Side-effect: cutover par sab ek baar re-login karenge (purani Flask cookies naye signer se verify nahi hoti). | ✅ done (3a) |
+
+---
+
+## 3. Phase plan
+
+### Phase 1 — Backend foundation
+| Step | Flask source | New file | Status |
+|---|---|---|---|
+| 1a | `config.py` (128) — Dev/Prod/Testing, pool env vars, ratelimit guard | `backend/app/config.py` | ✅ |
+| 1b | `extensions.py` — `db` | `backend/app/database.py` (SQLAlchemy 2.0, sqlite StaticPool for tests) | ✅ |
+| 1c | `app/__init__.py` (172) — Sentry, security headers + CSP (`wasm-unsafe-eval`), error handlers, ratelimit guard | `backend/app/main.py` | ✅ (ab `create_app()` factory; CSRF / limiter / cookie-name 3f mein ho gaye) |
+| 1d | `/healthz` | `main.py` | ✅ |
+| 1e | pytest setup — in-memory SQLite (**asli DB ko kabhi touch nahi karta**); healthz / error contract / headers / models smoke tests (7 tests) | `backend/tests/` | ✅ (tu chalao: `pytest`) |
+| 2a | `models/tenant.py` (179) — Role, Permission, RolePermission, TenantUser, AuditLog. `Permission.seed_defaults(db)` ab Session leta hai | `backend/app/models/tenant.py` | ✅ |
+| 2b | `models/business.py` (253) — ShopSetting, Supplier, Product, Purchase, **ProductBatch, PurchaseReturn**, Sale, SaleItem, SalePayment, DraftBill | `backend/app/models/business.py` | ✅ |
+| 2c | `models/platform.py` (186) — SuperAdmin, SalesExecutive, SubscriptionPlan, Client, Payment, PlatformAuditLog, Broadcast, SupportHandoff, ReturnHandoff | `backend/app/models/platform.py` | ✅ |
+| 2c✔ | Runtime verify: `python -m scripts.check_models` (mappers + real DB columns) | `backend/scripts/check_models.py` | ⚠️ **tu chalao**, result batao |
+| 2d | Alembic: `migrations/env.py` (Flask-Migrate) → plain Alembic on `Base.metadata`; autogenerate = **no diff**; baseline fix (W6) | `backend/migrations/` | ⬜ |
+| 3a | `core/auth.py` (101) — hashing, session read/write, idle + absolute timeout | `backend/app/core/auth.py` + `core/session.py` (per-portal signed cookies) | ✅ |
+| 3b | `core/decorators.py` (125) → `Depends()`: `require_superadmin` / `require_sales_exec` / `require_client`, `require_permission(code)`; expired/suspended write-block + force-logout live inside `require_client` (same as Flask `before_request`) | `backend/app/core/deps.py` | ✅ |
+| 3c | `core/tenancy.py` (54) — `scoped()` / `create_for_tenant()` + `TenantScope` (no `flask.g`) | `backend/app/core/tenancy.py` | ✅ |
+| 3d | `core/audit.py` (42) | `backend/app/core/audit.py` | ✅ |
+| 3e | `core/provisioning.py` (106) | `backend/app/core/provisioning.py` | ✅ |
+| 3f | Rate limiting (`slowapi`, `/healthz` exempt), CSRF (signed double-submit), per-portal cookie name | `core/ratelimit.py`, `core/csrf.py`, `core/session.py`, `main.py` | ✅ |
+| 3g | `seed.py` (91), `scripts/backfill_role_permissions.py` (80) | `backend/scripts/seed.py`, `backend/scripts/backfill_role_permissions.py` | ✅ |
+
+### Phase 2 — Client portal JSON API (`app/client/routes.py`, **1,936 lines**, line numbers = billing_app_full)
+
+| Step | Router | Endpoints (line no.) | Status |
+|---|---|---|---|
+| 4a | auth | `POST /login` (207), `GET /support-handoff/<token>` (235), `GET /logout` (260) | ⬜ |
+| 4b | settings | `GET/POST /api/settings` (363, 372) | ⬜ |
+| 4c | suppliers | list/get/create/update/delete (473–554) | ⬜ |
+| 4d | products | list/get/create/update/delete, `/barcode/<code>`, `/generate-barcode` (634–721) | ⬜ |
+| 4e | purchases | `GET,POST /api/purchases` (740, 750), `POST /api/purchases/bulk` (830, OCR-assisted, **creates/tops up batches**) | ⬜ |
+| 4f | batches | `GET /api/products/<id>/batches` (1069) | ⬜ |
+| 4g | expiring stock | `GET /api/reports/expiring-stock` (1091) | ⬜ |
+| 4h | purchase returns | `GET,POST /api/purchase-returns` (1139, 1150), `PUT /api/purchase-returns/<id>` (1204) | ⬜ |
+| 4i | billing core | `GET /api/billing/new-invoice-no` (1229), `POST /api/sales` (1238 — row locks, **FEFO batch draw-down**, discount/GST/profit math, split payments) | ⬜ |
+| 4j | sales read | `GET /api/sales` (1374), `GET /api/sales/<id>` (1393) | ⬜ |
+| 4k | refunds | `POST /api/sales/<id>/refund` (1750 — negative `REF-` invoice, pro-rated, restock, **batch restock**) | ⬜ |
+| 4l | due payments | `GET,POST /api/sales/<id>/payments` (1834, 1853) | ⬜ |
+| 4m | customers | `GET /api/customers` (1891), `/<phone>/ledger` (1919) | ⬜ |
+| 4n | drafts | `GET,POST /api/drafts`, `DELETE /api/drafts/<id>` (1693–1723) | ⬜ |
+| 4o | dashboard | `GET /api/dashboard` (391) | ⬜ |
+| 4p | reports | daily / monthly / profit / low-stock / stock-valuation (1451–1551) | ⬜ |
+| 4q | export / backup | `/api/export/sales-csv` (1579), `/api/backup/export` (1605), `POST /api/backup/import` (1636) | ⬜ |
+| 4r | audit logs | `GET /audit-logs` (332) → JSON | ⬜ |
+| 5a | employees (`client/employees.py`, 295) | list/new/edit/toggle-status/delete → JSON | ⬜ |
+| 5b | roles | list/new/rename/delete/permissions → JSON | ⬜ |
+
+**Parity tests:** existing pytest suite (`tests/conftest.py`, `test_auth.py`, `test_permissions.py`, `test_products_api.py`, `test_tenant_isolation.py`) FastAPI `TestClient` par port hogi — router ke saath-saath, taaki "old behaviour == new behaviour" prove ho. Billing (4i, 4k, 4l) ke liye concurrency/oversell + batch-quantity test alag se.
+
+### Phase 3 — Admin APIs
+| Step | Source | Status |
+|---|---|---|
+| 6a | `sales/routes.py` (284): login/logout, dashboard, clients new/detail/edit, assign-trial, send-credentials, renew, commission — **IDOR guard `_get_own_client_or_403` preserve** | ⬜ |
+| 6b | `superadmin/routes.py` (589, 24 routes): auth, KPIs, client CRUD / suspend / activate / plan / extend / trial→paid / delete, sales-exec CRUD, `login_as_client` + return token, force-logout, broadcasts, audit logs | ⬜ |
+
+### Phase 4 — React foundation
+| Step | Item | Status |
+|---|---|---|
+| 7a | Vite + React + TS scaffold, router (3 portals), `lib/api.ts` (cookies + CSRF header + `{success,error}`), status page | `frontend/` | ✅ (login / guards → 7b) |
+| 7b | Auth context, per-portal route guards, permission-aware UI | ⬜ |
+| 7c | Layout shell, toast/error handling | ⬜ |
+
+### Phase 5 — Client portal UI (`app/templates/client/index.html`, **3,325 lines**, vanilla-JS SPA)
+| Step | React module | Status |
+|---|---|---|
+| 8a | `index.html` ka section/function map banana → yahan table update | ⬜ |
+| 8b | Login (`login.html`) | ⬜ |
+| 8c | Settings | ⬜ |
+| 8d | Suppliers | ⬜ |
+| 8e | Products + barcode + batches view | ⬜ |
+| 8f | Purchases + bulk entry + Tesseract.js OCR (client-side, as-is port) | ⬜ |
+| 8g | Purchase returns + expiry alerts | ⬜ |
+| 8h | Billing / POS + invoice print | ⬜ |
+| 8i | Sales history, refunds, due payments | ⬜ |
+| 8j | Customers + ledger | ⬜ |
+| 8k | Drafts | ⬜ |
+| 8l | Dashboard + reports + CSV export + backup/restore | ⬜ |
+| 8m | Employees, roles, role-permissions, audit logs | ⬜ |
+
+### Phase 6 — Admin portal UI
+| Step | Templates | Status |
+|---|---|---|
+| 9a | Super Admin (11 templates) | ⬜ |
+| 9b | Sales (7 templates) | ⬜ |
+
+### Phase 7 — Cutover
+| Step | Item | Status |
+|---|---|---|
+| 10a | FastAPI serves React `dist/` (SPA fallback), CSP tighten (`unsafe-inline` hatana) | ⬜ |
+| 10b | `Procfile` / `wsgi.py` → uvicorn; offline launcher | ⬜ |
+| 10c | E2E: 3 portals, tenant isolation, expired-tenant read-only, force-logout, support-mode handoff | ⬜ |
+| 10d | Remove old Flask code, update README | ⬜ |
+
+---
+
+## 4. Business rules jo exactly preserve karne hain
+- [ ] Invoice no. `INV-YYYYMMDD-NNNN`, daily reset, per tenant
+- [ ] Sale create: `with_for_update` lock, FEFO batch draw-down, discount → taxable → GST → total → profit
+- [ ] Refund = naya negative `REF-` Sale, original untouched, pro-rated GST/discount, restock (batch-aware)
+- [ ] Purchase line = ek batch create/top-up; purchase return batch quantity ghatata hai
+- [ ] Due → partial → paid via `SalePayment`
+- [ ] Expired / suspended tenant = read-only (live check on every write)
+- [ ] Provisioning: 4 default roles, all permissions by default, Owner user
+- [ ] Support mode: 60-sec one-time handoff tokens, audit label tagging
+- [ ] Force logout via `force_logout_after` vs `login_at`
+- [ ] Cross-portal access → **403**, never redirect
+- [ ] Tenant isolation structural (`scoped()`); cross-tenant delete fix re-verify
+
+---
+
+## 5. Done log
+| Date | What |
+|---|---|
+| 2026-10-08 | Step 0: purana zip inventory + doc verify. Naya `billing_app_full.zip` aaya → woh migration source bana. Diff: +ProductBatch, +PurchaseReturn, +4 routes, +`return`/`expiry` permissions, Sentry, `/healthz`, pool tuning, pytest suite. |
+| 2026-10-08 | Step 1: `config.py`, `database.py`, `main.py` (latest behaviour ke saath). |
+| 2026-10-08 | Step 2a–2c: 3 model files port (24 models). Verify: source ke saath class / table / column / relationship list **identical** (AST compare) + `py_compile`. **Runtime test nahi hua** — sandbox mein SQLAlchemy/FastAPI nahi hai. |
+| 2026-10-09 | **Step 3a–3g (core auth)** done: `core/{session,auth,deps,tenancy,audit,provisioning,csrf,ratelimit}.py`, `main.py` → `create_app()`, `scripts/{seed,backfill_role_permissions}.py`. Sandbox mein verify: `pytest` **60 passed** (SQLite in-memory), mutation check (4 jaan-boojh ke bugs → tests fail), real `uvicorn` + `scripts.seed` smoke run, purane Flask-Bcrypt hash ka verify, `npm run typecheck` + `npm run build` OK. **Postgres par nahi chala** (sandbox mein Postgres nahi). |
+| 2026-10-08 | Decisions D1–D4 locked (user ne bola "jo best ho") + D10–D12 add. Setup zip: pytest tests, React+Vite+TS scaffold, `MIGRATION_README.md`. `api.ts` TS-typecheck OK (strict); Python `py_compile` OK. **Runtime tests / React build sandbox mein nahi hue** (SQLAlchemy/FastAPI/npm packages unavailable). |
+
+## 6. Run (Windows PowerShell)
+Dono servers ek saath: `MIGRATION_README.md`. Details: `backend/README.md`, `frontend/README.md`.
