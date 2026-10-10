@@ -1,6 +1,6 @@
 # Backend (FastAPI) — abhi tak kya chalega
 
-Abhi **foundation + models + core auth (Step 3) + client auth router (Step 4a: `/api/auth/login`, `/support-handoff/{token}`, `/logout`) + settings router (Step 4b: `GET/POST /api/settings`) + suppliers router (Step 4c: `GET/POST/PUT/DELETE /api/suppliers`)** bane hain; baaki business endpoints (products, billing …) Step 4d se aayenge. Isse tu verify kar sakta hai ki:
+Abhi **foundation + models + core auth (Step 3) + client auth router (Step 4a: `/api/auth/login`, `/support-handoff/{token}`, `/logout`) + settings router (Step 4b: `GET/POST /api/settings`) + suppliers router (Step 4c: `GET/POST/PUT/DELETE /api/suppliers`) + products router (Step 4d: `GET/POST/PUT/DELETE /api/products`, `/api/products/barcode/{code}`, `/api/products/generate-barcode`)** bane hain; baaki business endpoints (purchases, billing …) Step 4e se aayenge. Isse tu verify kar sakta hai ki:
 1. app start hota hai, 2. DB se connect hota hai (`/healthz`), 3. models tere **asli database** se match karte hain.
 
 ## Run (Windows PowerShell)
@@ -33,8 +33,8 @@ Kuch aur aaye (MISSING/EXTRA) toh output mujhe paste kar dena.
 ```powershell
 pytest
 ```
-Expected: `150 passed` (110 purane + 40 naye `tests/test_client_suppliers.py` ke). **Dhyan:** 110 pichhle (4b) session mein SQLite par chale the, lekin Step 4c ke 40 naye tests (aur 110 ka dobara run) sandbox mein **chale nahi** — us session mein network nahi tha, `pip install` fail hua. Isliye 150 abhi **UNVERIFIED** hai; tera pehla run apni machine par hai — fail aaye toh poora output paste kar.
-Sirf Step 4c ke tests: `pytest tests/test_client_suppliers.py -v` (4b: `tests/test_client_settings.py`, 4a: `tests/test_client_auth.py`)
+Expected: `214 passed` (110 purane + 40 `tests/test_client_suppliers.py` (4c) + 64 naye `tests/test_client_products.py` (4d)). **Verified:** tune yeh apni machine par chalaya — 214 passed (2026-10-10, SQLite in-memory). Fail aaye toh poora output paste kar.
+Sirf Step 4d ke tests: `pytest tests/test_client_products.py -v` (4c: `tests/test_client_suppliers.py`, 4b: `tests/test_client_settings.py`, 4a: `tests/test_client_auth.py`)
 
 ### 1c) Fresh DB / first Super Admin (sirf nayi DB par, ya jab Super Admin na ho)
 ```powershell
@@ -79,6 +79,23 @@ Invoke-RestMethod -Method Put http://localhost:8000/api/suppliers/$id -WebSessio
 Invoke-RestMethod -Method Delete http://localhost:8000/api/suppliers/$id -WebSession $s -Headers $h
 ```
 Expected: POST → `success : True` + `id`; list / search / get mein `Test Distributor` dikhe (PUT ke baad `Test Distributor 2`, baaki fields khaali — PUT full replace hai, Flask jaisa); PUT → `message : Supplier updated.`; DELETE → `message : Supplier deleted.` (dobara DELETE bhi `success` dega — Flask jaisa). `tenant_audit_logs` mein `supplier.edit` aur `supplier.delete` rows aani chahiye (D20); **create** par koi audit row nahi (Flask mein bhi nahi tha). Galat id `GET /api/suppliers/99999` → `404 Supplier not found.`
+> Yeh commands sandbox mein chalaye nahi gaye (na PowerShell, na curl, na uvicorn).
+
+### 1g) Products API ko haath se try karo (Step 4d)
+Server chalne ke baad (§1d ke `$s`, `$h` wahi session mein, login ho chuka ho). **Variable ka naam `$prodId` hi rakhna — `$pid` PowerShell ka read-only built-in hai, usme assign nahi hota.**
+```powershell
+$r = Invoke-RestMethod -Method Post http://localhost:8000/api/products -WebSession $s -Headers $h -ContentType "application/json" -Body '{"name":"Test Tablet","barcode":"TEST-123","purchase_price":8,"selling_price":10,"stock_qty":20}'
+$prodId = $r.id
+Invoke-RestMethod http://localhost:8000/api/products -WebSession $s
+Invoke-RestMethod "http://localhost:8000/api/products?q=tablet" -WebSession $s
+Invoke-RestMethod http://localhost:8000/api/products/$prodId -WebSession $s
+Invoke-RestMethod http://localhost:8000/api/products/barcode/TEST-123 -WebSession $s
+Invoke-RestMethod http://localhost:8000/api/products/generate-barcode -WebSession $s
+Invoke-RestMethod -Method Put http://localhost:8000/api/products/$prodId -WebSession $s -Headers $h -ContentType "application/json" -Body '{"name":"Test Tablet 2","purchase_price":8,"selling_price":12,"stock_qty":20}'
+Invoke-RestMethod -Method Delete http://localhost:8000/api/products/$prodId -WebSession $s -Headers $h
+Invoke-RestMethod -Method Delete http://localhost:8000/api/products/$prodId -WebSession $s -Headers $h
+```
+Expected: POST → `success : True` + `id`; list / search / get / barcode mein `Test Tablet` dikhe (PUT ke baad `Test Tablet 2`; PUT full replace hai, Flask jaisa — body mein jo field nahi bheja woh khaali / 0 ho jaata hai, aur `barcode` bhi khaali ho jaayega kyunki upar ke PUT body mein nahi hai); `generate-barcode` → `BC` + 10 digit; PUT → `message : Product updated.`; pehla DELETE → `message : Product deleted.`; **doosra DELETE → error `404` `Product not found.`** (D14 — Flask mein yahan `200` aata tha; PowerShell `Invoke-RestMethod` 404 par exception dikhata hai, woh sahi hai). `tenant_audit_logs` mein `inventory.edit` aur `inventory.delete` rows aani chahiye (D20); **create** par koi audit row nahi (Flask mein bhi nahi tha). Galat id `GET /api/products/99999` → `404 Product not found.`; `GET /api/products/barcode/NOPE` → `404 No product with that barcode.`
 > Yeh commands sandbox mein chalaye nahi gaye (na PowerShell, na curl, na uvicorn).
 
 ### 2) Server chalao

@@ -1,5 +1,5 @@
 """
-Per-shop settings helpers (port of get_setting / set_setting / get_shop_info + DEFAULT_SHOP_* in
+Per-shop settings helpers (port of get_setting / set_setting / get_shop_info + DEFAULT_SHOP_* + LOW_STOCK_THRESHOLD in
 app/client/routes.py, billing_app_full lines 47-85). Lives in core/ because later steps reuse it
 (sale detail 4j prints `shop`, backup export/import 4q reads/writes all settings).
 
@@ -13,6 +13,7 @@ from app.models.business import ShopSetting
 DEFAULT_SHOP_NAME = "Mobile Shop Manager"
 DEFAULT_SHOP_ADDRESS = "Your Shop Address, City"
 DEFAULT_SHOP_PHONE = "+91-XXXXXXXXXX"
+LOW_STOCK_THRESHOLD = 5   # Flask routes.py L50; used by product validation (4d), later dashboard / low-stock report (4o, 4p)
 
 SHOP_SETTING_KEYS = ("shopName", "shopAddress", "shopPhone")
 
