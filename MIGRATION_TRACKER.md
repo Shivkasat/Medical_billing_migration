@@ -9,10 +9,10 @@ Legend: ✅ done · 🔄 in progress · ⬜ todo · ⚠️ needs your attention 
 
 ## 0. Current step
 
-**Pehle tu verify kar:** `cd backend` → `pip install -r requirements.txt -r requirements-dev.txt` → `pytest` (expected **110 passed** = 87 + **23 naye** `test_client_settings.py`; sandbox mein ab **chala hua hai: 110 passed, SQLite**) → `python -m scripts.check_models` (real Postgres — abhi tak kisi session mein nahi chala) → `backend/README.md` §1d (login) + §1e (settings) ke smoke tests.
-**Phir → Step 4c: suppliers router** (`GET/POST/PUT/DELETE /api/suppliers`, Flask 473–554). Step 4b (settings router) ab ✅. **Dhyan:** Flask mein `log_tenant_action` `commit()` ke baad hai (audit row kho jaata hai) — D20 ke mutabiq naye code mein audit row **commit se pehle** likho (4c: `supplier.edit` L546, `supplier.delete` L563).
+**Pehle tu verify kar:** `cd backend` → `pip install -r requirements.txt -r requirements-dev.txt` → `pytest` (expected **150 passed** = 110 (4b tak, 4b session mein SQLite par chala) + **40 naye** `test_client_suppliers.py`. ⚠️ **4c session mein sandbox mein network nahi tha → `pip install` fail → na baseline 110 dobara chala, na 40 naye. 150 UNVERIFIED.**) → `python -m scripts.check_models` (real Postgres — abhi tak kisi session mein nahi chala) → `backend/README.md` §1d (login) + §1e (settings) + §1f (suppliers) ke smoke tests.
+**Phir → Step 4d: products router** (`GET/POST/PUT/DELETE /api/products`, `/barcode/<code>`, `/generate-barcode`; Flask def lines 635–723). Step 4c (suppliers router) ab ✅ (code + tests likhe, **chale nahi**). **Dhyan:** (1) **D14** — dusre shop ki id se product delete par **404** (alag bugfix note). (2) **D20** — Flask mein `log_tenant_action` `commit()` ke baad hai (audit row kho jaata hai); naye code mein audit row **commit se pehle**: 4d mein `inventory.edit` (Flask L713) aur `inventory.delete` (L730). (3) Product create ka audit Flask mein hai hi nahi (PROJECT_DOCS K17) — suppliers jaisa 1:1 rakhna (D21 pattern), tu bole toh badlo.
 
-Last updated: 2026-10-10 · Done: Step 0, Step 1 (+pytest), Step 2a–2c (models), Step 3a–3g (core auth), Step 4a (client auth router), **Step 4b (settings router)**, Step 7a (React scaffold)
+Last updated: 2026-10-10 · Done: Step 0, Step 1 (+pytest), Step 2a–2c (models), Step 3a–3g (core auth), Step 4a (client auth router), Step 4b (settings router), **Step 4c (suppliers router)**, Step 7a (React scaffold)
 **Migration source = `billing_app_full.zip`**. Saare decisions locked (section 2) — D16–D20 abhi sirf *defaults* hain (tera OK baaki).
 ---
 
@@ -55,6 +55,7 @@ Last updated: 2026-10-10 · Done: Step 0, Step 1 (+pytest), Step 2a–2c (models
 | D18 | Logout (4a) | **GET rakha (1:1)**: POST karte toh expired / suspended shop ka logout write-block se 403 ho jaata. Response `{"success":true,"return_token":<string ya null>}` — support mode mein `return_token` Flask ke `redirect(superadmin.consume_return_token)` ki jagah; use consume karne wala endpoint Step 6b mein banega (URL abhi tay nahi). Not logged in → 403 (Flask guard jaisa). | ✅ default |
 | D19 | Test-compat model fix (4a) | `SupportHandoff.is_expired` / `ReturnHandoff.is_expired` ab naive datetime ko UTC maante hain (`models/platform.py:_age_seconds`). Postgres par behaviour **same**; SQLite (tests) naive datetime lautata hai → pehle `TypeError`. Schema change nahi (D9 safe). | ✅ done (4a) |
 | D20 | **Audit row commit se pehle** (4b) | Flask `client/routes.py` mein **12 jagah** `log_tenant_action(...)` `db.session.commit()` ke **baad** hai (L381, 546, 563, 713, 730, 822, 1196, 1219, 1683, 1731, 1821, 1881) aur uske baad dobara commit nahi → row session teardown par rollback ho jaati hai, yaani yeh audit entries kabhi DB mein nahi pahunchti. (Flask-SQLAlchemy ke saath chhota repro sandbox mein chalaya: commit ke baad add ki hui row → 0 rows persisted. Asli Flask app nahi chali.) Naya code: audit row **usi transaction mein, commit se pehle** (`routers/settings.py:save_settings`), baaki routers (4c–4q) mein bhi yahi. `employees.py` mein Flask ne already pehle log kiya hai (sahi). Yeh "1:1" se alag hai — isliye default + alag note; purana (lost-audit) behaviour chahiye toh bol (nahi chahiye hona chahiye). | ✅ default (badalna ho toh bol) |
+| D21 | **Suppliers = 1:1 (4c)** | Flask quirks **jaan-boojh ke rakhe** (sirf D20 lagu): (a) `POST /api/suppliers` ka **koi audit row nahi** — Flask supplier create log hi nahi karta (PROJECT_DOCS K17); (b) `DELETE` par unknown / dusre shop ki id → phir bhi **200 `Supplier deleted.`**, kuch delete nahi, audit nahi (D14 ka 404 sirf **products** ke liye hai); (c) `PUT` pehle name check karta hai, phir id: blank name + unknown id → **400**, 404 nahi; (d) path `{sid:int}` — `/api/suppliers/abc` plain **404** (Flask `<int:sid>` jaisa; FastAPI ka default 400 nahi); (e) PUT **full replace** (omitted optional fields `""` ban jaate hain); non-string field value → 500 (Flask jaisa). **Tera call:** `supplier.create` audit chahiye? supplier delete par foreign-id → 404 chahiye? (dono naya behaviour hoga). | ✅ default (badalna ho toh bol) |
 
 ---
 
@@ -87,7 +88,7 @@ Last updated: 2026-10-10 · Done: Step 0, Step 1 (+pytest), Step 2a–2c (models
 |---|---|---|---|
 | 4a | auth | `POST /login` (207), `GET /support-handoff/<token>` (235), `GET /logout` (260) → `backend/app/routers/auth.py` (`/api/auth/*`, D16–D18) | ✅ (tests `test_client_auth.py`, 27 — **chale: pass**, 4b session mein, SQLite) |
 | 4b | settings | `GET/POST /api/settings` (363, 372) → `backend/app/routers/settings.py` (+ `core/shop.py` helpers, `core/body.py:lenient_json`); **D20** (audit commit se pehle) | ✅ (tests `test_client_settings.py`, 23 — **chale: pass**, SQLite; real uvicorn + CSRF smoke bhi OK) |
-| 4c | suppliers | list/get/create/update/delete (473–554) — audit D20 | ⬜ |
+| 4c | suppliers | list/get/create/update/delete (Flask decorators 473–554, defs 474–556, `_sup` 571) → `backend/app/routers/suppliers.py` (`/api/suppliers`); audit D20; kept 1:1 = **D21** | ✅ code + tests likhe (`test_client_suppliers.py`, 40) — **tests chale NAHI** (sandbox mein network nahi, pip fail) |
 | 4d | products | list/get/create/update/delete, `/barcode/<code>`, `/generate-barcode` (634–721) — **delete: dusre shop ki id → 404 (D14, alag bugfix note)** | ⬜ |
 | 4e | purchases | `GET,POST /api/purchases` (740, 750), `POST /api/purchases/bulk` (830, OCR-assisted, **creates/tops up batches**) | ⬜ |
 | 4f | batches | `GET /api/products/<id>/batches` (1069) | ⬜ |
@@ -101,7 +102,7 @@ Last updated: 2026-10-10 · Done: Step 0, Step 1 (+pytest), Step 2a–2c (models
 | 4n | drafts | `GET,POST /api/drafts`, `DELETE /api/drafts/<id>` (1693–1723) | ⬜ |
 | 4o | dashboard | `GET /api/dashboard` (391) | ⬜ |
 | 4p | reports | daily / monthly / profit / low-stock / stock-valuation (1451–1551) | ⬜ |
-| 4q | export / backup | `/api/export/sales-csv` (1579), `/api/backup/export` (1605), `POST /api/backup/import` (1636) | ⬜ |
+| 4q | export / backup | `/api/export/sales-csv` (1579), `/api/backup/export` (1605), `POST /api/backup/import` (1636) — **note:** backup export Flask L1617 `_sup(r)` use karta hai → 4q mein `routers/suppliers.py:_sup` reuse karo (ya `core/` mein le jao) | ⬜ |
 | 4r | audit logs | `GET /audit-logs` (332) → JSON | ⬜ |
 | 5a | employees (`client/employees.py`, 295) | list/new/edit/toggle-status/delete → JSON | ⬜ |
 | 5b | roles | list/new/rename/delete/permissions → JSON | ⬜ |
@@ -150,6 +151,7 @@ Last updated: 2026-10-10 · Done: Step 0, Step 1 (+pytest), Step 2a–2c (models
 | 10a | FastAPI serves React `dist/` (SPA fallback), CSP tighten (`unsafe-inline` hatana) | ⬜ |
 | 10b | `Procfile` / `wsgi.py` → uvicorn; offline launcher | ⬜ |
 | 10c | E2E: 3 portals, tenant isolation, expired-tenant read-only, force-logout, support-mode handoff | ⬜ |
+| 10c+ | load test (Postgres, ~1000 concurrent users, billing/refund/payments), pool + workers sizing, Redis/PgBouncer, K4 invoice-number race fix billing 4i ke saath (K4 = PROJECT_DOCS §10.1) | ⬜ |
 | 10d | Remove old Flask code, update README | ⬜ |
 
 ---
@@ -179,6 +181,7 @@ Last updated: 2026-10-10 · Done: Step 0, Step 1 (+pytest), Step 2a–2c (models
 | 2026-10-09 | **Step 3a–3g (core auth)** done: `core/{session,auth,deps,tenancy,audit,provisioning,csrf,ratelimit}.py`, `main.py` → `create_app()`, `scripts/{seed,backfill_role_permissions}.py`. Sandbox mein verify: `pytest` **60 passed** (SQLite in-memory), mutation check (4 jaan-boojh ke bugs → tests fail), real `uvicorn` + `scripts.seed` smoke run, purane Flask-Bcrypt hash ka verify, `npm run typecheck` + `npm run build` OK. **Postgres par nahi chala** (sandbox mein Postgres nahi). |
 | 2026-10-10 | **Step 4a (client auth router)** done: `backend/app/routers/auth.py` (login / support-handoff / logout), `main.py` mein `include_router`, `models/platform.py:_age_seconds` (D19), `tests/test_client_auth.py` (27 test items). Decisions D13 / D14 locked (haan), D16–D19 add. Sandbox verify: `py_compile` OK, saare `app.*` imports source se resolve (AST check), unused-import check clean, `_age_seconds` ka logic plain Python mein check. **Chala NAHI (sandbox mein network / pip nahi — fastapi, sqlalchemy, pytest install nahi ho sake):** `pytest` (naye 27 + purane 60), `uvicorn` smoke, Postgres, rate-limit test (slowapi ke `limiter.enabled` toggle par tika hai — fail ho toh batao). |
 | 2026-10-10 | **Step 4b (settings router)** done: `backend/app/routers/settings.py` (GET / POST `/api/settings`), `core/shop.py` (`get_setting` / `set_setting` / `get_shop_info` + DEFAULT_SHOP_*), `core/body.py:lenient_json` (Flask `get_json(force=True, silent=True) or {}`), `main.py` `include_router`, `tests/test_client_settings.py` (23). **Sandbox mein is baar pip chala:** `pytest` **110 passed** (87 purane — 4a ke 27 pehli baar chale, pass — + 23 naye), mutation check (4 bugs: audit-after-commit, permission hata, `str()` hata, unscoped query → har ek ne ≥1 test fail kiya), real `uvicorn` + curl smoke (CSRF on: no-header POST → 400, login → GET → POST → GET, audit rows DB mein). **Chala NAHI:** Postgres, Redis, `check_models`, React. Naya finding: D20. |
+| 2026-10-10 | **Step 4c (suppliers router)** done: `backend/app/routers/suppliers.py` (`list_suppliers`, `get_supplier`, `add_supplier`, `update_supplier`, `delete_supplier`, `_sup`), `main.py` `include_router`, `tests/test_client_suppliers.py` (40 test functions, legacy `test_supplier_isolation` bhi port). **D20** supplier.edit / supplier.delete par lagu; **D21** (1:1 quirks) add. Last pushed commit = `bef0280` (4b) tracker §8 mein darj. **Sandbox verify (sirf static):** `py_compile` OK, router + test ke saare `app.*` imports AST se resolve, test file mein unused import / unknown fixture nahi, legacy Flask routes.py se line-by-line padh kar port. **Chala NAHI:** `pip install` fail (`Name or service not known` — network band; fastapi / sqlalchemy / pytest sandbox mein installed hi nahi) → **baseline `pytest` (110) bhi dobara nahi chala**, naye 40 tests nahi chale, `uvicorn` smoke nahi, Postgres / Redis / `check_models` nahi. Sabse risky test: `test_create_non_string_value_is_a_500_like_flask_1to1` (`TestClient(raise_server_exceptions=False)` — suite mein pehli baar). |
 | 2026-10-08 | Decisions D1–D4 locked (user ne bola "jo best ho") + D10–D12 add. Setup zip: pytest tests, React+Vite+TS scaffold, `MIGRATION_README.md`. `api.ts` TS-typecheck OK (strict); Python `py_compile` OK. **Runtime tests / React build sandbox mein nahi hue** (SQLAlchemy/FastAPI/npm packages unavailable). |
 
 ## 6. Run (Windows PowerShell)
@@ -202,9 +205,10 @@ Docs: PROJECT_DOCS.md changelog + MIGRATION_TRACKER.md
 |---|---|---|---|
 | `730c746` | (push date maloom nahi) | Pehla pushed commit; Done: Step 0, 1, 2a–2c, 3a–3g, 7a | zip comment: `730c7462e56f4648fa16f7bc1767924aeafa631c` |
 | `d6c5cc0` | 2026-10-10 | Step 4a (client auth router) + D13 / D14 locked + D16–D19 + PROJECT_DOCS update | `repo_d6c5cc0.zip` ke archive comment mein full id `d6c5cc090dd9384ef651fac98c21c825d6df8bd4`; commit message / "pushed" user ne bataya, `.git` nahi hai isliye files git se diff nahi kiye |
-| *pending commit* | 2026-10-10 | Step 4b (settings router) + D20 + PROJECT_DOCS (Changelog, §5.5, §9.2, K17 fix, K23, A15–A17) | commit karne ke baad is row mein asli id daal do |
+| `bef0280` | 2026-10-10 | Step 4b (settings router) + D20 + PROJECT_DOCS update (user: "last pushed commit") | `repo_bef0280.zip` ke archive comment mein full id `bef02807cf9c1af48db2030e793a0275add7542a`; zip mein Step 4b maujood (`routers/settings.py`); `.git` nahi hai isliye files git se diff nahi kiye |
+| *pending commit* | 2026-10-10 | Step 4c (suppliers router) + D21 + PROJECT_DOCS (Changelog, §5.6, §9.2, §10, §11, A18–A21) + tracker 10c+ line | commit karne ke baad is row mein asli id daal do |
 
-Commit message (pending, Step 4b):
+Commit message (Step 4b — pushed as `bef0280`):
 ```
 migrate(step-4b): client settings router (GET/POST /api/settings)
 
@@ -216,4 +220,17 @@ migrate(step-4b): client settings router (GET/POST /api/settings)
 - Tests: +23 (tests/test_client_settings.py), run: chala - 110 passed total (SQLite); Postgres / Redis / check_models NAHI chale
 Decisions: D20 added (default)
 Docs: PROJECT_DOCS.md changelog + MIGRATION_TRACKER.md + backend/README.md + MIGRATION_README.md
+```
+
+Commit message (pending, Step 4c):
+```
+migrate(step-4c): client suppliers router (GET/POST/PUT/DELETE /api/suppliers)
+
+- backend/app/routers/suppliers.py: list (+?q=) / get / create / update / delete (Flask client/routes.py api_get_suppliers L474 ... api_delete_supplier L556, _sup L571)
+- main.py: include suppliers router
+- Bugfix (decided, 1:1 se alag): D20 - supplier.edit / supplier.delete audit rows ab commit se pehle (Flask mein post-commit, rollback ho jaati thi)
+- Kept 1:1 (D21, default): supplier create par audit nahi, unknown-id DELETE silent 200, PUT mein name check id lookup se pehle
+- Tests: +40 (tests/test_client_suppliers.py), run: NAHI chala - sandbox mein network nahi (pip install fail); baseline 110 bhi dobara nahi chala
+Decisions: D21 added (default); D13/D14 locked, D16-D20 unchanged (defaults)
+Docs: PROJECT_DOCS.md changelog + MIGRATION_TRACKER.md (incl. 10c+ load-test line) + backend/README.md + MIGRATION_README.md
 ```

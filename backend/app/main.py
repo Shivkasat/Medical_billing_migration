@@ -6,7 +6,8 @@ Done so far:  Sentry (optional), security headers + CSP, JSON error contract,
               per-portal cookie sessions (core/session.py), CSRF (core/csrf.py),
               rate limiting (core/ratelimit.py).
               client auth router (Step 4a: /api/auth/login, support-handoff, logout),
-              settings router (Step 4b: GET/POST /api/settings).
+              settings router (Step 4b: GET/POST /api/settings),
+              suppliers router (Step 4c: /api/suppliers).
 Coming later (see MIGRATION_TRACKER.md): the remaining client / sales / superadmin routers.
 
 Run (from backend/):   uvicorn app.main:app --reload --port 8000
@@ -29,6 +30,7 @@ from app.core.session import session_middleware
 from app.database import get_db
 from app.routers import auth as auth_router
 from app.routers import settings as settings_router
+from app.routers import suppliers as suppliers_router
 
 logger = logging.getLogger("billing")
 
@@ -160,6 +162,7 @@ def create_app() -> FastAPI:
     # (more are added here as each migration step lands; see MIGRATION_TRACKER.md)
     app.include_router(auth_router.router)   # Step 4a — /api/auth/*
     app.include_router(settings_router.router)   # Step 4b — /api/settings
+    app.include_router(suppliers_router.router)   # Step 4c — /api/suppliers
 
 
     # ── Health check (same path as the Flask app: /healthz) ──────────────────────

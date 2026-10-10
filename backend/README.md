@@ -1,6 +1,6 @@
 # Backend (FastAPI) — abhi tak kya chalega
 
-Abhi **foundation + models + core auth (Step 3) + client auth router (Step 4a: `/api/auth/login`, `/support-handoff/{token}`, `/logout`) + settings router (Step 4b: `GET/POST /api/settings`)** bane hain; baaki business endpoints (suppliers, products, billing …) Step 4c se aayenge. Isse tu verify kar sakta hai ki:
+Abhi **foundation + models + core auth (Step 3) + client auth router (Step 4a: `/api/auth/login`, `/support-handoff/{token}`, `/logout`) + settings router (Step 4b: `GET/POST /api/settings`) + suppliers router (Step 4c: `GET/POST/PUT/DELETE /api/suppliers`)** bane hain; baaki business endpoints (products, billing …) Step 4d se aayenge. Isse tu verify kar sakta hai ki:
 1. app start hota hai, 2. DB se connect hota hai (`/healthz`), 3. models tere **asli database** se match karte hain.
 
 ## Run (Windows PowerShell)
@@ -33,8 +33,8 @@ Kuch aur aaye (MISSING/EXTRA) toh output mujhe paste kar dena.
 ```powershell
 pytest
 ```
-Expected: `110 passed` (87 purane + 23 naye `tests/test_client_settings.py` ke). Sandbox mein yeh poora suite chala hai (SQLite, `110 passed`); tera pehla run apni machine par hai — fail aaye toh poora output paste kar.
-Sirf Step 4b ke tests: `pytest tests/test_client_settings.py -v` (Step 4a: `tests/test_client_auth.py`)
+Expected: `150 passed` (110 purane + 40 naye `tests/test_client_suppliers.py` ke). **Dhyan:** 110 pichhle (4b) session mein SQLite par chale the, lekin Step 4c ke 40 naye tests (aur 110 ka dobara run) sandbox mein **chale nahi** — us session mein network nahi tha, `pip install` fail hua. Isliye 150 abhi **UNVERIFIED** hai; tera pehla run apni machine par hai — fail aaye toh poora output paste kar.
+Sirf Step 4c ke tests: `pytest tests/test_client_suppliers.py -v` (4b: `tests/test_client_settings.py`, 4a: `tests/test_client_auth.py`)
 
 ### 1c) Fresh DB / first Super Admin (sirf nayi DB par, ya jab Super Admin na ho)
 ```powershell
@@ -66,6 +66,20 @@ Invoke-RestMethod http://localhost:8000/api/settings -WebSession $s
 ```
 Expected: pehla GET → `name / address / phone` (naye shop par defaults: `Mobile Shop Manager`, `Your Shop Address, City`, `+91-XXXXXXXXXX`); POST → `success : True`, `message : Settings saved.`; doosra GET → `name : Test Pharmacy`. POST ke baad `tenant_audit_logs` mein ek `settings.edit` row aani chahiye (D20 — Flask mein yeh row kho jaati thi). Test ke baad purana naam wapas daal dena.
 > Yeh commands bhi sandbox mein PowerShell se nahi chalaye; wahi flow `curl` + CSRF ke saath chala (SQLite par), Postgres par nahi.
+
+### 1f) Suppliers API ko haath se try karo (Step 4c)
+Server chalne ke baad (§1d ke `$s`, `$h` wahi session mein, login ho chuka ho):
+```powershell
+$r = Invoke-RestMethod -Method Post http://localhost:8000/api/suppliers -WebSession $s -Headers $h -ContentType "application/json" -Body '{"agency_name":"Test Distributor","mobile":"9999900000"}'
+$id = $r.id
+Invoke-RestMethod http://localhost:8000/api/suppliers -WebSession $s
+Invoke-RestMethod "http://localhost:8000/api/suppliers?q=test" -WebSession $s
+Invoke-RestMethod http://localhost:8000/api/suppliers/$id -WebSession $s
+Invoke-RestMethod -Method Put http://localhost:8000/api/suppliers/$id -WebSession $s -Headers $h -ContentType "application/json" -Body '{"agency_name":"Test Distributor 2"}'
+Invoke-RestMethod -Method Delete http://localhost:8000/api/suppliers/$id -WebSession $s -Headers $h
+```
+Expected: POST → `success : True` + `id`; list / search / get mein `Test Distributor` dikhe (PUT ke baad `Test Distributor 2`, baaki fields khaali — PUT full replace hai, Flask jaisa); PUT → `message : Supplier updated.`; DELETE → `message : Supplier deleted.` (dobara DELETE bhi `success` dega — Flask jaisa). `tenant_audit_logs` mein `supplier.edit` aur `supplier.delete` rows aani chahiye (D20); **create** par koi audit row nahi (Flask mein bhi nahi tha). Galat id `GET /api/suppliers/99999` → `404 Supplier not found.`
+> Yeh commands sandbox mein chalaye nahi gaye (na PowerShell, na curl, na uvicorn).
 
 ### 2) Server chalao
 ```powershell
