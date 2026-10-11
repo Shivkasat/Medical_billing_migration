@@ -32,7 +32,13 @@ src/
   auth/AuthContext.tsx  # useAuth(): GET /api/auth/me, can/canAny, login, logout
   auth/guards.tsx     # RequireAuth, GuestOnly, RequirePerm
   layout/AppLayout.tsx  # navbar + tabs + footer of the client portal
+  layout/SettingsModal.tsx  # Shop Settings modal (8c), opened from the navbar Settings button
   ui/Toast.tsx        # toast messages
-  pages/              # LoginPage, ComingSoon (stand-in screens), StatusPage (/status), Placeholder
+  ui/Modal.tsx        # Bootstrap-class modal (Escape / backdrop / X close, no Bootstrap JS)
+  ui/ProductAutocomplete.tsx  # product search dropdown (purchases form)
+  ui/ConfirmDeleteModal.tsx, ui/Field.tsx  # shared delete-confirm modal + form row — reuse in new screens
+  lib/hooks.ts        # useDebounced, useToastOnError
+  lib/format.ts, lib/queries.ts  # fc / todayStr / expiry helpers; shared supplier + product lists
+  pages/              # LoginPage, ProductsPage (8e), SuppliersPage (8d), PurchasesPage (8f), ReportsPage (8g: Expiry + returns), ComingSoon (stand-ins), StatusPage (/status), Placeholder
 ```
 Login: backend (`uvicorn`, port 8000) chalu rakho, `npm run dev`, http://localhost:5173/login kholo. Koi frontend test tooling nahi hai (sirf `npm run typecheck` + `npm run build`).

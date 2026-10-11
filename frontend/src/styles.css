@@ -1,5 +1,5 @@
 /* Ported 1:1 from the legacy client page (templates/client/index.html <style>, L10-L64): only the rules the
-   foundation / layout / login need. More legacy rules are added with the screens that use them. */
+   foundation / layout / login / settings / suppliers / products / purchases need. More legacy rules are added with the screens that use them. */
 :root{--brand:#4338ca;--brand-d:#3730a3;--success:#16a34a;}
 body{background:#f4f5fb;font-family:'Segoe UI',system-ui,sans-serif;padding-bottom:70px;}
 .navbar-custom{background:linear-gradient(135deg,var(--brand),var(--brand-d));}
@@ -9,3 +9,10 @@ body{background:#f4f5fb;font-family:'Segoe UI',system-ui,sans-serif;padding-bott
 .btn-brand{background:var(--brand);border-color:var(--brand);color:#fff;}
 .btn-brand:hover{background:var(--brand-d);color:#fff;}
 .footer-bar{position:fixed;bottom:0;left:0;right:0;background:#fff;border-top:1px solid #e5e7eb;font-size:.78rem;color:#6b7280;padding:6px;text-align:center;z-index:9;}
+.table thead th{font-size:.8rem;text-transform:uppercase;color:#6b7280;}
+.badge-low{background:#dc2626;color:#fff;}.badge-ok{background:#16a34a;color:#fff;}
+.ac-wrap{position:relative;}
+.ac-list{position:absolute;z-index:1000;background:#fff;border:1px solid #d1d5db;border-radius:8px;width:100%;max-height:220px;overflow-y:auto;box-shadow:0 4px 12px rgba(0,0,0,.1);}
+.ac-item{padding:8px 12px;cursor:pointer;font-size:.9rem;}
+.ac-item:hover,.ac-item.active{background:#eef2ff;}
+.ac-item small{color:#6b7280;}

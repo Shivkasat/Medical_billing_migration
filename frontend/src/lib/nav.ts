@@ -28,11 +28,13 @@ export interface NavButton {
   perms: readonly string[];
 }
 
-// Legacy: Employees & Roles + Audit Logs are separate Flask pages (/employees, /audit-logs), Settings is a modal.
+// Legacy: Employees & Roles + Audit Logs are separate Flask pages (/employees, /audit-logs).
 export const NAV_BUTTONS: readonly NavButton[] = [
   { to: "/employees", label: "Employees & Roles", perms: ["user_management.view"] },
   { to: "/audit-logs", label: "Audit Logs", perms: ["user_management.view"] },
-  { to: "/settings", label: "Settings", perms: ["settings.view"] },
 ];
+
+// Legacy: Settings is a modal (#settingsModal, opened by the navbar gear button, data-perm="settings.view") — Step 8c.
+export const SETTINGS_PERMS: readonly string[] = ["settings.view"];
 
 export const DEFAULT_SHOP_NAME = "Mobile Shop"; // placeholder text of #headerShopName (L112) until /api/settings loads

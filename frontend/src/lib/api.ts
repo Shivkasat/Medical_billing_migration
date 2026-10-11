@@ -74,3 +74,8 @@ export const api = {
   put: <T>(path: string, body?: JsonBody) => request<T>("PUT", path, body),
   delete: <T>(path: string) => request<T>("DELETE", path),
 };
+
+/** Message to show in a toast for any caught error (legacy api(): `data.error || "Request failed."`). */
+export function errorMessage(err: unknown): string {
+  return err instanceof Error && err.message ? err.message : "Request failed.";
+}

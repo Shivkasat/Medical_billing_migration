@@ -3,20 +3,23 @@ import { NavLink, Outlet, useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { useAuth } from "../auth/AuthContext";
 import { api } from "../lib/api";
-import { DEFAULT_SHOP_NAME, NAV_BUTTONS, NAV_TABS } from "../lib/nav";
+import { DEFAULT_SHOP_NAME, NAV_BUTTONS, NAV_TABS, SETTINGS_PERMS } from "../lib/nav";
 import { useToast } from "../ui/Toast";
+import SettingsModal from "./SettingsModal";
 
 interface SettingsResponse {
   settings: { name: string; address: string; phone: string };
 }
 
 // Shell of the client portal = legacy navbar (L113-L125) + main tabs (L130-L139) + footer bar (L506).
+// The Settings button opens the Shop Settings modal (Step 8c), like the legacy gear button.
 // Tab / button visibility follows the legacy data-perm rules (lib/nav.ts).
 export default function AppLayout() {
   const { user, canAny, logout } = useAuth();
   const toast = useToast();
   const navigate = useNavigate();
   const [loggingOut, setLoggingOut] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
 
   useEffect(() => {
     document.title = "Mobile Shop Manager v3"; // legacy <title> (index.html L6)
@@ -54,6 +57,11 @@ export default function AppLayout() {
                 {b.label}
               </NavLink>
             ))}
+            {canAny(SETTINGS_PERMS) && (
+              <button type="button" className="btn btn-sm btn-outline-light me-1" title="Settings" onClick={() => setSettingsOpen(true)}>
+                Settings
+              </button>
+            )}
             <button type="button" className="btn btn-sm btn-outline-light" onClick={onLogout} disabled={loggingOut}>
               Logout
             </button>
@@ -73,6 +81,8 @@ export default function AppLayout() {
         </ul>
         <Outlet />
       </div>
+
+      {settingsOpen && <SettingsModal onClose={() => setSettingsOpen(false)} />}
 
       <div className="footer-bar">{shopName} · v3</div>
     </>

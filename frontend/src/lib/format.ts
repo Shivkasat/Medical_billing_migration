@@ -1,0 +1,24 @@
+// Small helpers copied from the legacy page's "Utilities" block (templates/client/index.html L813-L822).
+
+/** Legacy fc(): Indian-grouped rupee amount with 2 decimals. */
+export const fc = (n: unknown): string =>
+  "₹" + (Number(n) || 0).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+/** Legacy todayStr(): local date as YYYY-MM-DD. */
+export const todayStr = (): string => {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+};
+
+/** Legacy daysLeft(): whole days from today until an ISO date (null when there is no date). */
+export const daysLeft = (iso: string | null | undefined): number | null => {
+  if (!iso) return null;
+  const ms = new Date(iso + "T00:00:00").getTime() - new Date(todayStr() + "T00:00:00").getTime();
+  return Math.round(ms / 86400000);
+};
+
+/** Legacy isNearExpiry(): 60 days or less (already expired counts). */
+export const isNearExpiry = (iso: string | null | undefined): boolean => {
+  const d = daysLeft(iso);
+  return d !== null && d <= 60;
+};
