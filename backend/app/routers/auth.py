@@ -5,6 +5,9 @@ logout 260 in billing_app_full).
     POST /api/auth/login                      <- Flask  POST /login            (form + HTML redirect -> JSON, D10)
     GET  /api/auth/support-handoff/{token}    <- Flask  GET  /support-handoff/<token>
     GET  /api/auth/logout                     <- Flask  GET  /logout
+    GET  /api/auth/me                         <- NEW (D24): Flask had no endpoint; index() (routes.py L351) injected the same four
+                                                 values into the HTML template (permission_codes, is_owner, current_user_name,
+                                                 current_role_name) — the React app needs them as JSON.
 
 All three live outside the /api/superadmin and /api/sales-exec prefixes, so core/session.py picks the
 `client_session` cookie for them (that is what makes support-mode handoff land in the right cookie).
@@ -137,3 +140,22 @@ def logout(
     db.commit()
     core_auth.end_session(session)
     return {"success": True, "return_token": return_token}
+
+
+@router.get("/me")
+def me(ctx: ClientContext = Depends(require_client)):
+    """
+    D24 — "who am I" for the SPA. Same four values Flask `index()` (routes.py L351) rendered into index.html:
+    permission_codes (sorted; owners get the single wildcard "*"), is_owner, name, role name.
+    Not logged in / inactive / force-logged-out -> 403 `Access Denied` via require_client (like every client route).
+    """
+    user = ctx.user
+    return {
+        "success": True,
+        "user": {
+            "name": user.name,
+            "role_name": user.role.name,
+            "is_owner": bool(user.is_owner),
+            "permission_codes": sorted(user.permission_codes),
+        },
+    }

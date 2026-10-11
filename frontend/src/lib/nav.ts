@@ -1,0 +1,38 @@
+// Navigation of the client portal, copied from the legacy page (templates/client/index.html):
+// navbar buttons L117-L121, main tabs L130-L139. `perms` = legacy data-perm (ANY of them; empty = always visible).
+//
+// ROUTES: the legacy page is one HTML file with JS tabs, so the paths below are new. The "Sales" tab is
+// /sales-history on purpose: /sales/* is the Sales Executive portal (tracker D10).
+
+export interface NavTab {
+  to: string;
+  label: string;
+  perms: readonly string[];
+  end?: boolean;
+}
+
+export const NAV_TABS: readonly NavTab[] = [
+  { to: "/", label: "Dashboard", perms: [], end: true },
+  { to: "/inventory", label: "Inventory", perms: ["inventory.view"] },
+  { to: "/billing", label: "Billing", perms: ["billing.create", "billing.view"] },
+  { to: "/sales-history", label: "Sales", perms: ["billing.view"] },
+  { to: "/ledger", label: "Ledger", perms: ["customer.view"] },
+  { to: "/suppliers", label: "Suppliers", perms: ["supplier.view"] },
+  { to: "/purchases", label: "Purchases", perms: ["purchase.view"] },
+  { to: "/reports", label: "Reports", perms: ["reports.daily", "reports.monthly", "reports.profit"] },
+];
+
+export interface NavButton {
+  to: string;
+  label: string;
+  perms: readonly string[];
+}
+
+// Legacy: Employees & Roles + Audit Logs are separate Flask pages (/employees, /audit-logs), Settings is a modal.
+export const NAV_BUTTONS: readonly NavButton[] = [
+  { to: "/employees", label: "Employees & Roles", perms: ["user_management.view"] },
+  { to: "/audit-logs", label: "Audit Logs", perms: ["user_management.view"] },
+  { to: "/settings", label: "Settings", perms: ["settings.view"] },
+];
+
+export const DEFAULT_SHOP_NAME = "Mobile Shop"; // placeholder text of #headerShopName (L112) until /api/settings loads

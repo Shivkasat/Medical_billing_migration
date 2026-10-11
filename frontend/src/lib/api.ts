@@ -4,7 +4,9 @@
  *   - failure:  { "success": false, "error": "<message>" } with a non-2xx status
  * Cookies (httpOnly session) are sent automatically; for mutating requests the
  * CSRF double-submit token is copied from the `csrf_token` cookie into the
- * `X-CSRF-Token` header (backend side arrives in Step 3f).
+ * `X-CSRF-Token` header (backend: core/csrf.py). The backend sets that cookie on *every*
+ * response, so if it is missing (first visit) one cheap GET /healthz fetches it before the first
+ * mutating call — otherwise the very first login POST would be rejected with 400.
  */
 export class ApiError extends Error {
   status: number;
@@ -25,10 +27,20 @@ function getCookie(name: string): string | null {
   return null;
 }
 
+async function ensureCsrfCookie(): Promise<void> {
+  if (getCookie("csrf_token")) return;
+  try {
+    await fetch("/healthz", { credentials: "include" });
+  } catch {
+    /* backend unreachable: the real request below reports that error itself */
+  }
+}
+
 async function request<T>(method: string, path: string, body?: JsonBody): Promise<T> {
   const headers: Record<string, string> = { Accept: "application/json" };
   if (body !== undefined) headers["Content-Type"] = "application/json";
   if (method !== "GET" && method !== "HEAD") {
+    await ensureCsrfCookie();
     const csrf = getCookie("csrf_token");
     if (csrf) headers["X-CSRF-Token"] = csrf;
   }

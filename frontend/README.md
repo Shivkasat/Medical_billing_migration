@@ -24,8 +24,15 @@ Backend alag URL par ho toh: `set VITE_BACKEND_URL=http://localhost:9000` (Power
 ## Structure
 ```
 src/
-  main.tsx            # React + Router + React Query + Bootstrap CSS
-  App.tsx             # route map (3 portals)
-  lib/api.ts          # fetch wrapper: cookies, CSRF header, {success,error} contract
-  pages/              # StatusPage (temporary), Placeholder
+  main.tsx            # React + Router + React Query + Toast + Auth providers, Bootstrap CSS
+  App.tsx             # route map: /login, client portal (guarded), /status, placeholders for the other 2 portals
+  styles.css          # legacy CSS subset (navbar, tabs, cards, footer)
+  lib/api.ts          # fetch wrapper: cookies, CSRF header (+ csrf cookie bootstrap), {success,error} contract
+  lib/nav.ts          # legacy navbar buttons + 8 tabs with their permission codes
+  auth/AuthContext.tsx  # useAuth(): GET /api/auth/me, can/canAny, login, logout
+  auth/guards.tsx     # RequireAuth, GuestOnly, RequirePerm
+  layout/AppLayout.tsx  # navbar + tabs + footer of the client portal
+  ui/Toast.tsx        # toast messages
+  pages/              # LoginPage, ComingSoon (stand-in screens), StatusPage (/status), Placeholder
 ```
+Login: backend (`uvicorn`, port 8000) chalu rakho, `npm run dev`, http://localhost:5173/login kholo. Koi frontend test tooling nahi hai (sirf `npm run typecheck` + `npm run build`).
