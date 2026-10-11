@@ -8,7 +8,8 @@ Done so far:  Sentry (optional), security headers + CSP, JSON error contract,
               client auth router (Step 4a: /api/auth/login, support-handoff, logout),
               settings router (Step 4b: GET/POST /api/settings),
               suppliers router (Step 4c: /api/suppliers),
-              products router (Step 4d: /api/products).
+              products router (Step 4d: /api/products),
+              purchases router (Step 4e: /api/purchases, /api/purchases/bulk).
 Coming later (see MIGRATION_TRACKER.md): the remaining client / sales / superadmin routers.
 
 Run (from backend/):   uvicorn app.main:app --reload --port 8000
@@ -31,6 +32,7 @@ from app.core.session import session_middleware
 from app.database import get_db
 from app.routers import auth as auth_router
 from app.routers import products as products_router
+from app.routers import purchases as purchases_router
 from app.routers import settings as settings_router
 from app.routers import suppliers as suppliers_router
 
@@ -166,6 +168,7 @@ def create_app() -> FastAPI:
     app.include_router(settings_router.router)   # Step 4b — /api/settings
     app.include_router(suppliers_router.router)   # Step 4c — /api/suppliers
     app.include_router(products_router.router)   # Step 4d — /api/products
+    app.include_router(purchases_router.router)   # Step 4e — /api/purchases
 
 
     # ── Health check (same path as the Flask app: /healthz) ──────────────────────

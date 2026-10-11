@@ -44,7 +44,7 @@ Browser: http://localhost:5173
 | # | Command / URL | Expected |
 |---|---|---|
 | 1 | `python -m scripts.check_models` | `Mappers OK` + `No differences found.` |
-| 2 | `pytest` | `214 passed` (**verified: tune apni machine par chalaya**, 2026-10-10; 110 + 40 (4c) + 64 (4d); 4c ke baad 150, 4a ke baad 87, Step 3 ke baad 60, pehle 7) |
+| 2 | `pytest` | `325 passed` expected (**UNVERIFIED** — 4e ke 111 naye items kisi ne chalaye nahi). **214 verified** (tune 4d ke baad apni machine par chalaya, 2026-10-10; 110 + 40 (4c) + 64 (4d); 4c ke baad 150, 4a ke baad 87, Step 3 ke baad 60, pehle 7); 214 + 111 (4e) = 325 |
 | 3 | http://localhost:8000/healthz | `{"status":"ok"}` |
 | 4 | http://localhost:5173 | green badge "backend OK" |
 

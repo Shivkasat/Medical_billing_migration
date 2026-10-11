@@ -1,6 +1,6 @@
 # Backend (FastAPI) — abhi tak kya chalega
 
-Abhi **foundation + models + core auth (Step 3) + client auth router (Step 4a: `/api/auth/login`, `/support-handoff/{token}`, `/logout`) + settings router (Step 4b: `GET/POST /api/settings`) + suppliers router (Step 4c: `GET/POST/PUT/DELETE /api/suppliers`) + products router (Step 4d: `GET/POST/PUT/DELETE /api/products`, `/api/products/barcode/{code}`, `/api/products/generate-barcode`)** bane hain; baaki business endpoints (purchases, billing …) Step 4e se aayenge. Isse tu verify kar sakta hai ki:
+Abhi **foundation + models + core auth (Step 3) + client auth router (Step 4a: `/api/auth/login`, `/support-handoff/{token}`, `/logout`) + settings router (Step 4b: `GET/POST /api/settings`) + suppliers router (Step 4c: `GET/POST/PUT/DELETE /api/suppliers`) + products router (Step 4d: `GET/POST/PUT/DELETE /api/products`, `/api/products/barcode/{code}`, `/api/products/generate-barcode`) + purchases router (Step 4e: `GET/POST /api/purchases`, `POST /api/purchases/bulk`)** bane hain; baaki business endpoints (batches, billing …) Step 4f se aayenge. Isse tu verify kar sakta hai ki:
 1. app start hota hai, 2. DB se connect hota hai (`/healthz`), 3. models tere **asli database** se match karte hain.
 
 ## Run (Windows PowerShell)
@@ -33,8 +33,8 @@ Kuch aur aaye (MISSING/EXTRA) toh output mujhe paste kar dena.
 ```powershell
 pytest
 ```
-Expected: `214 passed` (110 purane + 40 `tests/test_client_suppliers.py` (4c) + 64 naye `tests/test_client_products.py` (4d)). **Verified:** tune yeh apni machine par chalaya — 214 passed (2026-10-10, SQLite in-memory). Fail aaye toh poora output paste kar.
-Sirf Step 4d ke tests: `pytest tests/test_client_products.py -v` (4c: `tests/test_client_suppliers.py`, 4b: `tests/test_client_settings.py`, 4a: `tests/test_client_auth.py`)
+Expected: `325 passed` (214 purane + 111 naye items in `tests/test_client_purchases.py` (4e; 69 functions, 4 parametrized)). **Verified sirf 214 tak:** tune 4d ke baad apni machine par 214 passed chalaya (2026-10-10, SQLite in-memory). **Step 4e ke 111 items abhi tak kisi ne chalaye nahi** (sandbox mein network nahi tha) — 325 UNVERIFIED hai. Fail aaye toh poora output paste kar.
+Sirf Step 4e ke tests: `pytest tests/test_client_purchases.py -v` (4d: `tests/test_client_products.py`, 4c: `tests/test_client_suppliers.py`, 4b: `tests/test_client_settings.py`, 4a: `tests/test_client_auth.py`)
 
 ### 1c) Fresh DB / first Super Admin (sirf nayi DB par, ya jab Super Admin na ho)
 ```powershell
@@ -96,6 +96,22 @@ Invoke-RestMethod -Method Delete http://localhost:8000/api/products/$prodId -Web
 Invoke-RestMethod -Method Delete http://localhost:8000/api/products/$prodId -WebSession $s -Headers $h
 ```
 Expected: POST → `success : True` + `id`; list / search / get / barcode mein `Test Tablet` dikhe (PUT ke baad `Test Tablet 2`; PUT full replace hai, Flask jaisa — body mein jo field nahi bheja woh khaali / 0 ho jaata hai, aur `barcode` bhi khaali ho jaayega kyunki upar ke PUT body mein nahi hai); `generate-barcode` → `BC` + 10 digit; PUT → `message : Product updated.`; pehla DELETE → `message : Product deleted.`; **doosra DELETE → error `404` `Product not found.`** (D14 — Flask mein yahan `200` aata tha; PowerShell `Invoke-RestMethod` 404 par exception dikhata hai, woh sahi hai). `tenant_audit_logs` mein `inventory.edit` aur `inventory.delete` rows aani chahiye (D20); **create** par koi audit row nahi (Flask mein bhi nahi tha). Galat id `GET /api/products/99999` → `404 Product not found.`; `GET /api/products/barcode/NOPE` → `404 No product with that barcode.`
+> Yeh commands sandbox mein chalaye nahi gaye (na PowerShell, na curl, na uvicorn).
+
+### 1h) Purchases API ko haath se try karo (Step 4e)
+Server chalne ke baad (§1d ke `$s`, `$h` wahi session mein, login ho chuka ho). Pehle ek test product banao; variable naam `$prodId` / `$purId` hi rakhna (`$pid` PowerShell ka read-only built-in hai).
+```powershell
+$r = Invoke-RestMethod -Method Post http://localhost:8000/api/products -WebSession $s -Headers $h -ContentType "application/json" -Body '{"name":"Test Purchase Item","purchase_price":8,"selling_price":10,"stock_qty":0}'
+$prodId = $r.id
+$body = @{ product_id = $prodId; quantity = 5; purchase_cost = 8.5; batch_no = "TB-1"; expiry_date = "2027-03-31"; mrp = 15 } | ConvertTo-Json
+$r = Invoke-RestMethod -Method Post http://localhost:8000/api/purchases -WebSession $s -Headers $h -ContentType "application/json" -Body $body
+$purId = $r.id
+Invoke-RestMethod http://localhost:8000/api/purchases -WebSession $s
+Invoke-RestMethod http://localhost:8000/api/products/$prodId -WebSession $s
+$bulk = '{"source":"manual_test","items":[{"name":"Test Purchase Item","quantity":3,"free_qty":1,"purchase_cost":9,"batch_no":"TB-1"},{"name":"Test Bulk New Item","quantity":10,"purchase_cost":20,"batch_no":"TB-9","expiry_date":"03/28"}]}'
+Invoke-RestMethod -Method Post http://localhost:8000/api/purchases/bulk -WebSession $s -Headers $h -ContentType "application/json" -Body $bulk
+```
+Expected: pehla POST → `success : True` + `id`; `GET /api/purchases` mein `Test Purchase Item` (batch `TB-1`, expiry `2027-03-31`); product ka `stock_qty` = 5, `latest_batch_no` = `TB-1`; bulk → `success : True`, `new_products : 1`, `message : 2 item(s) saved & stock updated.`; uske baad `Test Purchase Item` ka `stock_qty` = 9 (5 + 3 + 1 free) aur `Test Bulk New Item` naya product (expiry `2028-03-31`, selling price 24). `tenant_audit_logs` mein ek `purchase.create` row aani chahiye (D20 - Flask mein yeh row kho jaati thi); **bulk par koi audit row nahi** (Flask jaisa). Galat `product_id` (`99999`) → `404 Product not found.` (PowerShell exception dikhata hai, woh sahi hai). Test ke baad `Test Purchase Item` / `Test Bulk New Item` ko UI se (ya `DELETE /api/products/<id>`) hata dena — batches product delete par DB cascade se jaate hain (Postgres par, UNVERIFIED).
 > Yeh commands sandbox mein chalaye nahi gaye (na PowerShell, na curl, na uvicorn).
 
 ### 2) Server chalao
