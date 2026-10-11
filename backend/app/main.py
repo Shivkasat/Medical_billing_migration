@@ -31,8 +31,11 @@ from app.core.ratelimit import limiter, rate_limit_handler
 from app.core.session import session_middleware
 from app.database import get_db
 from app.routers import auth as auth_router
+from app.routers import batches as batches_router
 from app.routers import products as products_router
 from app.routers import purchases as purchases_router
+from app.routers import purchase_returns as purchase_returns_router
+from app.routers import reports as reports_router
 from app.routers import settings as settings_router
 from app.routers import suppliers as suppliers_router
 
@@ -168,7 +171,10 @@ def create_app() -> FastAPI:
     app.include_router(settings_router.router)   # Step 4b — /api/settings
     app.include_router(suppliers_router.router)   # Step 4c — /api/suppliers
     app.include_router(products_router.router)   # Step 4d — /api/products
+    app.include_router(batches_router.router)   # Step 4f — /api/products/{pid}/batches
     app.include_router(purchases_router.router)   # Step 4e — /api/purchases
+    app.include_router(reports_router.router)   # Step 4g — /api/reports/expiring-stock
+    app.include_router(purchase_returns_router.router)   # Step 4h — /api/purchase-returns
 
 
     # ── Health check (same path as the Flask app: /healthz) ──────────────────────

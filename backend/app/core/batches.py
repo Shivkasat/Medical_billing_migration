@@ -15,6 +15,18 @@ from app.core.tenancy import TenantScope
 from app.models.business import ProductBatch
 
 
+def _batch(batch: ProductBatch) -> dict:
+    """Flask `_batch` (routes.py L167): the public product-batch JSON shape."""
+    return {
+        "id": batch.id, "product_id": batch.product_id, "supplier_id": batch.supplier_id,
+        "batch_no": batch.batch_no,
+        "expiry_date": batch.expiry_date.isoformat() if batch.expiry_date else None,
+        "mrp": batch.mrp, "purchase_price": batch.purchase_price, "gst_percent": batch.gst_percent,
+        "hsn_code": batch.hsn_code, "qty_received": batch.qty_received, "qty_remaining": batch.qty_remaining,
+        "received_date": batch.received_date.isoformat() if batch.received_date else None,
+    }
+
+
 def _now():
     """Flask `_now()` (routes.py L55): timezone-aware UTC. Tests monkeypatch this to pin the placeholder batch number."""
     return datetime.now(timezone.utc)

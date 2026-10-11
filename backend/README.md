@@ -33,7 +33,7 @@ Kuch aur aaye (MISSING/EXTRA) toh output mujhe paste kar dena.
 ```powershell
 pytest
 ```
-Expected: `325 passed` (214 purane + 111 naye items in `tests/test_client_purchases.py` (4e; 69 functions, 4 parametrized)). **Verified sirf 214 tak:** tune 4d ke baad apni machine par 214 passed chalaya (2026-10-10, SQLite in-memory). **Step 4e ke 111 items abhi tak kisi ne chalaye nahi** (sandbox mein network nahi tha) — 325 UNVERIFIED hai. Fail aaye toh poora output paste kar.
+4e ke baad expected baseline `325 passed` (214 purane + 111 4e items). Steps 4f–4h added 19 tests; is session ka full SQLite suite `344 passed` hua (ek existing httpx deprecation warning). 4e baseline ko alag se nahi chalaya tha; ab poora suite 344 tak verify hua.
 Sirf Step 4e ke tests: `pytest tests/test_client_purchases.py -v` (4d: `tests/test_client_products.py`, 4c: `tests/test_client_suppliers.py`, 4b: `tests/test_client_settings.py`, 4a: `tests/test_client_auth.py`)
 
 ### 1c) Fresh DB / first Super Admin (sirf nayi DB par, ya jab Super Admin na ho)
@@ -113,6 +113,18 @@ Invoke-RestMethod -Method Post http://localhost:8000/api/purchases/bulk -WebSess
 ```
 Expected: pehla POST → `success : True` + `id`; `GET /api/purchases` mein `Test Purchase Item` (batch `TB-1`, expiry `2027-03-31`); product ka `stock_qty` = 5, `latest_batch_no` = `TB-1`; bulk → `success : True`, `new_products : 1`, `message : 2 item(s) saved & stock updated.`; uske baad `Test Purchase Item` ka `stock_qty` = 9 (5 + 3 + 1 free) aur `Test Bulk New Item` naya product (expiry `2028-03-31`, selling price 24). `tenant_audit_logs` mein ek `purchase.create` row aani chahiye (D20 - Flask mein yeh row kho jaati thi); **bulk par koi audit row nahi** (Flask jaisa). Galat `product_id` (`99999`) → `404 Product not found.` (PowerShell exception dikhata hai, woh sahi hai). Test ke baad `Test Purchase Item` / `Test Bulk New Item` ko UI se (ya `DELETE /api/products/<id>`) hata dena — batches product delete par DB cascade se jaate hain (Postgres par, UNVERIFIED).
 > Yeh commands sandbox mein chalaye nahi gaye (na PowerShell, na curl, na uvicorn).
+
+### 1i) Batches, expiry report, purchase returns tests (Steps 4f–4h)
+`backend/` folder ke andar se focused tests chalao:
+```powershell
+pytest tests/test_client_batches.py -v
+pytest tests/test_client_expiring_stock.py -v
+pytest tests/test_client_purchase_returns.py -v
+```
+Teen naye test files ek saath chalane ke liye:
+```powershell
+pytest tests/test_client_batches.py tests/test_client_expiring_stock.py tests/test_client_purchase_returns.py -v
+```
 
 ### 2) Server chalao
 ```powershell
