@@ -140,3 +140,11 @@ Purani Flask app port 5000 par chalti hai, yeh 8000 par — dono ek saath chal s
 - `/healthz` 503 → Postgres chal nahi raha ya DATABASE_URL galat hai.
 - `ModuleNotFoundError: app` → command `backend/` folder ke andar se chalao.
 - Postgres abhi set nahi hai? Server check ke liye `DATABASE_URL=sqlite:///./dev.db` se `/healthz` chal jayega, par `check_models` tab sirf "MISSING TABLE" dikhayega (woh normal hai).
+
+### 1j) Billing core + sales read tests (Steps 4i–4j)
+```powershell
+cd backend
+pytest tests/test_client_sales.py -v
+pytest -q          # full suite; baseline 344 + the new file (UNVERIFIED total)
+```
+Postgres-only (not covered by SQLite): the `clients` row lock (K4 / D25) and `FOR UPDATE` on products / batches.

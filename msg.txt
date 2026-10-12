@@ -1,0 +1,11 @@
+﻿migrate(step-4i): client billing core + sales read (GET /api/billing/new-invoice-no, POST/GET /api/sales, GET /api/sales/{id})
+
+- backend/app/routers/sales.py: new-invoice-no / create sale / list (+?q=) / get one (Flask client/routes.py api_new_invoice_no L1229, api_create_sale L1238, api_get_sales L1374, api_get_sale L1393)
+- backend/app/core/billing.py: generate_invoice_no (L191), round2, _sale / _sitem / _spay (L1416-L1450)
+- backend/app/core/batches.py: consume_batches_fefo (L133) - expiry asc, NULL last, id tie-break, FOR UPDATE
+- main.py: include sales router
+- Bugfix (decided, 1:1 se alag): D25 / K4 - POST /api/sales locks the shop's clients row before reading the invoice number, so concurrent bills of one shop queue instead of colliding on UNIQUE(client_id, invoice_no)
+- Kept 1:1 (D25, default): no audit row for sales (K17), duplicate product lines can oversell (K28), garbage numbers = generic 500, reads are login-only
+- Tests: +42 functions (tests/test_client_sales.py), run: NAHI chala - sandbox mein network nahi (pip install fail); baseline 344 bhi dobara nahi chala; Postgres locks NAHI chale
+Decisions: D25 added (default); D13 (4k) / D14 / D16-D24 unchanged; 10c+ load-test line unchanged
+Docs: PROJECT_DOCS.md changelog + MIGRATION_TRACKER.md + backend/README.md

@@ -36,6 +36,7 @@ from app.routers import products as products_router
 from app.routers import purchases as purchases_router
 from app.routers import purchase_returns as purchase_returns_router
 from app.routers import reports as reports_router
+from app.routers import sales as sales_router
 from app.routers import settings as settings_router
 from app.routers import suppliers as suppliers_router
 
@@ -175,6 +176,7 @@ def create_app() -> FastAPI:
     app.include_router(purchases_router.router)   # Step 4e — /api/purchases
     app.include_router(reports_router.router)   # Step 4g — /api/reports/expiring-stock
     app.include_router(purchase_returns_router.router)   # Step 4h — /api/purchase-returns
+    app.include_router(sales_router.router)   # Steps 4i / 4j — /api/billing/new-invoice-no, /api/sales
 
 
     # ── Health check (same path as the Flask app: /healthz) ──────────────────────

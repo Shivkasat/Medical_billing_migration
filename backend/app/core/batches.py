@@ -2,7 +2,7 @@
 Batch helpers shared by several routers (port of app/client/routes.py in billing_app_full).
 
 Step 4e ports `get_or_create_batch` (Flask L88; used by the single purchase L805 and the bulk purchase L1014).
-`consume_batches_fefo` (Flask L133) is NOT here yet — it comes with billing, Step 4i.
+Step 4i adds `consume_batches_fefo` (Flask L133; used by `POST /api/sales`).
 
 Flask used `scoped()` / `create_for_tenant()` / `db.session`; here the tenant + session travel together in the
 `TenantScope` (same pattern as core/shop.py).
@@ -10,6 +10,8 @@ Flask used `scoped()` / `create_for_tenant()` / `db.session`; here the tenant + 
 from __future__ import annotations
 
 from datetime import date, datetime, timezone
+
+from sqlalchemy import case
 
 from app.core.tenancy import TenantScope
 from app.models.business import ProductBatch
@@ -80,3 +82,35 @@ def get_or_create_batch(t: TenantScope, prod, *, batch_no=None, expiry_date=None
     batch.qty_received = (batch.qty_received or 0) + qty
     batch.qty_remaining = (batch.qty_remaining or 0) + qty
     return batch
+
+
+def consume_batches_fefo(t: TenantScope, prod, qty_needed):
+    """
+    Deducts qty_needed from this product's batches, earliest expiry first (NULL expiry last, then lowest id), and
+    returns the list of (batch, qty_taken) pairs consumed. Batches are row-locked (`FOR UPDATE`; a no-op on SQLite).
+    If batch-tracked stock runs short (legacy stock predating batches) the remainder comes back as `(None, rest)` —
+    billing must never fail over this (Flask docstring, routes.py L133).
+    """
+    batches = (
+        t.query(ProductBatch)
+        .filter(ProductBatch.product_id == prod.id, ProductBatch.qty_remaining > 0)
+        .order_by(
+            case((ProductBatch.expiry_date.is_(None), 1), else_=0),
+            ProductBatch.expiry_date.asc(),
+            ProductBatch.id.asc(),
+        )
+        .with_for_update()
+        .all()
+    )
+    consumed = []
+    remaining = qty_needed
+    for batch in batches:
+        if remaining <= 0:
+            break
+        take = min(batch.qty_remaining, remaining)
+        batch.qty_remaining -= take
+        remaining -= take
+        consumed.append((batch, take))
+    if remaining > 0:
+        consumed.append((None, remaining))
+    return consumed

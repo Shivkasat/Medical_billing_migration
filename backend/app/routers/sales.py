@@ -1,0 +1,238 @@
+"""
+Client billing core + sales read — Steps 4i / 4j (Flask routes.py L1229-L1413).
+
+  GET  /api/billing/new-invoice-no   (login only — Flask has no permission decorator)
+  POST /api/sales                    (billing.create)   row locks, FEFO draw-down, discount / GST / profit, split payments
+  GET  /api/sales?q=                 (login only)
+  GET  /api/sales/{sid}              (login only)
+
+Kept 1:1 with Flask (D25, default): no audit row for a sale (Flask never logged one — K17); duplicate product lines
+are each checked against the *unreduced* stock (K28); any unparsable number / non-object item = generic 500.
+Changed (D25, K4 fix): the shop's `clients` row is locked before the invoice number is read, so concurrent bills
+of one shop queue up instead of colliding on UNIQUE(client_id, invoice_no).
+"""
+import json
+
+from fastapi import APIRouter, Depends, HTTPException
+from sqlalchemy import or_
+from sqlalchemy.orm import Session
+
+from app.core.batches import consume_batches_fefo
+from app.core.billing import _now, _sale, _sitem, _spay, generate_invoice_no, round2
+from app.core.body import lenient_json
+from app.core.deps import ClientContext, get_tenant, require_client, require_permission
+from app.core.shop import get_shop_info
+from app.core.tenancy import TenantScope
+from app.database import get_db
+from app.models.business import Product, Sale, SaleItem, SalePayment
+from app.models.platform import Client
+
+router = APIRouter(prefix="/api", tags=["billing"])
+
+_GENERIC = "Something went wrong. Please try again."
+
+
+@router.get("/billing/new-invoice-no")
+def new_invoice_no(
+    ctx: ClientContext = Depends(require_client),
+    t: TenantScope = Depends(get_tenant),
+):
+    try:
+        return {"success": True, "invoice_no": generate_invoice_no(t)}
+    except Exception:
+        raise HTTPException(status_code=500, detail=_GENERIC)
+
+
+@router.post("/sales")
+def create_sale(
+    data=Depends(lenient_json),
+    ctx: ClientContext = Depends(require_permission("billing.create")),
+    t: TenantScope = Depends(get_tenant),
+    db: Session = Depends(get_db),
+):
+    try:
+        items = data.get("items") or []
+        if not items:
+            raise HTTPException(status_code=400, detail="Add at least one product.")
+
+        try:
+            discount_value = float(data.get("discount_value") or data.get("discount") or 0)
+            gst_percent = float(data.get("gst_percent") or 0)
+        except (ValueError, TypeError):
+            raise HTTPException(status_code=400, detail="Discount and GST must be numbers.")
+
+        discount_type = (data.get("discount_type") or "amount").strip()
+        customer_name = (data.get("customer_name") or "").strip()
+        customer_phone = (data.get("customer_phone") or "").strip()
+        payment_mode = (data.get("payment_mode") or "Cash").strip()
+        payment_splits = data.get("payment_splits") or []
+        is_due = bool(data.get("is_due"))
+        sale_status = "due" if is_due else "paid"
+
+        # D25 / K4: serialise this shop's bills (no-op on SQLite). Lock order for billing code: clients row → products → batches.
+        db.query(Client).filter_by(id=t.client_id).with_for_update().first()
+
+        line_items = []
+        subtotal = 0.0
+        total_purchase_cost = 0.0
+
+        for item in items:
+            pid = int(item.get("product_id"))
+            quantity = int(item.get("quantity"))
+            if quantity <= 0:
+                raise HTTPException(status_code=400, detail="Quantity must be > 0.")
+
+            prod = t.query(Product).filter_by(id=pid).with_for_update().first()
+            if not prod:
+                raise HTTPException(status_code=404, detail=f"Product id={pid} not found.")
+            if prod.stock_qty < quantity:
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"Insufficient stock for '{prod.name}'. Available: {prod.stock_qty}",
+                )
+
+            line_total = round2(prod.selling_price * quantity)
+            subtotal += line_total
+            total_purchase_cost += prod.purchase_price * quantity
+            line_items.append({
+                "product": prod,
+                "product_name": prod.name,
+                "imei": prod.imei or "",
+                "barcode": prod.barcode or "",
+                "item_gst_percent": prod.gst_percent or 0,
+                "quantity": quantity,
+                "unit_price": prod.selling_price,
+                "purchase_price": prod.purchase_price,
+                "total_price": line_total,
+            })
+
+        subtotal = round2(subtotal)
+        if discount_type == "percent":
+            discount = round2(min(subtotal * discount_value / 100, subtotal))
+        else:
+            discount = round2(min(discount_value, subtotal))
+
+        taxable = round2(max(subtotal - discount, 0))
+        gst_amount = round2(taxable * gst_percent / 100)
+        grand_total = round2(taxable + gst_amount)
+        profit = round2(subtotal - total_purchase_cost - discount)
+
+        splits_json = json.dumps(payment_splits)
+        amount_paid = (
+            0.0 if is_due
+            else round2(sum(float(s.get("amount") or 0) for s in payment_splits))
+            if payment_splits else grand_total
+        )
+
+        sale = t.create(
+            Sale,
+            invoice_no=generate_invoice_no(t),
+            sale_date=_now(),
+            customer_name=customer_name,
+            customer_phone=customer_phone,
+            subtotal=subtotal,
+            discount=discount,
+            discount_type=discount_type,
+            discount_value=discount_value,
+            gst_percent=gst_percent,
+            gst_amount=gst_amount,
+            grand_total=grand_total,
+            payment_mode=payment_mode,
+            payment_splits=splits_json,
+            profit=profit,
+            status=sale_status,
+            amount_paid=amount_paid,
+        )
+        db.flush()   # get sale.id without committing
+
+        if payment_splits and not is_due:
+            for sp in payment_splits:
+                sp_amount = round2(float(sp.get("amount") or 0))
+                if sp_amount > 0:
+                    t.create(
+                        SalePayment,
+                        sale_id=sale.id, amount=sp_amount,
+                        mode=(sp.get("mode") or "Cash").strip(),
+                        note="Split payment", paid_at=_now(),
+                    )
+
+        for li in line_items:
+            # FEFO: soonest-expiring batch goes first; untracked / legacy stock falls back to a None batch.
+            consumed = consume_batches_fefo(t, li["product"], li["quantity"])
+            first_tracked = next((b for b, _ in consumed if b is not None), None)
+
+            t.create(
+                SaleItem,
+                sale_id=sale.id,
+                product_id=li["product"].id,
+                product_name=li["product_name"],
+                imei=li["imei"],
+                barcode=li["barcode"],
+                item_gst_percent=li["item_gst_percent"],
+                quantity=li["quantity"],
+                unit_price=li["unit_price"],
+                purchase_price=li["purchase_price"],
+                total_price=li["total_price"],
+                batch_no=first_tracked.batch_no if first_tracked else None,
+                expiry_date=first_tracked.expiry_date if first_tracked else None,
+            )
+            li["product"].stock_qty -= li["quantity"]
+
+        db.commit()
+        return {"success": True, "sale_id": sale.id, "invoice_no": sale.invoice_no}
+    except HTTPException:
+        db.rollback()   # Flask rolled back only in its blanket except; here the K4 lock must be released on 4xx too
+        raise
+    except Exception:
+        db.rollback()
+        raise HTTPException(status_code=500, detail=_GENERIC)
+
+
+@router.get("/sales")
+def list_sales(
+    q: str = "",
+    ctx: ClientContext = Depends(require_client),
+    t: TenantScope = Depends(get_tenant),
+):
+    try:
+        q = q.strip()
+        query = t.query(Sale)
+        if q:
+            like = f"%{q}%"
+            query = query.filter(or_(
+                Sale.invoice_no.ilike(like),
+                Sale.customer_name.ilike(like),
+                Sale.customer_phone.ilike(like),
+            ))
+        rows = query.order_by(Sale.id.desc()).all()
+        return {"success": True, "sales": [_sale(s) for s in rows]}
+    except Exception:
+        raise HTTPException(status_code=500, detail=_GENERIC)
+
+
+@router.get("/sales/{sid:int}")
+def get_sale(
+    sid: int,
+    ctx: ClientContext = Depends(require_client),
+    t: TenantScope = Depends(get_tenant),
+):
+    try:
+        sale = t.query(Sale).filter_by(id=sid).first()
+        if not sale:
+            raise HTTPException(status_code=404, detail="Invoice not found.")
+        payments = t.query(SalePayment).filter_by(sale_id=sid).order_by(SalePayment.id.asc()).all()
+        paid_total = round2(sum(p.amount for p in payments))
+        balance = round2((sale.grand_total or 0) - paid_total) if (sale.grand_total or 0) > 0 else 0
+        return {
+            "success": True,
+            "sale": _sale(sale),
+            "items": [_sitem(i) for i in sale.items],
+            "shop": get_shop_info(t),
+            "payments": [_spay(p) for p in payments],
+            "total_paid": paid_total,
+            "balance": balance,
+        }
+    except HTTPException:
+        raise
+    except Exception:
+        raise HTTPException(status_code=500, detail=_GENERIC)
