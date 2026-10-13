@@ -13,8 +13,8 @@ export default function Modal({
 }: {
   title: ReactNode;
   titleClassName?: string;
-  /** Bootstrap modal size, e.g. "lg" (legacy product modal). */
-  size?: "lg";
+  /** Bootstrap modal size, e.g. "lg" (legacy product modal), "xl" (permission grid). */
+  size?: "lg" | "xl";
   onClose: () => void;
   footer: ReactNode;
   children: ReactNode;

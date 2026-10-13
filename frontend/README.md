@@ -44,4 +44,8 @@ src/
   pages/              # LoginPage, DashboardPage (8l), ProductsPage (8e), BillingPage (8h), SalesPage (8i), LedgerPage (8j), SuppliersPage (8d), PurchasesPage (8f), ReportsPage (8g Expiry + returns, 8l SalesReportPanes), ComingSoon (stand-ins for employees / audit logs), StatusPage (/status), Placeholder
 ```
 Login: backend (`uvicorn`, port 8000) chalu rakho, `npm run dev`, http://localhost:5173/login kholo. Koi frontend test tooling nahi hai (sirf `npm run typecheck` + `npm run build`).
-Naye screens (8h–8l) ke liye `npm run typecheck` + `npm run build` **abhi tak nahi chale** — pehle yeh dono chalao.
+8h–8l: user ki machine par typecheck + build + browser chal chuke (koi error nahi, `e953889`).
+
+## Employees / Roles / Audit Logs (Step 8m)
+`pages/EmployeesPage.tsx` (Employees + Roles pills), `pages/RolesPane.tsx` (roles + permission-grid modal), `pages/AuditLogsPage.tsx`; shared `Role` / `Employee` types + `useRoles()` in `lib/queries.ts`; `ui/Modal.tsx` has `size="xl"`. Routes `/employees` and `/audit-logs` (navbar buttons, permission `user_management.view`; Audit Logs is owner-only on the server). `pages/ComingSoon.tsx` is gone — every client route has a real page. Backend: `/api/employees`, `/api/roles`, `/api/audit-logs` (D26).
+`npm run typecheck` + `npm run build` ran OK in the assistant's sandbox, plus a Playwright click-through against a real backend on PostgreSQL 16; run both on your machine too.

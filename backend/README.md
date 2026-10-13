@@ -156,3 +156,17 @@ pytest tests/test_client_refunds_payments.py tests/test_client_customers_drafts.
 pytest -q          # full suite: baseline + 63 new functions (UNVERIFIED total; parametrize adds items)
 ```
 Postgres-only (not covered by SQLite): lock order clients → products → batches in refunds, the monthly report's `to_char`, `date(sale_date)` time-zone behaviour, backup-import cascade (K30).
+
+### 1l) Audit logs, employees, roles tests (Steps 4r / 5a / 5b)
+```powershell
+cd backend
+pytest tests/test_client_audit_logs.py tests/test_client_employees.py tests/test_client_roles.py -v
+pytest -q          # full suite
+```
+Contract = D26 (tracker §2, PROJECT_DOCS §5.14). Quick manual try (server running, login done as in §1d; `$s` / `$h` same session):
+```powershell
+Invoke-RestMethod http://localhost:8000/api/roles -WebSession $s
+Invoke-RestMethod http://localhost:8000/api/employees -WebSession $s
+Invoke-RestMethod http://localhost:8000/api/audit-logs -WebSession $s      # owner login only
+```
+Assistant sandbox only (not your machine): these tests on SQLite, and a manual run on a real PostgreSQL 16 for the employee-delete FK problem (K32). The tests `…_K32` switch SQLite's `PRAGMA foreign_keys=ON` for their own duration; Postgres always enforces FKs.

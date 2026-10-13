@@ -9,8 +9,10 @@ Done so far:  Sentry (optional), security headers + CSP, JSON error contract,
               settings router (Step 4b: GET/POST /api/settings),
               suppliers router (Step 4c: /api/suppliers),
               products router (Step 4d: /api/products),
-              purchases router (Step 4e: /api/purchases, /api/purchases/bulk).
-Coming later (see MIGRATION_TRACKER.md): the remaining client / sales / superadmin routers.
+              purchases router (Step 4e: /api/purchases, /api/purchases/bulk),
+              4f-4q (batches, reports, returns, billing, refunds, payments, customers, drafts, dashboard, export),
+              audit logs (4r), employees (5a), roles (5b).
+Coming later (see MIGRATION_TRACKER.md): the Super Admin / Sales routers (6a / 6b).
 
 Run (from backend/):   uvicorn app.main:app --reload --port 8000
 """
@@ -30,11 +32,13 @@ from app.core.csrf import csrf_middleware
 from app.core.ratelimit import limiter, rate_limit_handler
 from app.core.session import session_middleware
 from app.database import get_db
+from app.routers import audit_logs as audit_logs_router
 from app.routers import auth as auth_router
 from app.routers import batches as batches_router
 from app.routers import customers as customers_router
 from app.routers import dashboard as dashboard_router
 from app.routers import drafts as drafts_router
+from app.routers import employees as employees_router
 from app.routers import export as export_router
 from app.routers import products as products_router
 from app.routers import payments as payments_router
@@ -42,6 +46,7 @@ from app.routers import purchases as purchases_router
 from app.routers import purchase_returns as purchase_returns_router
 from app.routers import refunds as refunds_router
 from app.routers import reports as reports_router
+from app.routers import roles as roles_router
 from app.routers import sales as sales_router
 from app.routers import settings as settings_router
 from app.routers import suppliers as suppliers_router
@@ -189,6 +194,9 @@ def create_app() -> FastAPI:
     app.include_router(drafts_router.router)   # Step 4n — /api/drafts
     app.include_router(dashboard_router.router)   # Step 4o — /api/dashboard
     app.include_router(export_router.router)   # Step 4q — /api/export/sales-csv, /api/backup/*
+    app.include_router(audit_logs_router.router)   # Step 4r — /api/audit-logs (owner only)
+    app.include_router(employees_router.router)   # Step 5a — /api/employees
+    app.include_router(roles_router.router)   # Step 5b — /api/roles, /api/roles/{id}/permissions
 
 
     # ── Health check (same path as the Flask app: /healthz) ──────────────────────

@@ -42,3 +42,33 @@ export function useSuppliersAll() {
 export function useProductsAll() {
   return useQuery({ queryKey: productsAllKey, queryFn: () => api.get<{ products: Product[] }>("/api/products") });
 }
+
+// Employees & Roles (Steps 5a / 5b; screens in pages/EmployeesPage.tsx + pages/RolesPane.tsx). The legacy Flask pages had no
+// shared cache — the employee form simply re-rendered the roles — so the roles list is cached here because both panes use it.
+export interface Role {
+  id: number;
+  name: string;
+  is_system: boolean;
+  user_count: number;
+  created_at: string | null;
+}
+
+export interface Employee {
+  id: number;
+  name: string;
+  username: string;
+  mobile: string | null;
+  role_id: number;
+  role_name: string | null;
+  is_owner: boolean;
+  status: string; // "active" | "inactive"
+  notes: string | null;
+  created_at: string | null;
+  last_login_at: string | null;
+}
+
+export const rolesKey = ["roles", "list"] as const;
+
+export function useRoles(enabled = true) {
+  return useQuery({ queryKey: rolesKey, queryFn: () => api.get<{ roles: Role[] }>("/api/roles"), enabled });
+}

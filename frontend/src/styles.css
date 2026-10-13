@@ -41,3 +41,5 @@ body{background:#f4f5fb;font-family:'Segoe UI',system-ui,sans-serif;padding-bott
 .bg-g5{background:linear-gradient(135deg,#be123c,#e11d48);}
 .bg-g6{background:linear-gradient(135deg,#7c3aed,#a855f7);}
 .bg-g7{background:linear-gradient(135deg,#0f766e,#14b8a6);}
+.perm-module h6{color:var(--brand);}
+.perm-check{font-size:.92rem;}
