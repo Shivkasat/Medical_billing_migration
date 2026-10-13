@@ -148,3 +148,11 @@ pytest tests/test_client_sales.py -v
 pytest -q          # full suite; baseline 344 + the new file (UNVERIFIED total)
 ```
 Postgres-only (not covered by SQLite): the `clients` row lock (K4 / D25) and `FOR UPDATE` on products / batches.
+
+### 1k) Refunds, payments, customers, drafts, dashboard, reports, export tests (Steps 4k–4q)
+```powershell
+cd backend
+pytest tests/test_client_refunds_payments.py tests/test_client_customers_drafts.py tests/test_client_dashboard_reports_export.py -v
+pytest -q          # full suite: baseline + 63 new functions (UNVERIFIED total; parametrize adds items)
+```
+Postgres-only (not covered by SQLite): lock order clients → products → batches in refunds, the monthly report's `to_char`, `date(sale_date)` time-zone behaviour, backup-import cascade (K30).

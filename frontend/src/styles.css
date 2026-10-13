@@ -16,3 +16,28 @@ body{background:#f4f5fb;font-family:'Segoe UI',system-ui,sans-serif;padding-bott
 .ac-item{padding:8px 12px;cursor:pointer;font-size:.9rem;}
 .ac-item:hover,.ac-item.active{background:#eef2ff;}
 .ac-item small{color:#6b7280;}
+.badge-due{background:#f59e0b;color:#fff;}.badge-paid{background:#16a34a;color:#fff;}.badge-partial{background:#0891b2;color:#fff;}
+.product-tile{cursor:pointer;border-radius:10px;border:2px solid #e5e7eb;padding:10px 6px;text-align:center;transition:all .15s;user-select:none;background:#fff;}
+.product-tile:hover{border-color:var(--brand);background:#eef2ff;}
+.product-tile.out{opacity:.4;cursor:not-allowed;}
+.product-tile .tile-name{font-weight:600;font-size:.83rem;line-height:1.2;}
+.product-tile .tile-price{font-size:.75rem;color:#6b7280;margin-top:3px;}
+.product-tile .tile-stock{font-size:.7rem;margin-top:2px;}
+.bi-row{display:grid;grid-template-columns:1fr 60px 90px 80px 28px;gap:6px;align-items:center;border-bottom:1px solid #f3f4f6;padding:6px 0;}
+.bi-row:last-child{border-bottom:none;}
+.split-row{display:grid;grid-template-columns:1fr 1fr 28px;gap:6px;align-items:center;margin-bottom:6px;}
+@media print{body *{visibility:hidden;}#printArea,#printArea *{visibility:visible;}#printArea{position:absolute;left:0;top:0;width:100%;}.no-print{display:none!important;}}
+.draft-badge{background:#7c3aed;color:#fff;border-radius:50%;font-size:.72rem;padding:1px 5px;margin-left:4px;}
+.balance-due{color:#dc2626;font-weight:700;}
+.balance-clear{color:#16a34a;}
+.btn-mic{width:44px;height:44px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;font-size:1.15rem;border:none;background:#4338ca;color:#fff;flex-shrink:0;}
+.stat-card{border:none;border-radius:14px;color:#fff;overflow:hidden;position:relative;min-height:100px;padding:14px 16px;}
+.stat-card h3{font-weight:700;margin:4px 0 0;}
+.stat-card .lbl{font-size:.82rem;opacity:.9;}
+.bg-g1{background:linear-gradient(135deg,#4338ca,#6366f1);}
+.bg-g2{background:linear-gradient(135deg,#0891b2,#06b6d4);}
+.bg-g3{background:linear-gradient(135deg,#059669,#10b981);}
+.bg-g4{background:linear-gradient(135deg,#d97706,#f59e0b);}
+.bg-g5{background:linear-gradient(135deg,#be123c,#e11d48);}
+.bg-g6{background:linear-gradient(135deg,#7c3aed,#a855f7);}
+.bg-g7{background:linear-gradient(135deg,#0f766e,#14b8a6);}

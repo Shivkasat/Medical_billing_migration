@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "../auth/AuthContext";
 import { api, errorMessage } from "../lib/api";
@@ -8,8 +8,8 @@ import { useToast } from "../ui/Toast";
 
 // Port of the legacy "Shop Settings" modal (templates/client/index.html: markup L760-L781, open L3279-L3286,
 // save L3288-L3297). Opened from the navbar gear button; GET /api/settings fills the fields every time it opens.
-// Export / Import Backup (legacy L770-L772) are shown for backup.export / backup.import but stay disabled:
-// their backend (/api/backup/*) is Step 4q and does not exist yet.
+// Export Backup = plain link to GET /api/backup/export (legacy L770); Import Backup = file picker -> confirm -> POST
+// /api/backup/import -> reload (legacy L3299-L3309). Backend = Step 4q.
 interface SettingsResponse {
   settings: { name: string; address: string; phone: string };
 }
@@ -61,7 +61,20 @@ export default function SettingsModal({ onClose }: { onClose: () => void }) {
     }
   }
 
-  const backupTitle = "Backup backend (Step 4q) abhi bana nahi";
+  const fileRef = useRef<HTMLInputElement>(null);
+
+  async function onImportFile(file: File | undefined) {
+    if (!file) return;
+    if (!window.confirm("Importing will REPLACE all current data. Continue?")) return;
+    try {
+      const data = JSON.parse(await file.text()) as Record<string, unknown>;
+      await api.post("/api/backup/import", data);
+      toast("Restored. Reloading…");
+      window.setTimeout(() => window.location.reload(), 1200);
+    } catch {
+      toast("Invalid backup file.", "error"); // legacy shows this for every failure, parse error or server error
+    }
+  }
 
   return (
     <Modal
@@ -87,14 +100,27 @@ export default function SettingsModal({ onClose }: { onClose: () => void }) {
         <hr />
         <div className="d-flex gap-2 flex-wrap">
           {can("backup.export") && (
-            <button type="button" className="btn btn-outline-secondary" disabled title={backupTitle}>
+            <a href="/api/backup/export" className="btn btn-outline-secondary">
               Export Backup
-            </button>
+            </a>
           )}
           {can("backup.import") && (
-            <button type="button" className="btn btn-outline-warning" disabled title={backupTitle}>
-              Import Backup
-            </button>
+            <>
+              <button type="button" className="btn btn-outline-warning" onClick={() => fileRef.current?.click()}>
+                Import Backup
+              </button>
+              <input
+                ref={fileRef}
+                type="file"
+                accept=".json"
+                className="d-none"
+                onChange={(e) => {
+                  const f = e.target.files?.[0];
+                  e.target.value = "";
+                  void onImportFile(f);
+                }}
+              />
+            </>
           )}
         </div>
       </div>

@@ -1,0 +1,103 @@
+"""
+Client dashboard — Step 4o (Flask routes.py L391-L466, `api_dashboard`).
+
+  GET /api/dashboard   (login only — Flask has no permission decorator)
+
+Kept 1:1: "today" = server-local `date.today()` compared with `date(sale_date)` (on Postgres `date()` of a timestamptz uses the
+DB session time zone — UNVERIFIED mismatch near midnight, same as Flask); revenue / profit include refund rows (they are
+negative); low stock = `stock_qty < coalesce(low_stock_threshold, 5)`; expired / expiring-soon count batches with stock left
+(90-day window, inclusive).
+"""
+from datetime import timedelta
+
+from fastapi import APIRouter, Depends, HTTPException
+from sqlalchemy import func
+from sqlalchemy.orm import Session
+
+from app.core.billing import _today, round2
+from app.core.deps import ClientContext, get_tenant, require_client
+from app.core.shop import LOW_STOCK_THRESHOLD
+from app.core.tenancy import TenantScope
+from app.database import get_db
+from app.models.business import Product, ProductBatch, Sale
+
+router = APIRouter(prefix="/api", tags=["dashboard"])
+
+
+@router.get("/dashboard")
+def dashboard(
+    ctx: ClientContext = Depends(require_client),
+    t: TenantScope = Depends(get_tenant),
+    db: Session = Depends(get_db),
+):
+    try:
+        cid = t.client_id
+        today = _today()
+
+        total_products = db.query(func.count(Product.id)).filter(Product.client_id == cid).scalar() or 0
+        total_stock = db.query(func.coalesce(func.sum(Product.stock_qty), 0)).filter(Product.client_id == cid).scalar()
+        stock_value = db.query(
+            func.coalesce(func.sum(Product.selling_price * Product.stock_qty), 0)
+        ).filter(Product.client_id == cid).scalar()
+
+        today_q = db.query(
+            func.count(Sale.id).label("cnt"),
+            func.coalesce(func.sum(Sale.grand_total), 0).label("total"),
+        ).filter(Sale.client_id == cid, func.date(Sale.sale_date) == today).one()
+
+        rev_row = db.query(func.coalesce(func.sum(Sale.grand_total), 0)).filter(Sale.client_id == cid).scalar()
+        profit_row = db.query(func.coalesce(func.sum(Sale.profit), 0)).filter(Sale.client_id == cid).scalar()
+
+        low_count = db.query(func.count(Product.id)).filter(
+            Product.client_id == cid,
+            Product.stock_qty < func.coalesce(Product.low_stock_threshold, LOW_STOCK_THRESHOLD),
+        ).scalar() or 0
+
+        soon_cutoff = today + timedelta(days=90)
+        expired_count = db.query(func.count(ProductBatch.id)).filter(
+            ProductBatch.client_id == cid, ProductBatch.qty_remaining > 0,
+            ProductBatch.expiry_date.isnot(None), ProductBatch.expiry_date < today,
+        ).scalar() or 0
+        expiring_soon_count = db.query(func.count(ProductBatch.id)).filter(
+            ProductBatch.client_id == cid, ProductBatch.qty_remaining > 0,
+            ProductBatch.expiry_date.isnot(None),
+            ProductBatch.expiry_date >= today, ProductBatch.expiry_date <= soon_cutoff,
+        ).scalar() or 0
+
+        recent_sales = t.query(Sale).order_by(Sale.id.desc()).limit(6).all()
+        low_products = t.query(Product).filter(
+            Product.stock_qty < func.coalesce(Product.low_stock_threshold, LOW_STOCK_THRESHOLD)
+        ).order_by(Product.stock_qty.asc()).limit(8).all()
+
+        def sale_dict(s):
+            return {
+                "id": s.id, "invoice_no": s.invoice_no,
+                "sale_date": s.sale_date.isoformat() if s.sale_date else None,
+                "customer_name": s.customer_name, "customer_phone": s.customer_phone,
+                "grand_total": s.grand_total, "status": s.status,
+            }
+
+        def prod_dict(p):
+            return {
+                "id": p.id, "name": p.name, "brand": p.brand,
+                "stock_qty": p.stock_qty, "low_stock_threshold": p.low_stock_threshold,
+                "selling_price": p.selling_price,
+            }
+
+        return {
+            "success": True,
+            "total_products": total_products,
+            "total_stock": int(total_stock),
+            "stock_value": round2(stock_value),
+            "today_sales_count": today_q.cnt,
+            "today_sales_total": round2(today_q.total),
+            "total_revenue": round2(rev_row),
+            "total_profit": round2(profit_row),
+            "low_stock_count": low_count,
+            "expired_batch_count": expired_count,
+            "expiring_soon_batch_count": expiring_soon_count,
+            "recent_sales": [sale_dict(s) for s in recent_sales],
+            "low_stock_products": [prod_dict(p) for p in low_products],
+        }
+    except Exception:
+        raise HTTPException(status_code=500, detail="Something went wrong. Please try again.")

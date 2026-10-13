@@ -1,0 +1,86 @@
+import { r2 } from "./format";
+
+// Shapes of the sales / payments / customers / drafts JSON (backend core/billing.py `_sale` / `_sitem` / `_spay`,
+// routers/customers.py, routers/drafts.py). Query keys are prefixes so one invalidate covers a whole family:
+// ["sales"], ["customers"], ["drafts"], ["billing", "invoice-no"].
+
+export interface SaleRow {
+  id: number;
+  invoice_no: string;
+  sale_date: string | null;
+  customer_name: string | null;
+  customer_phone: string | null;
+  subtotal: number | null;
+  discount: number | null;
+  discount_type: string | null;
+  discount_value: number | null;
+  gst_percent: number | null;
+  gst_amount: number | null;
+  grand_total: number | null;
+  payment_mode: string | null;
+  status: string | null;
+  amount_paid: number | null;
+  notes: string | null;
+}
+
+export interface SaleItemRow {
+  id: number;
+  sale_id: number;
+  product_id: number | null;
+  product_name: string;
+  imei: string | null;
+  barcode: string | null;
+  item_gst_percent: number | null;
+  quantity: number;
+  unit_price: number;
+  total_price: number;
+}
+
+export interface PaymentRow {
+  id: number;
+  sale_id: number;
+  amount: number;
+  mode: string | null;
+  note: string | null;
+  paid_at: string | null;
+}
+
+export interface InvoiceData {
+  sale: SaleRow;
+  items: SaleItemRow[];
+  shop: { name: string; address: string; phone: string };
+  payments: PaymentRow[];
+  total_paid: number;
+  balance: number;
+}
+
+export interface Customer {
+  customer_name: string;
+  customer_phone: string | null;
+  total_bills: number;
+  total_amount: number;
+  total_due: number;
+}
+
+export interface LedgerEntry extends SaleRow {
+  payments: PaymentRow[];
+  total_paid: number;
+  balance: number;
+}
+
+export interface DraftBill {
+  id: number;
+  label: string;
+  customer_name: string | null;
+  customer_phone: string | null;
+  items: unknown;
+  notes: string | null;
+  created_at: string | null;
+}
+
+/** Sales-history balance (legacy loadSales, index.html L1735-L1737): amount_paid defaults to the total. */
+export function saleBalance(s: Pick<SaleRow, "grand_total" | "amount_paid">): number {
+  const grand = s.grand_total || 0;
+  const paid = s.amount_paid ?? grand;
+  return r2(grand > 0 ? grand - paid : 0);
+}

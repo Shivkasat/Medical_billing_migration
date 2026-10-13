@@ -22,3 +22,16 @@ export const isNearExpiry = (iso: string | null | undefined): boolean => {
   const d = daysLeft(iso);
   return d !== null && d <= 60;
 };
+
+/** Legacy r2(): round to 2 decimals (index.html L828). */
+export const r2 = (n: unknown): number => Math.round(((Number(n) || 0) + Number.EPSILON) * 100) / 100;
+
+/** Legacy fmtDT(): local "12 Oct 2026, 4:30 pm" style date-time (index.html L833). */
+export const fmtDT = (s: string | null | undefined): string => {
+  if (!s) return "";
+  try {
+    return new Date(s).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" });
+  } catch {
+    return s;
+  }
+};

@@ -32,9 +32,15 @@ from app.core.session import session_middleware
 from app.database import get_db
 from app.routers import auth as auth_router
 from app.routers import batches as batches_router
+from app.routers import customers as customers_router
+from app.routers import dashboard as dashboard_router
+from app.routers import drafts as drafts_router
+from app.routers import export as export_router
 from app.routers import products as products_router
+from app.routers import payments as payments_router
 from app.routers import purchases as purchases_router
 from app.routers import purchase_returns as purchase_returns_router
+from app.routers import refunds as refunds_router
 from app.routers import reports as reports_router
 from app.routers import sales as sales_router
 from app.routers import settings as settings_router
@@ -177,6 +183,12 @@ def create_app() -> FastAPI:
     app.include_router(reports_router.router)   # Step 4g — /api/reports/expiring-stock
     app.include_router(purchase_returns_router.router)   # Step 4h — /api/purchase-returns
     app.include_router(sales_router.router)   # Steps 4i / 4j — /api/billing/new-invoice-no, /api/sales
+    app.include_router(refunds_router.router)   # Step 4k — /api/sales/{sid}/refund
+    app.include_router(payments_router.router)   # Step 4l — /api/sales/{sid}/payments
+    app.include_router(customers_router.router)   # Step 4m — /api/customers
+    app.include_router(drafts_router.router)   # Step 4n — /api/drafts
+    app.include_router(dashboard_router.router)   # Step 4o — /api/dashboard
+    app.include_router(export_router.router)   # Step 4q — /api/export/sales-csv, /api/backup/*
 
 
     # ── Health check (same path as the Flask app: /healthz) ──────────────────────

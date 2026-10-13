@@ -39,6 +39,9 @@ src/
   ui/ConfirmDeleteModal.tsx, ui/Field.tsx  # shared delete-confirm modal + form row — reuse in new screens
   lib/hooks.ts        # useDebounced, useToastOnError
   lib/format.ts, lib/queries.ts  # fc / todayStr / expiry helpers; shared supplier + product lists
-  pages/              # LoginPage, ProductsPage (8e), SuppliersPage (8d), PurchasesPage (8f), ReportsPage (8g: Expiry + returns), ComingSoon (stand-ins), StatusPage (/status), Placeholder
+  ui/InvoiceModal.tsx, ui/PaymentModal.tsx  # invoice view / print / WhatsApp / refund + record-payment (shared by Billing, Sales, Ledger, Dashboard)
+  lib/sales.ts        # sales / payments / customers / drafts types, saleBalance
+  pages/              # LoginPage, DashboardPage (8l), ProductsPage (8e), BillingPage (8h), SalesPage (8i), LedgerPage (8j), SuppliersPage (8d), PurchasesPage (8f), ReportsPage (8g Expiry + returns, 8l SalesReportPanes), ComingSoon (stand-ins for employees / audit logs), StatusPage (/status), Placeholder
 ```
 Login: backend (`uvicorn`, port 8000) chalu rakho, `npm run dev`, http://localhost:5173/login kholo. Koi frontend test tooling nahi hai (sirf `npm run typecheck` + `npm run build`).
+Naye screens (8h–8l) ke liye `npm run typecheck` + `npm run build` **abhi tak nahi chale** — pehle yeh dono chalao.

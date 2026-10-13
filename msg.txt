@@ -1,11 +1,10 @@
-﻿migrate(step-4i): client billing core + sales read (GET /api/billing/new-invoice-no, POST/GET /api/sales, GET /api/sales/{id})
+﻿migrate(step-4k): refunds + payments + customers + drafts + dashboard + reports + export/backup, and the Billing / Sales / Ledger / Dashboard screens
 
-- backend/app/routers/sales.py: new-invoice-no / create sale / list (+?q=) / get one (Flask client/routes.py api_new_invoice_no L1229, api_create_sale L1238, api_get_sales L1374, api_get_sale L1393)
-- backend/app/core/billing.py: generate_invoice_no (L191), round2, _sale / _sitem / _spay (L1416-L1450)
-- backend/app/core/batches.py: consume_batches_fefo (L133) - expiry asc, NULL last, id tie-break, FOR UPDATE
-- main.py: include sales router
-- Bugfix (decided, 1:1 se alag): D25 / K4 - POST /api/sales locks the shop's clients row before reading the invoice number, so concurrent bills of one shop queue instead of colliding on UNIQUE(client_id, invoice_no)
-- Kept 1:1 (D25, default): no audit row for sales (K17), duplicate product lines can oversell (K28), garbage numbers = generic 500, reads are login-only
-- Tests: +42 functions (tests/test_client_sales.py), run: NAHI chala - sandbox mein network nahi (pip install fail); baseline 344 bhi dobara nahi chala; Postgres locks NAHI chale
-Decisions: D25 added (default); D13 (4k) / D14 / D16-D24 unchanged; 10c+ load-test line unchanged
-Docs: PROJECT_DOCS.md changelog + MIGRATION_TRACKER.md + backend/README.md
+- backend/app/routers/refunds.py: POST /api/sales/{sid}/refund (Flask api_refund_sale L1750); payments.py (L1834/L1853); customers.py (L1891/L1919); drafts.py (L1693-L1723); dashboard.py (L391); reports.py + daily/monthly/profit/low-stock/stock-valuation (L1451-L1551); export.py: sales CSV + backup export/import (L1579-L1658); main.py wiring
+- frontend: pages/BillingPage.tsx (+ Hold/Drafts, tile mode, barcode, split/due, repeat), ui/InvoiceModal.tsx (view/print/WhatsApp/refund), ui/PaymentModal.tsx, pages/SalesPage.tsx, pages/LedgerPage.tsx, pages/DashboardPage.tsx, pages/SalesReportPanes.tsx, layout/SettingsModal.tsx (backup export/import), lib/sales.ts, lib/format.ts (r2, fmtDT), styles.css, App.tsx
+- Bugfix (decided, 1:1 se alag): D13 - refund also restores product_batches.qty_remaining (batch named on the sale line)
+- Bugfix (default, 1:1 se alag): D20 - refund / payment / draft delete / backup import audit rows now before commit; payments lock the sale row
+- Kept 1:1: K29 (2 refunds same day collide on REF number -> 500), K30 (backup import wipe vs batches)
+- Tests: +63 functions (refunds_payments 29, customers_drafts 16, dashboard_reports_export 18), run: NAHI chala - sandbox mein pip/npm packages nahi; frontend typecheck/build NAHI chala (only TS syntax-transpile, 0 diagnostics); Postgres locks NAHI chale
+Decisions: D13 built; K29 / K30 open (your call); D16-D25 unchanged; 10c+ load-test line unchanged
+Docs: PROJECT_DOCS.md changelog + MIGRATION_TRACKER.md + backend/README.md + frontend/README.md

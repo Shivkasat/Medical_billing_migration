@@ -7,13 +7,14 @@ import { useToastOnError } from "../lib/hooks";
 import Field from "../ui/Field";
 import Modal from "../ui/Modal";
 import { useToast } from "../ui/Toast";
-import ComingSoon from "./ComingSoon";
+import { useLocation } from "react-router-dom";
+import { DailyPane, LowStockPane, MonthlyPane, ProfitPane, ValuationPane } from "./SalesReportPanes";
 
 // Port of the legacy Reports tab (templates/client/index.html): pills L141-L148 (perms as legacy), expiry pane
 // L476-L501, #returnModal L580-L609; JS loadExpiryReport L3211-L3231, loadPurchaseReturns L3233-L3246,
 // openReturnModal L3248-L3258, save L3260-L3277.
-// Built here (Step 8g): the Expiry pill (+ Supplier Returns). Daily / Monthly / Profit / Low Stock / Valuation
-// need backend Step 4p -> their panes are stand-ins. Legacy opens on "Daily", so does this page.
+// Step 8g: Expiry pill (+ Supplier Returns). Step 8l: Daily / Monthly / Profit / Low Stock / Valuation (backend 4p),
+// in SalesReportPanes.tsx. Legacy opens on "Daily"; the Dashboard expiry cards open it on Expiry (navigation state).
 type Rep = "daily" | "monthly" | "profit" | "lowstock" | "valuation" | "expiry";
 
 const PILLS: readonly { rep: Rep; label: string; perms: readonly string[] }[] = [
@@ -54,7 +55,8 @@ interface PurchaseReturn {
 
 export default function ReportsPage() {
   const { canAny } = useAuth();
-  const [rep, setRep] = useState<Rep>("daily");
+  const location = useLocation();
+  const [rep, setRep] = useState<Rep>((location.state as { rep?: Rep } | null)?.rep ?? "daily");
   return (
     <>
       <ul className="nav nav-pills mb-3 flex-wrap gap-1">
@@ -66,7 +68,7 @@ export default function ReportsPage() {
           </li>
         ))}
       </ul>
-      {rep === "expiry" ? <ExpiryPane /> : <ComingSoon title={PILLS.find((p) => p.rep === rep)!.label + " report"} step="Step 4p (backend) + 8l" />}
+      {rep === "expiry" ? <ExpiryPane /> : rep === "daily" ? <DailyPane /> : rep === "monthly" ? <MonthlyPane /> : rep === "profit" ? <ProfitPane /> : rep === "lowstock" ? <LowStockPane /> : <ValuationPane />}
     </>
   );
 }
