@@ -13,8 +13,9 @@ Done so far:  Sentry (optional), security headers + CSP, JSON error contract,
               4f-4q (batches, reports, returns, billing, refunds, payments, customers, drafts, dashboard, export),
               audit logs (4r), employees (5a), roles (5b),
               Sales Executive portal (6a: /api/sales-exec/*),
-              Super Admin portal, part 1 (6b-1: /api/superadmin/* login, dashboard, clients).
-Coming later (see MIGRATION_TRACKER.md): Super Admin part 2 (6b-2: sales-exec CRUD, login-as, force-logout, broadcasts, logs).
+              Super Admin portal, part 1 (6b-1: /api/superadmin/* login, dashboard, clients),
+              Super Admin portal, part 2 (6b-2: sales-exec CRUD, login-as + return token, force-logout, broadcasts, logs).
+Coming later (see MIGRATION_TRACKER.md): Phase 6 UI (9a Super Admin / 9b Sales screens).
 
 Run (from backend/):   uvicorn app.main:app --reload --port 8000
 """
@@ -202,7 +203,7 @@ def create_app() -> FastAPI:
     app.include_router(employees_router.router)   # Step 5a — /api/employees
     app.include_router(roles_router.router)   # Step 5b — /api/roles, /api/roles/{id}/permissions
     app.include_router(sales_exec_router.router)   # Step 6a — /api/sales-exec/* (Sales Executive portal, sales_session cookie)
-    app.include_router(superadmin_router.router)   # Step 6b-1 — /api/superadmin/* (Super Admin portal, sa_session cookie)
+    app.include_router(superadmin_router.router)   # Steps 6b-1 + 6b-2 — /api/superadmin/* (Super Admin portal, sa_session cookie)
 
 
     # ── Health check (same path as the Flask app: /healthz) ──────────────────────

@@ -2,8 +2,9 @@
 Super Admin portal as JSON — Step 6b-1 (Flask `app/superadmin/routes.py` L55-L360 in billing_app_full).
 
 6b-1 covers the 14 Flask route rows from `login` to `activate_client` (login, logout, dashboard, client list / new /
-detail / edit, reset-password, change-plan, extend-subscription, convert-trial, delete, suspend, activate). Sales-executive
-CRUD, login-as + return token (D18), force-logout, broadcasts and audit logs (Flask L361 onwards) are 6b-2 — NOT here.
+detail / edit, reset-password, change-plan, extend-subscription, convert-trial, delete, suspend, activate).
+6b-2 (bottom of this file, D29) covers the other 10 rows, Flask L361 onwards: sales-executive CRUD, login-as + return
+token (D18), force-logout, broadcasts and audit logs.
 
 Flask had HTML-form pages (flash + redirect + render_template), so there was no JSON to keep 1:1. The contract below is
 NEW (**D28**); the rules, the order of checks, the audit rows and the message texts are Flask's. Everything lives under
@@ -67,13 +68,62 @@ row, and also its roles / payments / products / sales ...), i.e. Flask answered 
 so it "works" there and leaves orphan rows. This file keeps the Flask operation as-is and turns the IntegrityError into
 a 409; making delete really work needs a cascade design (your call). UNVERIFIED on a real PostgreSQL.
 
+Step 6b-2 (D29) — the other 10 Flask rows (L361 onwards) -> 12 JSON routes, same router, same cookie (`sa_session`):
+
+    GET  /api/superadmin/sales-executives[?q=]               <- sales_exec_list       {q, executives[]}
+    POST /api/superadmin/sales-executives                    <- new_sales_exec POST   (Flask's blank-form GET has no data -> no route)
+    GET  /api/superadmin/sales-executives/{id}               <- edit_sales_exec GET   {executive}
+    PUT  /api/superadmin/sales-executives/{id}               <- edit_sales_exec POST
+    POST /api/superadmin/sales-executives/{id}/deactivate    <- deactivate_sales_exec
+    POST /api/superadmin/sales-executives/{id}/activate      <- activate_sales_exec
+    POST /api/superadmin/clients/{id}/login-as               <- login_as_client       {token, url, owner}  (D18 / D29: see below)
+    GET  /api/superadmin/support-return/{token}              <- consume_return_token  (NOT behind auth; 302 -> /superadmin/dashboard)
+    POST /api/superadmin/clients/{id}/force-logout           <- force_logout_client_users
+    GET  /api/superadmin/broadcasts                          <- broadcasts GET        {broadcasts[], clients[]}
+    POST /api/superadmin/broadcasts                          <- broadcasts POST
+    GET  /api/superadmin/logs[?page=]                        <- audit_logs            {logs[], page, per_page, total, has_next, has_prev}
+
+Status codes as in 6b-1: 400 validation, 403 auth (decided before id and body), 404 unknown id / owner account missing
+(`/sales-executives/abc` plain 404), 409 duplicate username. The password hash is never returned.
+
+Login-as + return token (D18 / D29): Flask answered with a redirect, which only works for a browser navigation. The JSON
+route returns `{token, url}`; the SPA then navigates the browser to `url` (`GET /api/auth/support-handoff/{token}` — sets
+`client_session`, 302 -> `/`, D17). The way back is mirrored: the client-portal logout returns `return_token` (D18), the
+SPA navigates the browser to `GET /api/superadmin/support-return/{token}`, which sets `sa_session` and 302s to
+`/superadmin/dashboard`. Both tokens: 60 s, single use. The return route is deliberately not behind `require_superadmin`.
+
+Differences from Flask (D29 — `required` / `<select>` / flash+redirect are gone):
+  * name / username / password (create), name (edit), title / message (broadcast) must be present text; text longer than
+    its column = 400 (Flask: Postgres DataError 500); non-string = 400. Duplicate username = 409 (also on the unique-index race).
+  * commission_percent: Flask's `float(x or 0)` semantics (falsy -> 0; unreadable -> 0 on create, UNCHANGED on edit);
+    NaN / Infinity / 1e999 = 400 (Flask stored them; the JSON answer could then not even be serialised).
+  * broadcast audience must be all / trial / active / specific (Flask stored any string; > 20 chars = Postgres 500);
+    "specific" needs an existing client id (Flask: empty -> NULL, "abc" -> 500, unknown id -> FK 500); for any other
+    audience `target_client_id` is ignored (the hidden <select> still posted one, Flask dropped it).
+  * logs `?page=`: Flask `max(int(page), 1)`; an unreadable page = 400 (Flask 500); a page past 10**9 = an empty page
+    (the OFFSET would overflow bigint); `total` is NEW. Lists are `created_at DESC, id DESC` (id tie-break).
+  * NEW fields only: `executive` / `client` objects in answers, `token` / `url` / `owner` on login-as, `force_logout_after`.
+
+Kept 1:1 (flagged as K35 / A70-A77, your call): negative commission accepted (HTML `min=0` was client-side only); edit is a
+FULL replace (omitted email / mobile -> NULL, omitted commission -> 0); sales-exec password has no minimum length (client
+reset-password has 4) and edit strips it while create does not; deactivate / activate are idempotent and still log, and
+deactivate does not kill an already-issued sales cookie by itself (`require_sales_exec` re-checks `is_active` on every
+request, so it is dead on the next call); login-as does not look at the owner's status or the shop's expiry / suspension
+(an inactive owner gets a client cookie that `require_client` then rejects) and picks the first owner row without ORDER BY;
+return-token check-then-use has no row lock (two simultaneous clicks can both pass); force-logout also ends a
+Super Admin's own support-mode session for that shop; broadcasts are only STORED — nothing in Flask (or here) shows them to
+a client, and `audience` is never enforced (K35).
+
 NOTE: no `from __future__ import annotations` in this file on purpose — slowapi's decorator wraps `login`, and FastAPI must
 be able to resolve the real parameter types from the wrapped signature (same as routers/auth.py and sales_exec.py).
 """
-from datetime import date, timedelta
+import math
+import secrets
+from datetime import date, datetime, timedelta, timezone
 from typing import Any, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.responses import RedirectResponse
 from pydantic import BaseModel
 from sqlalchemy import func, or_
 from sqlalchemy.exc import IntegrityError
@@ -89,13 +139,17 @@ from app.core.ratelimit import limiter
 from app.core.session import SessionData
 from app.database import get_db
 from app.models.business import Product, Sale
-from app.models.platform import Client, Payment, PlatformAuditLog, SalesExecutive, SubscriptionPlan, SuperAdmin
+from app.models.platform import (
+    Broadcast, Client, Payment, PlatformAuditLog, ReturnHandoff, SalesExecutive, SubscriptionPlan, SuperAdmin,
+    SupportHandoff,
+)
 from app.models.tenant import TenantUser
 
 router = APIRouter(prefix="/api/superadmin", tags=["superadmin"])
 
-# String(n) columns of clients / tenant_users
-_LIMITS = {"shop_name": 200, "owner_name": 120, "mobile": 20, "email": 255, "gst_number": 30, "username": 80}
+# String(n) columns of clients / tenant_users / sales_executives / broadcasts
+_LIMITS = {"shop_name": 200, "owner_name": 120, "mobile": 20, "email": 255, "gst_number": 30, "username": 80,
+           "name": 120, "title": 200}   # name = sales_executives.name, title = broadcasts.title
 _INT_MAX = 2**31 - 1   # Postgres Integer
 _BAD_EXTEND_DAYS = "Enter a valid number of days to extend."
 _BAD_DAYS = "Enter a valid number of days."
@@ -667,3 +721,388 @@ def activate_client(
     _log(db, request, admin, "client.activate", client.id, f"Activated {client.shop_name}")
     db.commit()
     return {"success": True, "message": f"{client.shop_name} activated.", "client": _client_full(client)}
+
+
+# ═══════════════════════════════════════════════════════════════════════════════
+# Step 6b-2 (D29) — Flask `superadmin/routes.py` L361 onwards: sales-executive CRUD, login-as-client + return token,
+# force-logout, broadcasts, audit logs.  See the "Step 6b-2" block in the module docstring.
+# ═══════════════════════════════════════════════════════════════════════════════
+
+_AUDIENCES = ("all", "trial", "active", "specific")   # the Flask <select> options (the server never checked them)
+_LOGS_PER_PAGE = 50
+_MAX_LOG_PAGE = 10**9      # beyond this the OFFSET would overflow Postgres' bigint -> an (empty) page, not a 500
+_RETURN_LINK_INVALID = "This session link is invalid or has expired. Please log in again."
+
+
+def _now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def _commission(raw: Any) -> float | None:
+    """
+    Flask `float(request.form.get("commission_percent") or 0)`.
+    Returns the float; 0.0 for anything falsy (the `or 0`); None when `float()` would have raised ValueError
+    (the caller decides: create -> 0, edit -> leave unchanged, exactly like Flask's two `except ValueError` branches).
+    A non-finite result (nan / inf / 1e999) is returned as-is — the caller turns it into a 400 (D29).
+    """
+    if not raw:
+        return 0.0
+    if isinstance(raw, bool) or not isinstance(raw, (int, float, str)):
+        return None
+    try:
+        return float(raw)
+    except (ValueError, OverflowError):
+        return None
+
+
+def _finite_commission(value: float | None) -> None:
+    if value is not None and not math.isfinite(value):
+        raise HTTPException(status_code=400, detail="Commission % must be a finite number.")
+
+
+def _exec_row(e: SalesExecutive) -> dict:
+    # Never the password hash.
+    return {
+        "id": e.id,
+        "name": e.name,
+        "username": e.username,
+        "email": e.email,
+        "mobile": e.mobile,
+        "commission_percent": e.commission_percent,
+        "is_active": bool(e.is_active),
+        "created_at": _iso(e.created_at),
+        "last_login_at": _iso(e.last_login_at),
+    }
+
+
+def _get_exec_or_404(db: Session, exec_id: int) -> SalesExecutive:
+    e = db.get(SalesExecutive, exec_id) if 0 < exec_id <= _INT_MAX else None
+    if e is None:
+        raise HTTPException(status_code=404, detail="Sales executive not found.")
+    return e
+
+
+def _broadcast_row(b: Broadcast) -> dict:
+    return {
+        "id": b.id,
+        "title": b.title,
+        "message": b.message,
+        "audience": b.audience,
+        "target_client_id": b.target_client_id,
+        "created_by_id": b.created_by_id,
+        "created_at": _iso(b.created_at),
+        "expires_at": _iso(b.expires_at),
+    }
+
+
+def _log_row(log: PlatformAuditLog) -> dict:
+    return {
+        "id": log.id,
+        "created_at": _iso(log.created_at),
+        "actor_type": log.actor_type,
+        "actor_id": log.actor_id,
+        "actor_label": log.actor_label,
+        "action": log.action,
+        "target_client_id": log.target_client_id,
+        "details": log.details,
+        "ip_address": log.ip_address,
+    }
+
+
+# ── sales executives ──────────────────────────────────────────────────────────
+
+@router.get("/sales-executives")
+def sales_exec_list(q: str = "", admin: SuperAdmin = Depends(require_superadmin), db: Session = Depends(get_db)):
+    q = (q or "").strip()
+    query = db.query(SalesExecutive)
+    if q:
+        like = f"%{q}%"
+        query = query.filter(or_(SalesExecutive.name.ilike(like), SalesExecutive.username.ilike(like)))
+    execs = query.order_by(SalesExecutive.created_at.desc(), SalesExecutive.id.desc()).all()
+    return {"success": True, "q": q, "executives": [_exec_row(e) for e in execs]}
+
+
+@router.post("/sales-executives")
+def create_sales_exec(
+    request: Request,
+    data: Any = Depends(lenient_json),
+    admin: SuperAdmin = Depends(require_superadmin),
+    db: Session = Depends(get_db),
+):
+    data = _as_dict(data)
+    name = _required(data, "name", label="Full name")
+    username = _required(data, "username")
+    password = _required(data, "password", strip=False)   # Flask hashes the raw value
+    email = _text(data, "email")
+    mobile = _text(data, "mobile")
+    _check_len("Full name", name, "name")
+    _check_len("Username", username, "username")
+    _check_len("Email", email, "email")
+    _check_len("Mobile", mobile, "mobile")
+
+    commission = _commission(data.get("commission_percent"))
+    _finite_commission(commission)
+    if commission is None:      # Flask: `except ValueError: commission = 0`
+        commission = 0.0
+
+    if db.query(SalesExecutive).filter_by(username=username).first():
+        raise HTTPException(status_code=409, detail="That username is already taken.")
+
+    exec_ = SalesExecutive(
+        name=name,
+        username=username,
+        email=email or None,
+        mobile=mobile or None,
+        password_hash=core_auth.hash_password(password),
+        commission_percent=commission,
+        is_active=True,
+    )
+    try:
+        db.add(exec_)
+        db.flush()
+        _log(db, request, admin, "sales_exec.create", None, f"Created sales executive '{exec_.username}'")
+        db.commit()
+    except IntegrityError:      # two simultaneous creates of one username: the unique index decides
+        db.rollback()
+        raise HTTPException(status_code=409, detail="That username is already taken.")
+    return {
+        "success": True,
+        "id": exec_.id,
+        "message": f"Sales Executive '{exec_.username}' created.",
+        "executive": _exec_row(exec_),
+    }
+
+
+@router.get("/sales-executives/{exec_id:int}")
+def sales_exec_detail(exec_id: int, admin: SuperAdmin = Depends(require_superadmin), db: Session = Depends(get_db)):
+    return {"success": True, "executive": _exec_row(_get_exec_or_404(db, exec_id))}
+
+
+@router.put("/sales-executives/{exec_id:int}")
+def edit_sales_exec(
+    exec_id: int,
+    request: Request,
+    data: Any = Depends(lenient_json),
+    admin: SuperAdmin = Depends(require_superadmin),
+    db: Session = Depends(get_db),
+):
+    exec_ = _get_exec_or_404(db, exec_id)
+    data = _as_dict(data)
+    name = _required(data, "name", label="Full name")
+    email = _text(data, "email")
+    mobile = _text(data, "mobile")
+    new_password = _text(data, "password")      # Flask: request.form.get("password", "").strip()
+    _check_len("Full name", name, "name")
+    _check_len("Email", email, "email")
+    _check_len("Mobile", mobile, "mobile")
+
+    commission = _commission(data.get("commission_percent"))
+    _finite_commission(commission)
+
+    exec_.name = name
+    exec_.email = email or None
+    exec_.mobile = mobile or None
+    if commission is not None:      # Flask: `except ValueError: pass` -> the old value stays
+        exec_.commission_percent = commission
+    if new_password:
+        exec_.password_hash = core_auth.hash_password(new_password)
+    _log(db, request, admin, "sales_exec.edit", None, f"Edited sales executive '{exec_.username}'")
+    db.commit()
+    return {"success": True, "message": "Sales Executive updated.", "executive": _exec_row(exec_)}
+
+
+@router.post("/sales-executives/{exec_id:int}/deactivate")
+def deactivate_sales_exec(
+    exec_id: int,
+    request: Request,
+    admin: SuperAdmin = Depends(require_superadmin),
+    db: Session = Depends(get_db),
+):
+    exec_ = _get_exec_or_404(db, exec_id)
+    exec_.is_active = False
+    _log(db, request, admin, "sales_exec.deactivate", None, f"Deactivated '{exec_.username}'")
+    db.commit()
+    return {
+        "success": True,
+        "message": f"'{exec_.username}' deactivated — they can no longer log in.",
+        "executive": _exec_row(exec_),
+    }
+
+
+@router.post("/sales-executives/{exec_id:int}/activate")
+def activate_sales_exec(
+    exec_id: int,
+    request: Request,
+    admin: SuperAdmin = Depends(require_superadmin),
+    db: Session = Depends(get_db),
+):
+    exec_ = _get_exec_or_404(db, exec_id)
+    exec_.is_active = True
+    _log(db, request, admin, "sales_exec.activate", None, f"Reactivated '{exec_.username}'")
+    db.commit()
+    return {"success": True, "message": f"'{exec_.username}' reactivated.", "executive": _exec_row(exec_)}
+
+
+# ── support tools: login-as-client, return token, force-logout ────────────────
+
+@router.post("/clients/{client_id:int}/login-as")
+def login_as_client(
+    client_id: int,
+    request: Request,
+    admin: SuperAdmin = Depends(require_superadmin),
+    db: Session = Depends(get_db),
+):
+    """
+    "Login as Client" (support mode). Flask answered with a redirect to the client portal's token-consuming route,
+    because only a response from a client-portal path may set `client_session`. A JSON API cannot redirect the
+    browser from a fetch(), so this returns the one-time token and the URL; the SPA then navigates the BROWSER to
+    `url` (GET /api/auth/support-handoff/{token}: sets `client_session`, 302 -> /). Token = 60 s, single use (D17).
+    """
+    client = _get_client_or_404(db, client_id)
+    owner = db.query(TenantUser).filter_by(client_id=client.id, is_owner=True).first()
+    if not owner:
+        raise HTTPException(status_code=404, detail="No owner account found for this client.")
+
+    token = secrets.token_urlsafe(32)
+    db.add(SupportHandoff(
+        token=token,
+        tenant_user_id=owner.id,
+        client_id=client.id,
+        acting_super_admin_id=admin.id,
+        acting_super_admin_username=admin.username,
+    ))
+    _log(db, request, admin, "client.login_as", client.id,
+         f"Super Admin '{admin.username}' entered support mode as {owner.username} ({client.shop_name})")
+    db.commit()
+    return {
+        "success": True,
+        "message": f"Entering support mode as {owner.username} ({client.shop_name}).",
+        "token": token,
+        "url": f"/api/auth/support-handoff/{token}",
+        "expires_in": 60,
+        "owner": {"id": owner.id, "name": owner.name, "username": owner.username},
+    }
+
+
+@router.get("/support-return/{token}")
+def consume_return_token(
+    token: str,
+    db: Session = Depends(get_db),
+    session: SessionData = Depends(get_session),
+):
+    """
+    The way back from support mode (D18): the client-portal logout returns `return_token`; the SPA navigates the
+    browser here. Deliberately NOT behind `require_superadmin` — the Super Admin session is not there yet; the
+    single-use, 60-second token (tied to one super_admin_id created server-side by login-as) IS the credential.
+    Success -> `sa_session` cookie + 302 -> the SPA dashboard (D17-style). Anything wrong -> 403 JSON.
+    """
+    handoff = db.query(ReturnHandoff).filter_by(token=token).first()
+    if not handoff or handoff.used_at is not None or handoff.is_expired:
+        raise HTTPException(status_code=403, detail=_RETURN_LINK_INVALID)
+
+    admin = db.get(SuperAdmin, handoff.super_admin_id)
+    if not admin or not admin.is_active:
+        raise HTTPException(status_code=403, detail=_RETURN_LINK_INVALID)
+
+    handoff.used_at = _now()
+    db.commit()
+
+    core_auth.start_superadmin_session(session, admin.id)   # clears any stale session first; Flask writes no audit row
+    return RedirectResponse("/superadmin/dashboard", status_code=302)   # Flask: redirect(url_for("superadmin.dashboard"))
+
+
+@router.post("/clients/{client_id:int}/force-logout")
+def force_logout_client_users(
+    client_id: int,
+    request: Request,
+    admin: SuperAdmin = Depends(require_superadmin),
+    db: Session = Depends(get_db),
+):
+    """Bumps `Client.force_logout_after`; `require_client` rejects every session whose `login_at` is older."""
+    client = _get_client_or_404(db, client_id)
+    client.force_logout_after = _now()
+    _log(db, request, admin, "client.force_logout", client.id, f"Forced logout for all users of {client.shop_name}")
+    db.commit()
+    return {
+        "success": True,
+        "message": f"All active sessions for {client.shop_name} will be logged out.",
+        "force_logout_after": _iso(client.force_logout_after),
+        "client": _client_full(client),
+    }
+
+
+# ── broadcasts ────────────────────────────────────────────────────────────────
+
+@router.get("/broadcasts")
+def broadcast_list(admin: SuperAdmin = Depends(require_superadmin), db: Session = Depends(get_db)):
+    items = db.query(Broadcast).order_by(Broadcast.created_at.desc(), Broadcast.id.desc()).limit(50).all()
+    clients = db.query(Client).order_by(Client.shop_name, Client.id).all()
+    return {
+        "success": True,
+        "broadcasts": [_broadcast_row(b) for b in items],
+        "clients": [{"id": c.id, "shop_name": c.shop_name, "client_code": c.client_code} for c in clients],
+    }
+
+
+@router.post("/broadcasts")
+def create_broadcast(
+    request: Request,
+    data: Any = Depends(lenient_json),
+    admin: SuperAdmin = Depends(require_superadmin),
+    db: Session = Depends(get_db),
+):
+    data = _as_dict(data)
+    title = _required(data, "title")
+    message = _required(data, "message")
+    _check_len("Title", title, "title")
+
+    # Flask: form.get("audience", "all") — stored as sent. The <select> no longer guards it, so check it here (D29).
+    audience = "all" if data.get("audience") is None else _text(data, "audience", strip=False)
+    if audience not in _AUDIENCES:
+        raise HTTPException(status_code=400, detail="Select a valid audience.")
+
+    target_client_id = None
+    if audience == "specific":
+        # Flask: an empty target stored NULL, "abc" was a 500, an unknown id a Postgres FK 500. Now 400 (D29).
+        raw = data.get("target_client_id")
+        if raw is None or (isinstance(raw, str) and not raw.strip()):
+            raise HTTPException(status_code=400, detail="Select a client for this broadcast.")
+        target_client_id = _id_value(raw)
+        if not 0 < target_client_id <= _INT_MAX or db.get(Client, target_client_id) is None:
+            raise HTTPException(status_code=400, detail="Invalid client selected.")
+    # any other audience: target_client_id is ignored (the hidden <select> still posted one; Flask dropped it)
+
+    b = Broadcast(
+        title=title, message=message, audience=audience,
+        target_client_id=target_client_id, created_by_id=admin.id,
+    )
+    db.add(b)
+    db.flush()
+    _log(db, request, admin, "broadcast.create", b.target_client_id, f"Broadcast '{b.title}' to audience={audience}")
+    db.commit()
+    return {"success": True, "id": b.id, "message": "Broadcast sent.", "broadcast": _broadcast_row(b)}
+
+
+# ── audit logs ────────────────────────────────────────────────────────────────
+
+@router.get("/logs")
+def audit_logs(request: Request, admin: SuperAdmin = Depends(require_superadmin), db: Session = Depends(get_db)):
+    # Flask: page = max(int(request.args.get("page", 1)), 1) — first ?page=, int() semantics, <1 -> 1.
+    raw = request.query_params.getlist("page")
+    try:
+        page = max(int(raw[0] if raw else 1), 1)
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Invalid page number.")   # Flask: 500
+
+    query = db.query(PlatformAuditLog).order_by(PlatformAuditLog.created_at.desc(), PlatformAuditLog.id.desc())
+    total = query.count()
+    logs = [] if page > _MAX_LOG_PAGE else query.offset((page - 1) * _LOGS_PER_PAGE).limit(_LOGS_PER_PAGE).all()
+    return {
+        "success": True,
+        "logs": [_log_row(log) for log in logs],
+        "page": page,
+        "per_page": _LOGS_PER_PAGE,
+        "total": total,
+        "has_next": (page * _LOGS_PER_PAGE) < total,
+        "has_prev": page > 1,
+    }

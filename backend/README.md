@@ -216,3 +216,21 @@ Invoke-RestMethod http://localhost:8000/api/superadmin/logout -WebSession $s
 ```
 Expected: login `success : True`, `/me` shows your username, `dashboard.stats` has the 10 counters, `clients` lists your shops. Wrong password = `403 Access Denied`; POST without the CSRF header = `400` (correct). **Do not try `POST .../clients/{id}/delete` on a real shop** — on PostgreSQL it is expected to answer `409` (K34, nothing is deleted); on a throw-away SQLite DB it really deletes.
 > Nothing in this section (tests, uvicorn, curl, PowerShell, Postgres) has been run by the assistant: its sandbox had no `pytest` / `fastapi` and no network, only `py_compile` was possible.
+
+### 1o) Super Admin portal part 2 tests (Step 6b-2) — **tests written, NOT run in the assistant sandbox**
+```powershell
+cd backend
+pytest tests/test_superadmin_part2.py -v
+pytest tests/test_superadmin.py tests/test_superadmin_part2.py -q    # both Super Admin files
+pytest -q          # full suite (combined count UNVERIFIED)
+```
+Contract = D29 (tracker section 2, PROJECT_DOCS 5.17). Same login / CSRF pattern as 1n (cookie `sa_session`). Server running (section 2), then, after the 1n login lines (`$s`, `$h`):
+```powershell
+$b = "http://localhost:8000/api/superadmin"
+(Invoke-RestMethod "$b/sales-executives" -WebSession $s).executives | Format-Table id, username, name, commission_percent, is_active
+Invoke-RestMethod -Method Post "$b/sales-executives" -WebSession $s -Headers $h -ContentType "application/json" -Body '{"name":"Test Seller","username":"seller2","password":"ChangeMe-123","commission_percent":10}'
+Invoke-RestMethod "$b/broadcasts" -WebSession $s
+(Invoke-RestMethod "$b/logs?page=1" -WebSession $s).logs | Format-Table created_at, actor_label, action, details
+```
+Login-as / return trip needs a browser (the SPA navigates to `url` and later to `/api/superadmin/support-return/<return_token>`); the JSON half can be seen with `Invoke-RestMethod -Method Post "$b/clients/<id>/login-as" -WebSession $s -Headers $h` (returns `token` + `url`; the token lives 60 s). **Careful:** `force-logout` on a real shop really logs its users out. Sales executives can now be created through this API (replaces the manual insert snippet in 1m).
+> Nothing in this section (tests, uvicorn, curl, PowerShell, Postgres) has been run by the assistant: its sandbox had no `pytest` / `fastapi` / `sqlalchemy` and no network; only `py_compile`, AST checks and a plain-Python differential of the commission parser were possible.

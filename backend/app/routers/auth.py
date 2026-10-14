@@ -131,7 +131,7 @@ def logout(
 
     # Support mode: hand the Super Admin a one-time token to get back into their own portal.
     # (Flask redirected the browser to superadmin.consume_return_token; the JSON API returns the
-    #  token instead — the consuming endpoint arrives with Step 6b.)
+    #  token instead — the SPA navigates the browser to GET /api/superadmin/support-return/{token}, Step 6b-2.)
     return_token = None
     if was_support_mode and acting_admin_id:
         return_token = secrets.token_urlsafe(32)

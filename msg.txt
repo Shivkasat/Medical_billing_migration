@@ -1,11 +1,10 @@
-migrate(step-6b-1): Super Admin portal JSON API part 1 (/api/superadmin/*)
+migrate(step-6b-2): Super Admin portal JSON API part 2 (/api/superadmin/*)
 
-- backend/app/routers/superadmin.py: login / logout / me, dashboard KPIs, clients list / new / create / detail / edit, reset-password, change-plan, extend-subscription, convert-trial, delete, suspend, activate (Flask superadmin/routes.py L55-L360, 14 route rows -> 16 JSON routes); sales-exec CRUD, login-as + return token, force-logout, broadcasts, logs are 6b-2 (not here)
-- main.py: include the router (cookie sa_session, D1 / D10)
-- New contract (D28, default): JSON shapes, 400 / 403 / 404 / 409 codes, Flask message texts, blank / over-long / non-string validation, Flask form semantics for days, GET /me, GET /clients/new; auth (403) always before id (404) and body
-- Bugfix (default, 1:1 se alag): D28 - unknown sales_executive_id = 400 (Flask Postgres FK 500), days overflow = 400 (Flask 500), list ordering gets an id tie-break
-- Kept 1:1 (tera call, K34 / A61-A68): q treats % / _ as wildcards, create ignores plan / executive is_active and past expiry, edit = full replace, change-plan accepts any plan and records no payment, extend = one monthly-price payment whatever the days, convert-trial accepts 0 / negative days + the Trial plan + re-activates a suspended shop, activate ignores expiry, no row locks
-- K34 (found, NOT fixed): Flask delete_client hits a FK error on Postgres for every client (its own audit row points at it; no ondelete anywhere) -> Flask 500; port keeps the operation and answers 409 on IntegrityError; real fix = cascade design (your call); UNVERIFIED on Postgres
-- Tests: +118 functions (tests/test_superadmin.py), NOT RUN (assistant sandbox had no pytest / fastapi, pip offline; only py_compile); old suite NOT re-run; Postgres / Redis / user machine NAHI
-Decisions: D28 added (default); K34 + A61-A69 new; D16-D27 unchanged; K29 / A45 defaults unchanged; 10c+ load-test line unchanged
+- backend/app/routers/superadmin.py: sales-executive list / create / detail / edit / deactivate / activate, login-as-client (token + url), support-return/{token} (return trip, D18), force-logout, broadcasts GET / POST, audit logs GET (Flask superadmin/routes.py L361-L589, 10 route rows -> 12 JSON routes)
+- main.py / routers/auth.py: comments only (6b-2 wired in the same router, cookie sa_session)
+- New contract (D29, default): JSON shapes, 400 / 403 / 404 / 409 codes, Flask message texts, blank / over-long / non-string validation, login-as returns {token, url} for the SPA to navigate to, GET /support-return/{token} is not behind auth (60 s single-use token) and 302s to /superadmin/dashboard
+- Bugfix (default, 1:1 se alag): D29 - NaN / Infinity commission = 400, unreadable ?page= = 400 (Flask 500), unknown / empty broadcast target = 400 (Flask FK 500 / NULL), over-long text = 400 (Flask Postgres 500), list ordering gets an id tie-break
+- Kept 1:1 (tera call, K35 / A70-A77): negative commission, edit = full replace, no password minimum, idempotent toggles, login-as ignores owner status / shop expiry, no lock on the return token, force-logout also ends support-mode sessions, broadcasts are stored but never shown to clients (K35)
+- Tests: +128 functions (tests/test_superadmin_part2.py), NOT RUN (assistant sandbox had no pytest / fastapi / sqlalchemy, pip offline; only py_compile + AST checks + a _commission differential vs Flask); old suite NOT re-run; Postgres / Redis / user machine NAHI
+Decisions: D29 added (default); K35 + A70-A77 new; D16-D28 unchanged; K34 stays 409; K29 / A45 defaults unchanged; 10c+ load-test line unchanged
 Docs: PROJECT_DOCS.md changelog + MIGRATION_TRACKER.md + backend/README.md
