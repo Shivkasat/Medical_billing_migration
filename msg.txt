@@ -1,10 +1,9 @@
-migrate(step-6b-2): Super Admin portal JSON API part 2 (/api/superadmin/*)
+migrate(step-9a): Super Admin portal UI (login, dashboard, clients, sales executives, broadcasts, audit logs)
 
-- backend/app/routers/superadmin.py: sales-executive list / create / detail / edit / deactivate / activate, login-as-client (token + url), support-return/{token} (return trip, D18), force-logout, broadcasts GET / POST, audit logs GET (Flask superadmin/routes.py L361-L589, 10 route rows -> 12 JSON routes)
-- main.py / routers/auth.py: comments only (6b-2 wired in the same router, cookie sa_session)
-- New contract (D29, default): JSON shapes, 400 / 403 / 404 / 409 codes, Flask message texts, blank / over-long / non-string validation, login-as returns {token, url} for the SPA to navigate to, GET /support-return/{token} is not behind auth (60 s single-use token) and 302s to /superadmin/dashboard
-- Bugfix (default, 1:1 se alag): D29 - NaN / Infinity commission = 400, unreadable ?page= = 400 (Flask 500), unknown / empty broadcast target = 400 (Flask FK 500 / NULL), over-long text = 400 (Flask Postgres 500), list ordering gets an id tie-break
-- Kept 1:1 (tera call, K35 / A70-A77): negative commission, edit = full replace, no password minimum, idempotent toggles, login-as ignores owner status / shop expiry, no lock on the return token, force-logout also ends support-mode sessions, broadcasts are stored but never shown to clients (K35)
-- Tests: +128 functions (tests/test_superadmin_part2.py), NOT RUN (assistant sandbox had no pytest / fastapi / sqlalchemy, pip offline; only py_compile + AST checks + a _commission differential vs Flask); old suite NOT re-run; Postgres / Redis / user machine NAHI
-Decisions: D29 added (default); K35 + A70-A77 new; D16-D28 unchanged; K34 stays 409; K29 / A45 defaults unchanged; 10c+ load-test line unchanged
-Docs: PROJECT_DOCS.md changelog + MIGRATION_TRACKER.md + backend/README.md
+- frontend/src/superadmin/: SuperAdminAuth (GET /api/superadmin/me, login / logout), SuperAdminApp (guard + shared navbar shell + routes), SaLoginPage, SaDashboardPage, SaClientsPage (search, suspend / activate / delete), SaClientFormPage (new + edit), SaClientDetailPage (details, reset password, change plan, extend, convert trial, login-as, force logout, suspend / activate / delete, payment history), SaExecutivesPage, SaExecutiveFormPage (new + edit), SaBroadcastsPage, SaLogsPage (?page=), saTypes, saHooks (legacy templates/superadmin/*.html, 11 templates)
+- App.tsx: /superadmin/* -> lazy SuperAdminApp (legacy paths, D10); /sales/* stays a placeholder (9b)
+- auth/AuthContext.tsx + layout/AppLayout.tsx: client logout in support mode now sends the browser to /api/superadmin/support-return/{return_token} (D18 / D29, SPA half; no contract change)
+- Contract: D10 / D28 / D29 unchanged; flash + redirect -> toast (success) / red alert above forms (errors); legacy confirm() texts kept via window.confirm; login-as = POST then browser navigation to the returned url
+- Tests: +0 (no frontend test tooling; backend untouched). run: TypeScript strict check with stub typings only (real packages / npm offline) - npm run typecheck / build / browser / login-as round trip NOT run
+Decisions: none new; D29 / K35 / A70 / A71 defaults unchanged; D16-D28 unchanged; K29 / A45 defaults unchanged; 10c+ load-test line unchanged
+Docs: PROJECT_DOCS.md changelog + MIGRATION_TRACKER.md + frontend/README.md

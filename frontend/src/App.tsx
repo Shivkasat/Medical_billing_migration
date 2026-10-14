@@ -16,9 +16,10 @@ const PurchasesPage = lazy(() => import("./pages/PurchasesPage"));
 const ReportsPage = lazy(() => import("./pages/ReportsPage"));
 const SuppliersPage = lazy(() => import("./pages/SuppliersPage"));
 const StatusPage = lazy(() => import("./pages/StatusPage"));
+const SuperAdminApp = lazy(() => import("./superadmin/SuperAdminApp"));
 
 // Route map = the three portals of the old Flask app (tracker D10).
-// Client portal (Step 7b/7c): everything under <RequireAuth> + <AppLayout>. Super Admin / Sales stay placeholders until Steps 9a / 9b.
+// Client portal (Step 7b/7c): everything under <RequireAuth> + <AppLayout>. Super Admin = Step 9a (src/superadmin/); Sales stays a placeholder until Step 9b.
 const PAGES: Record<string, ReactNode> = {
   "/": <DashboardPage />,
   "/inventory": <ProductsPage />,
@@ -59,7 +60,7 @@ export default function App() {
           </Route>
         </Route>
 
-        <Route path="/superadmin/*" element={<Placeholder title="Super Admin portal" step="Step 9a" />} />
+        <Route path="/superadmin/*" element={<SuperAdminApp />} />
         <Route path="/sales/*" element={<Placeholder title="Sales portal" step="Step 9b" />} />
         <Route path="*" element={<Placeholder title="Page not found" step="" />} />
       </Routes>

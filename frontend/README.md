@@ -25,7 +25,7 @@ Backend alag URL par ho toh: `set VITE_BACKEND_URL=http://localhost:9000` (Power
 ```
 src/
   main.tsx            # React + Router + React Query + Toast + Auth providers, Bootstrap CSS
-  App.tsx             # route map: /login, client portal (guarded), /status, placeholders for the other 2 portals
+  App.tsx             # route map: /login, client portal (guarded), /status, /superadmin/* (9a), placeholder for /sales/* (9b)
   styles.css          # legacy CSS subset (navbar, tabs, cards, footer)
   lib/api.ts          # fetch wrapper: cookies, CSRF header (+ csrf cookie bootstrap), {success,error} contract
   lib/nav.ts          # legacy navbar buttons + 8 tabs with their permission codes
@@ -49,3 +49,9 @@ Login: backend (`uvicorn`, port 8000) chalu rakho, `npm run dev`, http://localho
 ## Employees / Roles / Audit Logs (Step 8m)
 `pages/EmployeesPage.tsx` (Employees + Roles pills), `pages/RolesPane.tsx` (roles + permission-grid modal), `pages/AuditLogsPage.tsx`; shared `Role` / `Employee` types + `useRoles()` in `lib/queries.ts`; `ui/Modal.tsx` has `size="xl"`. Routes `/employees` and `/audit-logs` (navbar buttons, permission `user_management.view`; Audit Logs is owner-only on the server). `pages/ComingSoon.tsx` is gone — every client route has a real page. Backend: `/api/employees`, `/api/roles`, `/api/audit-logs` (D26).
 `npm run typecheck` + `npm run build` ran OK in the assistant's sandbox, plus a Playwright click-through against a real backend on PostgreSQL 16; run both on your machine too.
+
+## Super Admin portal (Step 9a)
+`src/superadmin/` — ek file per legacy screen (`templates/superadmin/*.html`): `SaLoginPage`, `SaDashboardPage`, `SaClientsPage`, `SaClientFormPage` (new + edit), `SaClientDetailPage`, `SaExecutivesPage`, `SaExecutiveFormPage` (new + edit), `SaBroadcastsPage`, `SaLogsPage`; `SuperAdminAuth.tsx` (own auth context, `GET /api/superadmin/me`), `SuperAdminApp.tsx` (guard + navbar + routes), `saHooks.ts` (`useSaAction`, `confirmAction`), `saTypes.ts`. Backend: `/api/superadmin/*` (D28 / D29, cookie `sa_session`).
+Browser: http://localhost:5173/superadmin/login (Super Admin user `seed.py` se bana tha; sales executives ab isi portal se bante hain). Routes: `/superadmin/{dashboard,clients,clients/new,clients/:id,clients/:id/edit,sales-executives,sales-executives/new,sales-executives/:id/edit,broadcasts,logs}`.
+Support mode: client detail → "Login as Client" browser ko `/api/auth/support-handoff/<token>` par bhejta hai (60 s token); client portal ka **Logout** us session mein browser ko `/api/superadmin/support-return/<token>` par bhejta hai → wapas `/superadmin/dashboard`.
+**Abhi tak chala nahi:** `npm run typecheck`, `npm run build`, browser. Assistant ke sandbox mein npm packages nahi the (offline), sirf stub typings ke saath TypeScript check hua — pehle yeh teeno apni machine par chalao.

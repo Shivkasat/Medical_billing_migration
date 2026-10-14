@@ -27,7 +27,8 @@ interface AuthValue {
   /** Legacy data-perm="a b c" = any of these; an empty list means "no permission needed". */
   canAny: (codes: readonly string[]) => boolean;
   login: (username: string, password: string) => Promise<void>;
-  logout: () => Promise<void>;
+  /** Resolves to the support-mode `return_token` (D18) — null for a normal logout. */
+  logout: () => Promise<string | null>;
   retry: () => void;
 }
 
@@ -68,15 +69,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [queryClient, dropTenantData],
   );
 
-  const logout = useCallback(async () => {
+  const logout = useCallback(async (): Promise<string | null> => {
+    let returnToken: string | null = null;
     try {
-      await api.get("/api/auth/logout"); // D18: GET, like Flask
+      // D18: GET, like Flask. In support mode the answer carries `return_token` (Step 9a: AppLayout sends the browser back to the Super Admin portal with it).
+      const res = await api.get<{ return_token?: string | null }>("/api/auth/logout");
+      returnToken = res.return_token ?? null;
     } catch (err) {
       // 403 = the session was already gone: same end state, so carry on.
       if (!(err instanceof ApiError && err.status === 403)) throw err;
     }
     queryClient.setQueryData(AUTH_KEY, null);
     dropTenantData();
+    return returnToken;
   }, [queryClient, dropTenantData]);
 
   const retry = useCallback(() => {

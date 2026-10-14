@@ -35,7 +35,13 @@ export default function AppLayout() {
   async function onLogout() {
     setLoggingOut(true);
     try {
-      await logout();
+      const returnToken = await logout();
+      if (returnToken) {
+        // Support mode (D18 / D29): the Super Admin's way back — the browser itself goes to the one-time return URL,
+        // which sets sa_session and redirects to /superadmin/dashboard.
+        window.location.assign(`/api/superadmin/support-return/${encodeURIComponent(returnToken)}`);
+        return;
+      }
       navigate("/login", { replace: true });
     } catch (err) {
       toast(err instanceof Error ? err.message : "Request failed.", "error");
