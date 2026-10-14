@@ -170,3 +170,28 @@ Invoke-RestMethod http://localhost:8000/api/employees -WebSession $s
 Invoke-RestMethod http://localhost:8000/api/audit-logs -WebSession $s      # owner login only
 ```
 Assistant sandbox only (not your machine): these tests on SQLite, and a manual run on a real PostgreSQL 16 for the employee-delete FK problem (K32). The tests `…_K32` switch SQLite's `PRAGMA foreign_keys=ON` for their own duration; Postgres always enforces FKs.
+
+### 1m) Sales Executive portal tests (Step 6a)
+```powershell
+cd backend
+pytest tests/test_sales_exec.py -v
+pytest -q          # full suite (606 from the last session + 235 new = 841 expected, UNVERIFIED as one run)
+```
+Contract = D27 (tracker section 2, PROJECT_DOCS 5.15). Sales executives are created by the Super Admin portal (Step 6b, not built yet), so for a manual try insert one yourself (from `backend/`, venv active, `.env` pointing at your DB; change the password):
+```powershell
+python -c "from app.database import SessionLocal; from app.models.platform import SalesExecutive; from app.core.auth import hash_password; db=SessionLocal(); db.add(SalesExecutive(name='Test Seller', username='seller1', password_hash=hash_password('ChangeMe-123'), commission_percent=10)); db.commit(); print('exec inserted')"
+```
+Server running (section 2), then in a second PowerShell (same pattern as section 1d; the sales cookie is `sales_session`):
+```powershell
+$s = New-Object Microsoft.PowerShell.Commands.WebRequestSession
+Invoke-RestMethod http://localhost:8000/healthz -WebSession $s | Out-Null
+$csrf = ($s.Cookies.GetCookies("http://localhost:8000") | Where-Object Name -eq "csrf_token").Value
+$h = @{ "X-CSRF-Token" = $csrf }
+Invoke-RestMethod -Method Post http://localhost:8000/api/sales-exec/login -WebSession $s -Headers $h -ContentType "application/json" -Body '{"username":"seller1","password":"ChangeMe-123"}'
+Invoke-RestMethod http://localhost:8000/api/sales-exec/me -WebSession $s
+Invoke-RestMethod http://localhost:8000/api/sales-exec/clients/new -WebSession $s     # plans
+Invoke-RestMethod http://localhost:8000/api/sales-exec/dashboard -WebSession $s
+Invoke-RestMethod http://localhost:8000/api/sales-exec/logout -WebSession $s
+```
+Expected: login `success : True`, `/me` shows the name, dashboard `clients` empty until you create one (`POST /api/sales-exec/clients`). Wrong password = `403 Access Denied`; POST without the CSRF header = `400` (correct). A client-portal URL with the sales cookie = `403`.
+> The Python tests, a real uvicorn + curl run (curl, not PowerShell, on SQLite) and the insert snippet (on SQLite) ran in the assistant sandbox; the PowerShell commands themselves, Postgres and your machine did NOT.

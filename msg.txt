@@ -1,14 +1,10 @@
-migrate(step-4r): audit logs + employees + roles JSON APIs, and the Employees / Roles / Audit Logs screens
+migrate(step-6a): Sales Executive portal JSON API (/api/sales-exec/*)
 
-- backend/app/routers/audit_logs.py: GET /api/audit-logs, owner only, last 200 (Flask audit_logs L332)
-- backend/app/routers/employees.py: GET list / GET one / POST / PUT / POST toggle-status / DELETE /api/employees (Flask employees.py sec 6; plan max_users, Owner guards)
-- backend/app/routers/roles.py: GET / POST / PUT rename / DELETE /api/roles + GET / PUT /api/roles/{id}/permissions (Flask sec 7 + 8; system-role guards)
-- main.py: include the three routers
-- frontend: pages/EmployeesPage.tsx (Employees / Roles pills), pages/RolesPane.tsx (roles + permission-grid modal), pages/AuditLogsPage.tsx, lib/queries.ts (Role, Employee, useRoles), ui/Modal.tsx (size xl), styles.css, App.tsx (stand-ins + pages/ComingSoon.tsx removed)
-- Bugfix (default, 1:1 se alag): D26 / K32 - employee delete first detaches tenant_audit_logs.user_id (label kept) and removes the user's support_handoffs (Postgres FK errors otherwise)
-- New contract (D26, default): JSON shapes, 400 / 403 / 404 / 409 codes, Flask message texts, blank / over-long / bad-status validation, permission_codes must be a list, status kept when omitted, username / role-name race = 409
-- Kept 1:1: K31 (any role incl. Owner assignable, self-edit, create does not strip the password, case-sensitive names)
-- Tests: +147 items (audit_logs 9, employees 50, roles 32 functions), run: chala (assistant sandbox, SQLite) + mutation check 7/7; frontend typecheck + build OK; real PostgreSQL 16 + Playwright smoke OK; user machine NAHI
-Decisions: D26 added (default); K31 / K32 new; K29 / A45 defaults unchanged; D16-D25 unchanged; 10c+ load-test line unchanged
-Docs: PROJECT_DOCS.md changelog + MIGRATION_TRACKER.md + backend/README.md + frontend/README.md
-
+- backend/app/routers/sales_exec.py: login / logout / me, dashboard, clients new (plans) / create / detail / edit, assign-trial, send-credentials, renew, commission (Flask sales/routes.py, all 10 route rows -> 12 JSON routes); IDOR guard _get_own_client_or_403 kept exactly (another executive's or unassigned client = 403 Access Denied, unknown id = 404, checked before the body is read)
+- main.py: include the router (cookie sales_session, D1 / D10)
+- New contract (D27, default): JSON shapes, 400 / 403 / 404 / 409 codes, Flask message texts, blank / over-long / non-string validation, Flask form semantics for days, GET /me, GET /clients/new
+- Bugfix (default, 1:1 se alag): D27 - NULL commission_percent = 0 (Flask 500), days overflow = 400 (Flask 500), lists ordered by client id (Flask had no ORDER BY)
+- Kept 1:1 (tera call, K33 / A53-A59): create ignores plan.is_active, edit = full replace, assign-trial accepts 0 / negative days and re-activates a suspended shop, renew = one monthly-price "paid" payment whatever the days and no row lock, dashboard vs commission rounding, credentials text ("Mobile Shop Manager", "Forgot password"), 404 vs 403 id oracle
+- Tests: +95 functions = 235 items (tests/test_sales_exec.py), run: chala (assistant sandbox, SQLite, only the new file) + mutation check 17/17 + uvicorn/curl smoke; old suite NOT re-run (combined 841 expected, UNVERIFIED); Postgres / Redis / user machine NAHI
+Decisions: D27 added (default); K33 + A53-A60 new; D16-D26 unchanged; K29 / A45 defaults unchanged; 10c+ load-test line unchanged
+Docs: PROJECT_DOCS.md changelog + MIGRATION_TRACKER.md + backend/README.md
