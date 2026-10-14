@@ -195,3 +195,24 @@ Invoke-RestMethod http://localhost:8000/api/sales-exec/logout -WebSession $s
 ```
 Expected: login `success : True`, `/me` shows the name, dashboard `clients` empty until you create one (`POST /api/sales-exec/clients`). Wrong password = `403 Access Denied`; POST without the CSRF header = `400` (correct). A client-portal URL with the sales cookie = `403`.
 > The Python tests, a real uvicorn + curl run (curl, not PowerShell, on SQLite) and the insert snippet (on SQLite) ran in the assistant sandbox; the PowerShell commands themselves, Postgres and your machine did NOT.
+
+### 1n) Super Admin portal tests (Step 6b-1) — **tests written, NOT run in the assistant sandbox**
+```powershell
+cd backend
+pytest tests/test_superadmin.py -v
+pytest -q          # full suite (841 expected after 6a, UNVERIFIED, + the new 6b-1 items)
+```
+Contract = D28 (tracker section 2, PROJECT_DOCS 5.16). The first Super Admin is created by `seed.py` / section 1c (fresh DB) — no sign-up route exists. Server running (section 2), then in a second PowerShell (same pattern as 1d / 1m; the Super Admin cookie is `sa_session`; use YOUR super-admin username / password):
+```powershell
+$s = New-Object Microsoft.PowerShell.Commands.WebRequestSession
+Invoke-RestMethod http://localhost:8000/healthz -WebSession $s | Out-Null
+$csrf = ($s.Cookies.GetCookies("http://localhost:8000") | Where-Object Name -eq "csrf_token").Value
+$h = @{ "X-CSRF-Token" = $csrf }
+Invoke-RestMethod -Method Post http://localhost:8000/api/superadmin/login -WebSession $s -Headers $h -ContentType "application/json" -Body '{"username":"<your-super-admin>","password":"<your-password>"}'
+Invoke-RestMethod http://localhost:8000/api/superadmin/me -WebSession $s
+Invoke-RestMethod http://localhost:8000/api/superadmin/dashboard -WebSession $s
+(Invoke-RestMethod http://localhost:8000/api/superadmin/clients -WebSession $s).clients | Format-Table id, client_code, shop_name, plan_name, status
+Invoke-RestMethod http://localhost:8000/api/superadmin/logout -WebSession $s
+```
+Expected: login `success : True`, `/me` shows your username, `dashboard.stats` has the 10 counters, `clients` lists your shops. Wrong password = `403 Access Denied`; POST without the CSRF header = `400` (correct). **Do not try `POST .../clients/{id}/delete` on a real shop** — on PostgreSQL it is expected to answer `409` (K34, nothing is deleted); on a throw-away SQLite DB it really deletes.
+> Nothing in this section (tests, uvicorn, curl, PowerShell, Postgres) has been run by the assistant: its sandbox had no `pytest` / `fastapi` and no network, only `py_compile` was possible.
