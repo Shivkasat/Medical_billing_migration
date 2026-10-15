@@ -234,3 +234,13 @@ Invoke-RestMethod "$b/broadcasts" -WebSession $s
 ```
 Login-as / return trip needs a browser (the SPA navigates to `url` and later to `/api/superadmin/support-return/<return_token>`); the JSON half can be seen with `Invoke-RestMethod -Method Post "$b/clients/<id>/login-as" -WebSession $s -Headers $h` (returns `token` + `url`; the token lives 60 s). **Careful:** `force-logout` on a real shop really logs its users out. Sales executives can now be created through this API (replaces the manual insert snippet in 1m).
 > Nothing in this section (tests, uvicorn, curl, PowerShell, Postgres) has been run by the assistant: its sandbox had no `pytest` / `fastapi` / `sqlalchemy` and no network; only `py_compile`, AST checks and a plain-Python differential of the commission parser were possible.
+
+### 1p) FastAPI serves the React build (Step 10a)
+```powershell
+cd frontend ; npm install ; npm run build ; cd ..
+cd backend
+pytest tests/test_spa.py -v          # 14 tests, uses a temp folder - needs no build
+uvicorn app.main:app --port 8000     # http://localhost:8000 = the whole app (no Vite needed)
+```
+With `frontend/dist/index.html` present the app serves it: `/assets/*` (cached), every other non-API GET = the React shell (`/login`, `/superadmin/...`, `/sales/...`). `FRONTEND_DIST` env var = another folder. No build = API only (what `pytest` and `npm run dev` use). CSP has no `unsafe-inline` (except `/api/docs` in dev).
+> Assistant sandbox: full `pytest` 1431 passed (SQLite), Playwright against uvicorn alone passed. Not run on your machine, Postgres or `APP_ENV=production`.

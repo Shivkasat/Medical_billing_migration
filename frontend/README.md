@@ -25,7 +25,7 @@ Backend alag URL par ho toh: `set VITE_BACKEND_URL=http://localhost:9000` (Power
 ```
 src/
   main.tsx            # React + Router + React Query + Toast + Auth providers, Bootstrap CSS
-  App.tsx             # route map: /login, client portal (guarded), /status, /superadmin/* (9a), placeholder for /sales/* (9b)
+  App.tsx             # route map: /login, client portal (guarded), /status, /superadmin/* (9a), /sales/* (9b)
   styles.css          # legacy CSS subset (navbar, tabs, cards, footer)
   lib/api.ts          # fetch wrapper: cookies, CSRF header (+ csrf cookie bootstrap), {success,error} contract
   lib/nav.ts          # legacy navbar buttons + 8 tabs with their permission codes
@@ -54,4 +54,13 @@ Login: backend (`uvicorn`, port 8000) chalu rakho, `npm run dev`, http://localho
 `src/superadmin/` — ek file per legacy screen (`templates/superadmin/*.html`): `SaLoginPage`, `SaDashboardPage`, `SaClientsPage`, `SaClientFormPage` (new + edit), `SaClientDetailPage`, `SaExecutivesPage`, `SaExecutiveFormPage` (new + edit), `SaBroadcastsPage`, `SaLogsPage`; `SuperAdminAuth.tsx` (own auth context, `GET /api/superadmin/me`), `SuperAdminApp.tsx` (guard + navbar + routes), `saHooks.ts` (`useSaAction`, `confirmAction`), `saTypes.ts`. Backend: `/api/superadmin/*` (D28 / D29, cookie `sa_session`).
 Browser: http://localhost:5173/superadmin/login (Super Admin user `seed.py` se bana tha; sales executives ab isi portal se bante hain). Routes: `/superadmin/{dashboard,clients,clients/new,clients/:id,clients/:id/edit,sales-executives,sales-executives/new,sales-executives/:id/edit,broadcasts,logs}`.
 Support mode: client detail → "Login as Client" browser ko `/api/auth/support-handoff/<token>` par bhejta hai (60 s token); client portal ka **Logout** us session mein browser ko `/api/superadmin/support-return/<token>` par bhejta hai → wapas `/superadmin/dashboard`.
-**Abhi tak chala nahi:** `npm run typecheck`, `npm run build`, browser. Assistant ke sandbox mein npm packages nahi the (offline), sirf stub typings ke saath TypeScript check hua — pehle yeh teeno apni machine par chalao.
+**Aapki machine par abhi chalaya nahi:** `npm run typecheck`, `npm run build`, browser. (Assistant sandbox ne 9b session mein teeno asli packages ke saath chala liye — upar 9b section.)
+
+## Sales Executive portal (Step 9b)
+`src/sales/` — ek file per legacy screen (`templates/sales/*.html`): `SalesLoginPage`, `SalesDashboardPage`, `SalesClientFormPage` (new + edit), `SalesClientDetailPage` (renew / assign trial / prepare credentials + payments), `SalesCredentialsPage`, `SalesCommissionPage`; `SalesAuth.tsx` (own auth context, `GET /api/sales-exec/me`), `SalesApp.tsx` (guard + header + routes), `salesHooks.ts` (`useSalesAction`), `salesTypes.ts`. Backend: `/api/sales-exec/*` (D27, cookie `sales_session`).
+Browser: http://localhost:5173/sales/login (Sales Executives Super Admin portal se bante hain: `/superadmin/sales-executives/new`). Routes: `/sales/{login,dashboard,clients/new,clients/:id,clients/:id/edit,clients/:id/credentials,commission}`.
+"Prepare Message" POSTs and opens `/sales/clients/:id/credentials` (the answer travels in router state; refresh = back-link only).
+**Assistant sandbox (2026-10-15):** `npm install`, `npm run typecheck`, `npm run build` OK; Playwright vs uvicorn + SQLite: Sales click-through + Super Admin login-as round trip passed. **Aapki machine par abhi chalaya nahi** — pehle `npm run typecheck`, `npm run build`, phir browser mein dono portals.
+
+## Served by FastAPI (Step 10a)
+`npm run build` -> `frontend/dist`; then `uvicorn app.main:app --port 8000` (from `backend/`) serves it at http://localhost:8000 — no `npm run dev` needed. Deep links / refresh work (SPA fallback). `index.html` must not use inline `<script>` / `<style>` tags or `style="…"` markup (CSP has no `unsafe-inline`); React `style={{…}}` props are fine.

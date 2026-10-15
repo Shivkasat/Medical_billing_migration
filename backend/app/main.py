@@ -15,11 +15,14 @@ Done so far:  Sentry (optional), security headers + CSP, JSON error contract,
               Sales Executive portal (6a: /api/sales-exec/*),
               Super Admin portal, part 1 (6b-1: /api/superadmin/* login, dashboard, clients),
               Super Admin portal, part 2 (6b-2: sales-exec CRUD, login-as + return token, force-logout, broadcasts, logs).
-Coming later (see MIGRATION_TRACKER.md): Phase 6 UI (9a Super Admin / 9b Sales screens).
+Phase 6 UI (9a Super Admin / 9b Sales) lives in frontend/; Step 10a: this app serves `frontend/dist` (core/spa.py).
+Coming later (see MIGRATION_TRACKER.md): 10b launcher, 10c E2E, 10d Flask removal.
 
 Run (from backend/):   uvicorn app.main:app --reload --port 8000
 """
 import logging
+from pathlib import Path
+from typing import Optional
 
 from fastapi import Depends, FastAPI, Request
 from fastapi.exceptions import RequestValidationError
@@ -30,10 +33,11 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from app.config import settings
+from app.config import BASE_DIR, settings
 from app.core.csrf import csrf_middleware
 from app.core.ratelimit import limiter, rate_limit_handler
 from app.core.session import session_middleware
+from app.core.spa import mount_frontend
 from app.database import get_db
 from app.routers import audit_logs as audit_logs_router
 from app.routers import auth as auth_router
@@ -97,7 +101,37 @@ def _check_production_guards() -> None:
             )
 
 
-def create_app() -> FastAPI:
+def _frontend_dist() -> Path:
+    """`FRONTEND_DIST` env var, else `<repo>/frontend/dist` (backend/ sits next to frontend/)."""
+    import os
+
+    return Path(os.environ.get("FRONTEND_DIST") or BASE_DIR.parent / "frontend" / "dist")
+
+
+# CSP (Step 10a). The React build has NO inline <script> and no inline <style> in its markup (React sets style
+# properties through the CSSOM, which CSP does not block), so 'unsafe-inline' is gone from script-src and style-src.
+# 'wasm-unsafe-eval' + the jsdelivr CDN stay for Tesseract.js (OCR, deferred) — drop them when OCR is decided.
+_CSP = (
+    "default-src 'self'; "
+    "script-src 'self' 'wasm-unsafe-eval' https://cdn.jsdelivr.net; "
+    "style-src 'self' https://cdn.jsdelivr.net; "
+    "img-src 'self' data: blob:; "
+    "font-src 'self' https://cdn.jsdelivr.net data:; "
+    "connect-src 'self' https://cdn.jsdelivr.net; "
+    "worker-src 'self' blob: https://cdn.jsdelivr.net; "
+    "media-src 'self' blob:; "
+    "frame-ancestors 'none'; "
+    "base-uri 'self'; "
+    "form-action 'self'; "
+    "object-src 'none'"
+)
+# Swagger UI (/api/docs, development / testing only) is an inline-script page: it keeps the old, looser policy.
+_CSP_DOCS = _CSP.replace("script-src 'self'", "script-src 'self' 'unsafe-inline'").replace(
+    "style-src 'self'", "style-src 'self' 'unsafe-inline'"
+)
+
+
+def create_app(frontend_dist: Optional[Path] = None) -> FastAPI:
     _init_sentry()
     _check_production_guards()
 
@@ -131,29 +165,23 @@ def create_app() -> FastAPI:
         response.headers["Permissions-Policy"] = "geolocation=(), camera=(self), microphone=(self)"
         if not settings.debug:
             response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
-        response.headers["Content-Security-Policy"] = (
-            "default-src 'self'; "
-            # 'wasm-unsafe-eval' is required by Tesseract.js (OCR) — see the earlier CSP bug fix.
-            "script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://cdn.jsdelivr.net; "
-            "style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; "
-            "img-src 'self' data: blob:; "
-            "font-src 'self' https://cdn.jsdelivr.net data:; "
-            "connect-src 'self' https://cdn.jsdelivr.net; "
-            "worker-src 'self' blob: https://cdn.jsdelivr.net; "
-            "media-src 'self' blob:; "
-            "frame-ancestors 'none'; "
-            "base-uri 'self'; "
-            "form-action 'self'; "
-            "object-src 'none'"
-        )
+        docs = settings.debug and request.url.path.startswith("/api/docs")
+        response.headers["Content-Security-Policy"] = _CSP_DOCS if docs else _CSP
         return response
 
 
     # ── Error contract: every error is {"success": false, "error": "<message>"} ──
     # The existing frontend JS already expects exactly this shape.
 
+    spa = mount_frontend(app, frontend_dist if frontend_dist is not None else _frontend_dist())
+
     @app.exception_handler(StarletteHTTPException)
     async def http_exception_handler(request: Request, exc: StarletteHTTPException):
+        if exc.status_code == 404 and spa is not None:
+            # Step 10a: a GET to a non-API path that is not a file = a client-side route -> the React shell.
+            page = spa.response_for(request.method, request.url.path)
+            if page is not None:
+                return page
         return JSONResponse(
             {"success": False, "error": str(exc.detail)},
             status_code=exc.status_code,

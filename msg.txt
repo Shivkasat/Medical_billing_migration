@@ -1,9 +1,16 @@
-migrate(step-9a): Super Admin portal UI (login, dashboard, clients, sales executives, broadcasts, audit logs)
+migrate(step-9b + 10a): Sales Executive portal UI; FastAPI serves the React build (SPA fallback) + CSP without 'unsafe-inline'
 
-- frontend/src/superadmin/: SuperAdminAuth (GET /api/superadmin/me, login / logout), SuperAdminApp (guard + shared navbar shell + routes), SaLoginPage, SaDashboardPage, SaClientsPage (search, suspend / activate / delete), SaClientFormPage (new + edit), SaClientDetailPage (details, reset password, change plan, extend, convert trial, login-as, force logout, suspend / activate / delete, payment history), SaExecutivesPage, SaExecutiveFormPage (new + edit), SaBroadcastsPage, SaLogsPage (?page=), saTypes, saHooks (legacy templates/superadmin/*.html, 11 templates)
-- App.tsx: /superadmin/* -> lazy SuperAdminApp (legacy paths, D10); /sales/* stays a placeholder (9b)
-- auth/AuthContext.tsx + layout/AppLayout.tsx: client logout in support mode now sends the browser to /api/superadmin/support-return/{return_token} (D18 / D29, SPA half; no contract change)
-- Contract: D10 / D28 / D29 unchanged; flash + redirect -> toast (success) / red alert above forms (errors); legacy confirm() texts kept via window.confirm; login-as = POST then browser navigation to the returned url
-- Tests: +0 (no frontend test tooling; backend untouched). run: TypeScript strict check with stub typings only (real packages / npm offline) - npm run typecheck / build / browser / login-as round trip NOT run
-Decisions: none new; D29 / K35 / A70 / A71 defaults unchanged; D16-D28 unchanged; K29 / A45 defaults unchanged; 10c+ load-test line unchanged
-Docs: PROJECT_DOCS.md changelog + MIGRATION_TRACKER.md + frontend/README.md
+## Step 9b - Sales Executive portal UI (frontend only, no backend change)
+- frontend/src/sales/: SalesAuth (GET /api/sales-exec/me, login / logout), SalesApp (guard + "<- Dashboard" / Logout shell + routes), SalesLoginPage, SalesDashboardPage, SalesClientFormPage (new + edit), SalesClientDetailPage (renew, assign trial, prepare credentials, payment history), SalesCredentialsPage (message, copy, WhatsApp link), SalesCommissionPage, salesTypes, salesHooks (legacy templates/sales/*.html, 7 templates)
+- App.tsx: /sales/* -> lazy SalesApp (legacy paths, D10)
+- Reuses the 9a pattern: confirmAction / statusBadge / money2 / SaPlan imported from superadmin/, same toast + red-alert flow, own auth context + query-key prefix "sales"
+- Contract: D10 / D27 unchanged, no backend change; flash + redirect -> toast (success) / red alert above forms (errors); the legacy send_credentials page (response of a POST) = /sales/clients/:id/credentials, the answer travels in router state (direct visit shows a link back)
+- Tests: +0 (no frontend test tooling; backend untouched). run in the assistant sandbox: npm install, npm run typecheck (0 errors), npm run build (OK); uvicorn (SQLite) + Vite + Playwright click-through of 9b (21 checks pass) and of the 9a login-as round trip (pass). NOT run on the user's machine; Postgres / Redis / pytest not run
+
+## Step 10a - FastAPI serves frontend/dist + tighter CSP
+- backend/app/core/spa.py (NEW): mount_frontend() - /assets/* (hashed bundles, Cache-Control immutable) + SpaFallback: a missed GET / HEAD to a non-API path = the file from frontend/dist if it is a plain file inside it, else index.html (no-cache); /api, /healthz, /assets and missing files with an extension stay real JSON 404s; no build present = API-only (dev / tests unchanged)
+- main.py: create_app(frontend_dist=None) (FRONTEND_DIST env, default <repo>/frontend/dist); fallback lives in the 404 handler (no catch-all route, so POST / 405 behaviour is unchanged); CSP: 'unsafe-inline' removed from script-src and style-src (React build has no inline script / style markup); /api/docs (dev / testing only) keeps the old loose CSP for Swagger UI; wasm-unsafe-eval + cdn.jsdelivr.net stay for Tesseract (OCR deferred)
+- Tests: +14 (tests/test_spa.py: shell for client routes + HEAD, hashed assets, missing file 404, API JSON 404, POST not turned into the shell, path traversal, no-build = API only, CSP with / without unsafe-inline, Swagger CSP). run in the assistant sandbox: 14 passed; full backend suite 1431 passed (SQLite); npm run typecheck + build OK; Playwright against uvicorn alone (client portal 10 tabs, Sales click-through, Super Admin login-as round trip, deep links) with no CSP violation; an injected inline script is blocked. NOT run on the user's machine; Postgres / Redis / production mode (Secure cookie, HSTS) not run
+
+Decisions: none new; K35 (broadcasts store-only) and A83 (Change Plan on an inactive plan) kept at their defaults; D16-D29 unchanged; K29 / A45 defaults unchanged; 10b / 10c / 10c+ / 10d unchanged (still todo)
+Docs: PROJECT_DOCS.md changelog + MIGRATION_TRACKER.md + backend/README.md + frontend/README.md
