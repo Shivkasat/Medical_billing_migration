@@ -1,15 +1,10 @@
-migrate(step-10b+10c): uvicorn Procfile + offline launcher; end-to-end journeys; CSS MIME fix on Windows
+migrate(step-10d + K39 / 11a): docs cleanup (no Flask file in repo) + Alembic scaffolding in backend/ (baseline not generated yet)
 
-10b
-- Procfile (NEW, repo root): web: cd backend && uvicorn app.main:app --host 0.0.0.0 --port $PORT --workers 4 (replaces the gunicorn wsgi:app line; wsgi.py itself untouched - removal is 10d)
-- run_offline.ps1 + run_offline.bat (NEW, repo root): finds / creates the venv, creates backend\.env from .env.example and stops, builds frontend\dist when missing or older than its sources, then runs ONE uvicorn on 127.0.0.1:<port> (-Lan, -Port, -SkipBuild, -ForceBuild)
-- .gitattributes (NEW): Procfile LF, *.bat / *.ps1 CRLF; tests/test_deploy_files.py (+8)
-10c (tests only, no app code changed)
-- backend/scripts/e2e_flows.py (NEW): 7 end-to-end flows over the HTTP API - onboarding (Super Admin / executive / owner), tenant isolation + portal cookie separation, expired / suspended shop read-only, force-logout, support-mode handoff, executive IDOR, CSRF on all 3 logins
-- backend/tests/test_e2e_portals.py (NEW, +8): the flows in-process with CSRF ON
-- backend/scripts/e2e_live.py (NEW): the same flows against a running server (python -m scripts.e2e_live --url ... --admin ...); creates test shops, dev / staging DB only
-10a fix (K38)
-- backend/app/core/spa.py: pin the Content-Type of .css / .js / .svg / fonts / images - Windows registry served .css as application/x-css, nosniff made the browser drop the stylesheet (page unstyled); backend/tests/test_spa_mime.py (+6)
-Checked in the assistant sandbox: full backend suite 1447 passed; live runner 7/7 on real uvicorn + PostgreSQL 16 (run twice); mutation check (read-only guard, force-logout) fails the right flows. NOT run: run_offline.ps1 / .bat (no PowerShell), browser E2E, a hosting platform, Redis
-Findings: K36, K37, K38 (fixed, not yet confirmed on the user's PC), A95-A97 (10b), A98 (10c). D30 added. D16-D29 unchanged; 10d / 10c+ untouched
-Docs: PROJECT_DOCS.md changelog + MIGRATION_TRACKER.md + backend/README.md + MIGRATION_README.md
+- Flask removal (10d): nothing to delete - git ls-files shows no wsgi.py / app/ / config.py / migrations/ / root requirements.txt (old Flask app = separate local billing_app_full); docs only: MIGRATION_README.md, backend/README.md + frontend/README.md (seed.py -> python -m scripts.seed), backend/app/main.py docstring line
+- K39 / 11a (Option A): backend/alembic.ini (no URL), backend/alembic/env.py (Base.metadata, URL from sqlalchemy.url option or settings.database_url), alembic/script.py.mako, alembic/versions/.gitkeep, backend/scripts/generate_baseline.ps1 (empty scratch SQLite, no real DB, no stamp), backend/README.md section 1s
+- The 3 old Flask revisions are retired, not copied: they never created the base tables (only ALTERs + product_batches / purchase_returns); the history will start with ONE baseline 0001 generated from the models on the user's machine
+- Tracker: 10d done (docs only), new row 11a, Pre-go-live checklist, cc880d2 row + user-machine results (e2e_live 7/7, launcher port 8000 + CSS ok -> K38 confirmed), A98 / K38 accept
+- PROJECT_DOCS: Changelog (#11, #12), K38 confirmed, K39 (High), A99, section 8.1
+- Tests: +3 in tests/test_migrations.py (config check always; single head + upgrade head == models skip until 0001 exists), run: NOT run (sandbox has no fastapi / sqlalchemy / alembic / pip; py_compile + grep / diff only); user's own run of the 3 pytest files was not reported
+Decisions: none new; D16-D30 unchanged; seed.py / models / any database untouched; K36 / K37 / A97 / favicon still open; 10c+ load-test line unchanged
+Docs: PROJECT_DOCS.md changelog + MIGRATION_TRACKER.md

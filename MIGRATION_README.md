@@ -1,13 +1,13 @@
 # Flask → FastAPI + React — initial setup
 
-Yeh zip **purane Flask code ko touch nahi karta**. Naye folders add hote hain, dono ek saath chal sakte hain.
+Repo ab sirf naya stack hai (FastAPI `backend/` + React `frontend/`). Purana Flask app repo mein nahi hai (10d: koi Flask file tracked nahi); wo alag folder `billing_app_full` mein hai.
 
 ## 1. Paste kaise karna hai
-Repo root (jahan `app/`, `config.py`, `migrations/` hain) mein unzip karke yeh copy karo:
+Repo root aisa dikhna chahiye:
 
 ```
 Medical-Billing/            <- repo root
-├─ app/ config.py ...       (purana Flask — as it is)
+├─ Procfile run_offline.ps1 run_offline.bat .gitattributes
 ├─ backend/                 NEW  (FastAPI)
 ├─ frontend/                NEW  (React + Vite + TypeScript)
 ├─ MIGRATION_TRACKER.md     NEW  (kya hua / kya baaki — yehi mera "memory" hai)

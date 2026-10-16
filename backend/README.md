@@ -202,7 +202,7 @@ cd backend
 pytest tests/test_superadmin.py -v
 pytest -q          # full suite (841 expected after 6a, UNVERIFIED, + the new 6b-1 items)
 ```
-Contract = D28 (tracker section 2, PROJECT_DOCS 5.16). The first Super Admin is created by `seed.py` / section 1c (fresh DB) — no sign-up route exists. Server running (section 2), then in a second PowerShell (same pattern as 1d / 1m; the Super Admin cookie is `sa_session`; use YOUR super-admin username / password):
+Contract = D28 (tracker section 2, PROJECT_DOCS 5.16). The first Super Admin is created by `python -m scripts.seed` / section 1c (fresh DB) — no sign-up route exists. Server running (section 2), then in a second PowerShell (same pattern as 1d / 1m; the Super Admin cookie is `sa_session`; use YOUR super-admin username / password):
 ```powershell
 $s = New-Object Microsoft.PowerShell.Commands.WebRequestSession
 Invoke-RestMethod http://localhost:8000/healthz -WebSession $s | Out-Null
@@ -271,3 +271,28 @@ python -m scripts.e2e_live --url http://localhost:8000 --admin root --only force
 Flows (`scripts/e2e_flows.py`): onboarding (Super Admin / executive / owner), tenant isolation + no cookie works on another portal, expired and suspended shop = read-only (renew / activate lifts it), force-logout, support-mode handoff, executive vs executive (IDOR), CSRF on all 3 logins.
 **The live runner WRITES to the server's database** (about 12 shops + 8 executives per run, names end with `-<tag>`, no delete route - K34): dev / staging DB only. Over plain `http://` the server must run with `APP_ENV=development` (production sets `Secure` cookies the client drops - K37); the runner says so. Logins are rate limited: a 429 makes it wait 61 s.
 > Assistant sandbox: `test_e2e_portals.py` 8 passed, full suite 1447 passed, live runner 7/7 on uvicorn + PostgreSQL 16 (twice). **Not run:** a real browser, Windows, Redis, a hosting platform.
+
+### 1s) Migrations - Alembic in backend/ (K39, Option A)
+Files: `alembic.ini` (no database URL / secret), `alembic/env.py` (`Base.metadata`, URL = `backend/.env` `DATABASE_URL`), `alembic/script.py.mako`, `alembic/versions/` (baseline lives here), `scripts/generate_baseline.ps1`, `tests/test_migrations.py`. The 3 old Flask revisions are retired (they never created the base tables); the history starts with ONE baseline made from the current models. `seed.py` is unchanged.
+```powershell
+cd backend
+# STEP 1 - once: make the baseline. Touches NO real database (empty scratch SQLite file in %TEMP%, removed afterwards).
+.\scripts\generate_baseline.ps1
+#   -> alembic\versions\0001_baseline.py ; open it and read it. Commit it.
+
+# STEP 2 - your EXISTING database (read-only checks; nothing is written):
+python -m scripts.check_models                 # table / column names vs the models
+python -m alembic current                      # nothing printed = this DB was never stamped
+python -m alembic check                        # types / indexes / constraints vs the models ("No new upgrade operations detected" is the good answer)
+
+# STEP 3 - ONLY after steps 1-2 are clean, and take a backup first (pg_dump). The one and only write: the alembic_version row.
+python -m alembic stamp 0001                   # first time
+#   if alembic complains it cannot locate an old revision id from the Flask days:  python -m alembic stamp --purge 0001
+
+# A brand-new empty database:
+python -m alembic upgrade head ; python -m scripts.seed
+# Later, after you change a model:
+python -m alembic revision --autogenerate -m "what changed"    # read the file, then:  python -m alembic upgrade head
+```
+`pytest tests/test_migrations.py -v`: config check always runs; the other 2 tests are SKIPPED until `alembic/versions/` has the baseline, then they check one head + `upgrade head` on a temp SQLite file == the models (a model change without a migration fails there). SQLite only: on your Postgres use `alembic check`.
+> Assistant sandbox: **nothing here was run** (no sqlalchemy / alembic / pip access) - `py_compile` of `env.py` and the test file only. The baseline revision is NOT in the repo yet: it has to be generated on your machine (step 1). `alembic stamp --purge` and `alembic check` flags are from Alembic's documented CLI, UNVERIFIED here.

@@ -16,7 +16,7 @@ Done so far:  Sentry (optional), security headers + CSP, JSON error contract,
               Super Admin portal, part 1 (6b-1: /api/superadmin/* login, dashboard, clients),
               Super Admin portal, part 2 (6b-2: sales-exec CRUD, login-as + return token, force-logout, broadcasts, logs).
 Phase 6 UI (9a Super Admin / 9b Sales) lives in frontend/; Step 10a: this app serves `frontend/dist` (core/spa.py).
-Coming later (see MIGRATION_TRACKER.md): 10b launcher, 10c E2E, 10d Flask removal.
+Phase 7 (10a-10d) is done (no Flask code left in the repo); what remains before go-live is the "Pre-go-live checklist" in MIGRATION_TRACKER.md.
 
 Run (from backend/):   uvicorn app.main:app --reload --port 8000
 """

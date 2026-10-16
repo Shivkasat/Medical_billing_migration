@@ -52,7 +52,7 @@ Login: backend (`uvicorn`, port 8000) chalu rakho, `npm run dev`, http://localho
 
 ## Super Admin portal (Step 9a)
 `src/superadmin/` — ek file per legacy screen (`templates/superadmin/*.html`): `SaLoginPage`, `SaDashboardPage`, `SaClientsPage`, `SaClientFormPage` (new + edit), `SaClientDetailPage`, `SaExecutivesPage`, `SaExecutiveFormPage` (new + edit), `SaBroadcastsPage`, `SaLogsPage`; `SuperAdminAuth.tsx` (own auth context, `GET /api/superadmin/me`), `SuperAdminApp.tsx` (guard + navbar + routes), `saHooks.ts` (`useSaAction`, `confirmAction`), `saTypes.ts`. Backend: `/api/superadmin/*` (D28 / D29, cookie `sa_session`).
-Browser: http://localhost:5173/superadmin/login (Super Admin user `seed.py` se bana tha; sales executives ab isi portal se bante hain). Routes: `/superadmin/{dashboard,clients,clients/new,clients/:id,clients/:id/edit,sales-executives,sales-executives/new,sales-executives/:id/edit,broadcasts,logs}`.
+Browser: http://localhost:5173/superadmin/login (Super Admin user `python -m scripts.seed` se bana tha; sales executives ab isi portal se bante hain). Routes: `/superadmin/{dashboard,clients,clients/new,clients/:id,clients/:id/edit,sales-executives,sales-executives/new,sales-executives/:id/edit,broadcasts,logs}`.
 Support mode: client detail → "Login as Client" browser ko `/api/auth/support-handoff/<token>` par bhejta hai (60 s token); client portal ka **Logout** us session mein browser ko `/api/superadmin/support-return/<token>` par bhejta hai → wapas `/superadmin/dashboard`.
 **Aapki machine par abhi chalaya nahi:** `npm run typecheck`, `npm run build`, browser. (Assistant sandbox ne 9b session mein teeno asli packages ke saath chala liye — upar 9b section.)
 
