@@ -56,3 +56,10 @@ Kuch fail ho toh **poora error text** paste kar dena — screenshot se text past
 | Purani Flask app | 5000 |
 | FastAPI | 8000 (docs: `/api/docs`) |
 | React dev server | 5173 |
+
+## 6. Ek click mein chalao (Step 10b - offline launcher)
+Repo root se `run_offline.bat` double-click karo (ya `.\run_offline.ps1`). Yeh `frontend\dist` na ho ya purana ho toh build karta hai (Node chahiye; Node na ho aur `dist` ho toh purana use hota hai), phir ek uvicorn `http://localhost:8000` par chalata hai - Vite / do terminal nahi chahiye. Pehli baar `backend\.env` banega aur script ruk jayega: `SECRET_KEY` + `DATABASE_URL` bharo, dobara chalao. Options: `-Port 9000`, `-Lan` (shop ke dusre PC), `-ForceBuild`, `-SkipBuild`.
+Cloud: root `Procfile` ab uvicorn chalata hai (`web: cd backend && uvicorn app.main:app ...`). **Launcher Windows par abhi chala nahi hai (UNVERIFIED).** Details: `backend/README.md` 1q.
+
+## 7. End-to-end check (Step 10c)
+`cd backend ; pytest tests/test_e2e_portals.py` (in-process). Chalte server par: `python -m scripts.e2e_live --url http://localhost:8000 --admin <super-admin>` - **database mein test shops banata hai, sirf dev / staging DB**; server `APP_ENV=development` par ho (plain http). Browser E2E abhi nahi hai. Details: `backend/README.md` 1r.

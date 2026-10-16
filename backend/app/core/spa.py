@@ -14,6 +14,7 @@ If `dist/index.html` does not exist (development: Vite serves the UI on 5173; te
 app behaves exactly as before.
 """
 import logging
+import mimetypes
 from pathlib import Path
 from typing import Optional
 
@@ -37,6 +38,36 @@ class _HashedAssets(StaticFiles):
         return response
 
 
+# Starlette picks a file's Content-Type from Python's `mimetypes`, which on Windows reads the machine's registry.
+# A registry with `.css` = application/x-css (seen on a real Windows PC) makes the browser drop the stylesheet,
+# because every response carries `X-Content-Type-Options: nosniff`. So the types the build needs are pinned here.
+_PINNED_MIME_TYPES = {
+    ".css": "text/css",
+    ".js": "text/javascript",
+    ".mjs": "text/javascript",
+    ".json": "application/json",
+    ".map": "application/json",
+    ".svg": "image/svg+xml",
+    ".png": "image/png",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".gif": "image/gif",
+    ".webp": "image/webp",
+    ".ico": "image/x-icon",
+    ".woff": "font/woff",
+    ".woff2": "font/woff2",
+    ".ttf": "font/ttf",
+    ".wasm": "application/wasm",
+    ".txt": "text/plain",
+    ".html": "text/html",
+}
+
+
+def _pin_mime_types() -> None:
+    for ext, mime in _PINNED_MIME_TYPES.items():
+        mimetypes.add_type(mime, ext)
+
+
 def _is_api_path(path: str) -> bool:
     return any(path == p or path.startswith(p + "/") for p in _API_PREFIXES)
 
@@ -44,6 +75,7 @@ def _is_api_path(path: str) -> bool:
 def mount_frontend(app: FastAPI, dist: Path) -> Optional["SpaFallback"]:
     """Mount `dist/assets` and return the fallback object for the 404 handler (None when there is no build)."""
     index = dist / "index.html"
+    _pin_mime_types()
     if not index.is_file():
         logger.info("No frontend build at %s — serving the API only (run `npm run build` in frontend/).", dist)
         return None

@@ -244,3 +244,30 @@ uvicorn app.main:app --port 8000     # http://localhost:8000 = the whole app (no
 ```
 With `frontend/dist/index.html` present the app serves it: `/assets/*` (cached), every other non-API GET = the React shell (`/login`, `/superadmin/...`, `/sales/...`). `FRONTEND_DIST` env var = another folder. No build = API only (what `pytest` and `npm run dev` use). CSP has no `unsafe-inline` (except `/api/docs` in dev).
 > Assistant sandbox: full `pytest` 1431 passed (SQLite), Playwright against uvicorn alone passed. Not run on your machine, Postgres or `APP_ENV=production`.
+
+### 1q) Procfile + offline launcher (Step 10b)
+```powershell
+# repo root (not backend/): double-click run_offline.bat, or
+.\run_offline.ps1                   # builds frontend\dist if missing / older than its sources, then uvicorn on http://127.0.0.1:8000
+.\run_offline.ps1 -Port 9000        # other port
+.\run_offline.ps1 -Lan              # listen on all network cards (other shop PCs: http://<this-PC-IP>:8000)
+.\run_offline.ps1 -ForceBuild       # always rebuild;  -SkipBuild = never build
+cd backend ; pytest tests/test_deploy_files.py -v      # 8 items, only reads Procfile / launcher files
+```
+First run: a missing `backend\.env` is created from `.env.example` and the script stops - fill `SECRET_KEY` + `DATABASE_URL`, run again. It does not create / migrate the database. `APP_ENV` follows `.env` (see K37: `production` = Secure cookies + needs `REDIS_URL` or `ALLOW_MEMORY_RATELIMIT=true`; `development` = plain HTTP cookies, `/api/docs` open).
+Cloud: the root `Procfile` is `web: cd backend && uvicorn app.main:app --host 0.0.0.0 --port $PORT --workers 4` (the platform sets `PORT`; locally it fails with an "invalid --port" error). Behind a proxy see K36 (`FORWARDED_ALLOW_IPS`); the platform must also install `backend/requirements.txt` and build `frontend/dist` (A97).
+> Assistant sandbox: `tests/test_deploy_files.py` 8 passed; the Procfile command was run with `sh` (4 processes, `/healthz` 200, SPA shell). **`run_offline.ps1` / `.bat` were NOT run (no PowerShell there), nor any real platform, Postgres or Redis.**
+
+### 1r) End-to-end journeys (Step 10c)
+```powershell
+cd backend
+pytest tests/test_e2e_portals.py -v          # 7 flows + registry check, in-process, CSRF ON (~20 s)
+
+# the same flows against a RUNNING server (real HTTP, your Postgres):
+#   terminal 1:  $env:APP_ENV = "development" ; uvicorn app.main:app --port 8000
+python -m scripts.e2e_live --url http://localhost:8000 --admin <super-admin-username>      # asks for the password
+python -m scripts.e2e_live --url http://localhost:8000 --admin root --only force_logout    # one flow
+```
+Flows (`scripts/e2e_flows.py`): onboarding (Super Admin / executive / owner), tenant isolation + no cookie works on another portal, expired and suspended shop = read-only (renew / activate lifts it), force-logout, support-mode handoff, executive vs executive (IDOR), CSRF on all 3 logins.
+**The live runner WRITES to the server's database** (about 12 shops + 8 executives per run, names end with `-<tag>`, no delete route - K34): dev / staging DB only. Over plain `http://` the server must run with `APP_ENV=development` (production sets `Secure` cookies the client drops - K37); the runner says so. Logins are rate limited: a 429 makes it wait 61 s.
+> Assistant sandbox: `test_e2e_portals.py` 8 passed, full suite 1447 passed, live runner 7/7 on uvicorn + PostgreSQL 16 (twice). **Not run:** a real browser, Windows, Redis, a hosting platform.
