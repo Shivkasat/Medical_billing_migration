@@ -1,0 +1,46 @@
+import { lazy, useState } from "react";
+import { useSearchParams } from "react-router-dom";
+import { useAuth } from "../auth/AuthContext";
+
+// Config section (Phase 2 / F-a): one screen, three pills - Manufacturers, Stockists (the old Suppliers screen) and Medicines.
+// Each pill is shown only to a user who may see it: Manufacturers + Medicines need `inventory.view`, Stockists `supplier.view`
+// (the Config tab itself shows for either - lib/nav.ts). `/config?tab=stockists` opens a pill directly (the /suppliers redirect).
+const ManufacturersPane = lazy(() => import("./ManufacturersPane"));
+const StockistsPane = lazy(() => import("./StockistsPane"));
+const MedicinesPane = lazy(() => import("./MedicinesPane"));
+
+type Pane = "manufacturers" | "stockists" | "medicines";
+
+const PANES: readonly { id: Pane; label: string; perm: string }[] = [
+  { id: "manufacturers", label: "Manufacturers", perm: "inventory.view" },
+  { id: "stockists", label: "Stockists", perm: "supplier.view" },
+  { id: "medicines", label: "Medicines", perm: "inventory.view" },
+];
+
+export default function ConfigPage() {
+  const { can } = useAuth();
+  const [params] = useSearchParams();
+  const visible = PANES.filter((p) => can(p.perm));
+  const wanted = params.get("tab");
+  const [pane, setPane] = useState<Pane | null>(() => (PANES.find((p) => p.id === wanted && can(p.perm))?.id ?? null));
+  const current = visible.find((p) => p.id === pane) ?? visible[0];
+
+  if (!current) return <div className="alert alert-warning">Access Denied</div>;
+
+  return (
+    <>
+      <ul className="nav nav-pills mb-3 flex-wrap gap-1">
+        {visible.map((p) => (
+          <li className="nav-item" key={p.id}>
+            <button type="button" className={`nav-link${current.id === p.id ? " active" : ""}`} onClick={() => setPane(p.id)}>
+              {p.label}
+            </button>
+          </li>
+        ))}
+      </ul>
+      {current.id === "manufacturers" && <ManufacturersPane />}
+      {current.id === "stockists" && <StockistsPane />}
+      {current.id === "medicines" && <MedicinesPane />}
+    </>
+  );
+}

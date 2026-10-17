@@ -64,3 +64,6 @@ Browser: http://localhost:5173/sales/login (Sales Executives Super Admin portal 
 
 ## Served by FastAPI (Step 10a)
 `npm run build` -> `frontend/dist`; then `uvicorn app.main:app --port 8000` (from `backend/`) serves it at http://localhost:8000 — no `npm run dev` needed. Deep links / refresh work (SPA fallback). `index.html` must not use inline `<script>` / `<style>` tags or `style="…"` markup (CSP has no `unsafe-inline`); React `style={{…}}` props are fine.
+
+## Config screens (Phase 2)
+Nav tab **Config** (last tab) = `/config`: pills Manufacturers / Stockists (the old Suppliers screen) / Medicines. `/suppliers` redirects to `/config?tab=stockists`. Bill Entry (Purchases) uses `src/ui/TypeAhead.tsx` for Item and Mfg. Check from `frontend/`: `npm run typecheck`, then `npm run build`.

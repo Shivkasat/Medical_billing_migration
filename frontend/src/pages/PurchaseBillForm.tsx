@@ -2,8 +2,9 @@ import { useMemo, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { api, errorMessage } from "../lib/api";
 import { fc, r2, todayStr } from "../lib/format";
-import type { Product, Supplier } from "../lib/queries";
+import { useManufacturersAll, type Manufacturer, type Product, type Supplier } from "../lib/queries";
 import { useToast } from "../ui/Toast";
+import TypeAhead from "../ui/TypeAhead";
 
 // Bill Entry: one screen = one wholesaler bill (many lines), saved with POST /api/purchases/bulk (existing endpoint:
 // stock += qty + free, batch row per line, unknown item name = new product). Columns follow the printed bill:
@@ -11,6 +12,9 @@ import { useToast } from "../ui/Toast";
 // Money rules (checked against 4 sample bills): line Amount = Qty x Rate (before discount); the %Disc is taken off at the
 // bottom; GST is charged on the discounted amount. A bill-level "Cash Disc %" (printed by some wholesalers) is folded
 // into every line's saved discount_percent.
+// Config F-b: Item and Mfg are type-aheads (ui/TypeAhead.tsx: prefix match on name / barcode and on manufacturer code / name,
+// fixed-position list). Picking a medicine fills the EMPTY pack / mfg / GST / rate cells (batch stays empty). Manufacturer codes
+// are matched case-insensitively and SAVED upper-case (the manufacturers table keeps codes upper-case).
 
 interface Line {
   key: number;
@@ -77,6 +81,7 @@ export default function PurchaseBillForm({
 }) {
   const toast = useToast();
   const queryClient = useQueryClient();
+  const mfgs = useManufacturersAll(); // a failed / slow list just means no suggestions - the Mfg cell is still free text
 
   const [supplierId, setSupplierId] = useState("");
   const [invoiceNo, setInvoiceNo] = useState("");
@@ -96,26 +101,31 @@ export default function PurchaseBillForm({
     setLines((ls) => ls.map((l) => (l.key === key ? { ...l, ...changes } : l)));
   }
 
-  function onField(l: Line, col: Col, value: string) {
-    if (col !== "item") {
-      patch(l.key, { [col]: value } as Partial<Line>);
-      return;
-    }
-    // Item name: an exact (case-insensitive) match of an existing product links it and pre-fills the EMPTY cells.
-    const p = byName.get(value.trim().toLowerCase());
-    if (!p) {
-      patch(l.key, { text: value, productId: null });
-      return;
-    }
-    patch(l.key, {
-      text: value,
+  // Links a product to the row and pre-fills the EMPTY cells (hsn is hidden; batch is never filled).
+  function fromProduct(l: Line, p: Product, text: string): Partial<Line> {
+    return {
+      text,
       productId: p.id,
       hsn: p.hsn_code || "",
       pack: l.pack || p.pack_size || "",
       mfg: l.mfg || p.mfg_code || "",
       gst: l.gst || (p.gst_percent ? String(p.gst_percent) : ""),
       rate: l.rate || (p.purchase_price ? String(p.purchase_price) : ""),
-    });
+    };
+  }
+
+  function onField(l: Line, col: Col, value: string) {
+    if (col !== "item") {
+      patch(l.key, { [col]: value } as Partial<Line>);
+      return;
+    }
+    // Item name typed by hand: an exact (case-insensitive) match of an existing product links it too.
+    const p = byName.get(value.trim().toLowerCase());
+    if (!p) {
+      patch(l.key, { text: value, productId: null });
+      return;
+    }
+    patch(l.key, fromProduct(l, p, value));
   }
 
   function focusCell(row: number, col: Col) {
@@ -201,7 +211,7 @@ export default function PurchaseBillForm({
             batch_no: l.batch.trim(),
             expiry_date: l.exp.trim(),
             pack_size: l.pack.trim(),
-            mfg_code: l.mfg.trim(),
+            mfg_code: l.mfg.trim().toUpperCase(),
             hsn_code: l.hsn,
           };
         }),
@@ -258,12 +268,6 @@ export default function PurchaseBillForm({
         </div>
       </div>
 
-      <datalist id="billProducts">
-        {products.map((p) => (
-          <option key={p.id} value={p.name} />
-        ))}
-      </datalist>
-
       <div style={{ overflowX: "auto" }}>
         <table className="table table-sm align-middle mb-2" style={{ minWidth: 1130 }}>
           <thead>
@@ -293,13 +297,54 @@ export default function PurchaseBillForm({
                   {COLS.map((col) => {
                     const value = col === "item" ? l.text : (l[col] as string);
                     const numeric = col !== "item" && col !== "pack" && col !== "mfg" && col !== "batch" && col !== "exp";
+                    const box = { width: WIDTH[col], minWidth: WIDTH[col] };
+                    if (col === "item") {
+                      return (
+                        <td key={col} style={cell}>
+                          <TypeAhead<Product>
+                            className="form-control form-control-sm"
+                            style={box}
+                            dataCell={`${i}-${col}`}
+                            items={products}
+                            keysOf={(p) => [p.name, p.barcode || ""]}
+                            labelOf={(p) => p.name}
+                            hintOf={(p) => [p.pack_size, p.mfg_code].filter(Boolean).join(" · ")}
+                            rowKey={(p) => p.id}
+                            text={l.text}
+                            onText={(t) => onField(l, "item", t)}
+                            onPick={(p) => patch(l.key, fromProduct(l, p, p.name))}
+                            onKeyDown={(e) => onKeyDown(e, i, col)}
+                          />
+                          {isNew && <small className="text-success">naya product banega</small>}
+                        </td>
+                      );
+                    }
+                    if (col === "mfg") {
+                      return (
+                        <td key={col} style={cell}>
+                          <TypeAhead<Manufacturer>
+                            className="form-control form-control-sm"
+                            style={box}
+                            dataCell={`${i}-${col}`}
+                            items={mfgs.data?.manufacturers ?? []}
+                            keysOf={(m) => [m.code, m.name]}
+                            labelOf={(m) => m.code}
+                            hintOf={(m) => m.name}
+                            rowKey={(m) => m.id}
+                            text={l.mfg}
+                            onText={(t) => patch(l.key, { mfg: t })}
+                            onPick={(m) => patch(l.key, { mfg: m.code })}
+                            onKeyDown={(e) => onKeyDown(e, i, col)}
+                          />
+                        </td>
+                      );
+                    }
                     return (
                       <td key={col} style={cell}>
                         <input
                           className="form-control form-control-sm"
-                          style={{ width: WIDTH[col], minWidth: WIDTH[col] }}
+                          style={box}
                           data-cell={`${i}-${col}`}
-                          list={col === "item" ? "billProducts" : undefined}
                           type={numeric ? "number" : "text"}
                           min={numeric ? "0" : undefined}
                           step={numeric ? (col === "qty" || col === "free" ? "1" : "0.01") : undefined}
@@ -309,7 +354,6 @@ export default function PurchaseBillForm({
                           onChange={(e) => onField(l, col, e.target.value)}
                           onKeyDown={(e) => onKeyDown(e, i, col)}
                         />
-                        {col === "item" && isNew && <small className="text-success">naya product banega</small>}
                       </td>
                     );
                   })}
@@ -337,7 +381,7 @@ export default function PurchaseBillForm({
             Clear
           </button>
           <div className="text-muted small mt-2">
-            Enter = neeche wali row ka wahi column. Exp: 12/28. Naam list se chuno to product link hota hai, warna naya product banta hai.
+            Enter = neeche wali row ka wahi column. Exp: 12/28. Item / Mfg: likhte hi list aati hai (shuruaat ke akshar se), ↑ ↓ + Enter se chuno; medicine chunte hi pack / mfg / GST / rate bhar jaate hain. List se na chuno to naya product banta hai.
             <br />
             Qty ya Free hi stock mein judta hai (Qty + Free). Rate = bill ka rate; %Disc neeche se ghatta hai, GST discount ke baad lagta hai.
           </div>

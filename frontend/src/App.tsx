@@ -1,5 +1,5 @@
 import { lazy, Suspense, type ReactNode } from "react";
-import { Route, Routes } from "react-router-dom";
+import { Navigate, Route, Routes } from "react-router-dom";
 import { GuestOnly, RequireAuth, RequirePerm } from "./auth/guards";
 import AppLayout from "./layout/AppLayout";
 import { NAV_BUTTONS, NAV_TABS } from "./lib/nav";
@@ -7,6 +7,7 @@ import LoginPage from "./pages/LoginPage";
 import Placeholder from "./pages/Placeholder";
 const AuditLogsPage = lazy(() => import("./pages/AuditLogsPage"));
 const BillingPage = lazy(() => import("./pages/BillingPage"));
+const ConfigPage = lazy(() => import("./pages/ConfigPage"));
 const DashboardPage = lazy(() => import("./pages/DashboardPage"));
 const EmployeesPage = lazy(() => import("./pages/EmployeesPage"));
 const LedgerPage = lazy(() => import("./pages/LedgerPage"));
@@ -14,7 +15,6 @@ const SalesPage = lazy(() => import("./pages/SalesPage"));
 const ProductsPage = lazy(() => import("./pages/ProductsPage"));
 const PurchasesPage = lazy(() => import("./pages/PurchasesPage"));
 const ReportsPage = lazy(() => import("./pages/ReportsPage"));
-const SuppliersPage = lazy(() => import("./pages/SuppliersPage"));
 const StatusPage = lazy(() => import("./pages/StatusPage"));
 const SuperAdminApp = lazy(() => import("./superadmin/SuperAdminApp"));
 const SalesApp = lazy(() => import("./sales/SalesApp"));
@@ -27,9 +27,9 @@ const PAGES: Record<string, ReactNode> = {
   "/billing": <BillingPage />,
   "/sales-history": <SalesPage />,
   "/ledger": <LedgerPage />,
-  "/suppliers": <SuppliersPage />,
   "/purchases": <PurchasesPage />,
   "/reports": <ReportsPage />,
+  "/config": <ConfigPage />,
   "/employees": <EmployeesPage />,
   "/audit-logs": <AuditLogsPage />,
 };
@@ -55,6 +55,8 @@ export default function App() {
             {NAV_TABS.filter((t) => t.to !== "/").map((t) => (
               <Route key={t.to} path={t.to.slice(1)} element={guarded(t.to, t.perms)} />
             ))}
+            {/* The old Suppliers tab lives in Config now (Stockists pill); keep the old address working. */}
+            <Route path="suppliers" element={<Navigate to="/config?tab=stockists" replace />} />
             {NAV_BUTTONS.map((b) => (
               <Route key={b.to} path={b.to.slice(1)} element={guarded(b.to, b.perms)} />
             ))}

@@ -36,6 +36,25 @@ export interface Product {
   mfg_code?: string | null;
 }
 
+// Config section: manufacturers lookup (backend routers/manufacturers.py). `code` is always stored UPPER-case.
+export interface Manufacturer {
+  id: number;
+  code: string;
+  name: string;
+  contact_person: string | null;
+  mobile: string | null;
+  address: string | null;
+  gst_number: string | null;
+  notes: string | null;
+  created_at: string | null;
+}
+
+export const manufacturersAllKey = ["manufacturers", "list", ""] as const;
+
+export function useManufacturersAll() {
+  return useQuery({ queryKey: manufacturersAllKey, queryFn: () => api.get<{ manufacturers: Manufacturer[] }>("/api/manufacturers") });
+}
+
 export const suppliersAllKey = ["suppliers", "list", ""] as const;
 export const productsAllKey = ["products", "list", ""] as const;
 

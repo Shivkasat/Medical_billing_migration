@@ -1,10 +1,10 @@
-feat(config): manufacturers table + /api/manufacturers + medicine fields in products API (Phase 1, backend only)
+feat(config): Config page (Manufacturers / Stockists / Medicines) + type-ahead in Bill Entry (Phase 2, frontend only)
 
-- Model + migration: Manufacturer (code UPPER, name, contact details; unique (client_id, code)) + hand-written alembic 0003 (one create_table, no data); no FK - mfg_code columns stay plain strings
-- NEW routers/manufacturers.py: list / get / post (inventory.add) / put (inventory.edit) / delete (inventory.delete); audit manufacturer.edit / .delete before commit (D20 pattern); main.py registers it
-- products router: POST / PUT accept pack_size / mfg_code / hsn_code only when the key is in the body; medicine name unique per shop on create / rename (400 "Medicine already exists."); NEW POST /api/products/import-codes (products + purchases mfg_code -> manufacturers)
-- scripts/upgrade_0003.ps1 (pg_dump backup, alembic upgrade head, checks); .gitignore backups/ + *.dump; backend/README
-- Existing test touched: test_models.py EXPECTED_TABLES +manufacturers (24 -> 25); no new tests (later)
-- Docs: tracker session #12 + D31 + 7f4474e row + checklist row 7 (database per client, K40); PROJECT_DOCS changelog #14, manufacturers table, 5.7b / 5.18, K40, A100-A105
-- NOT run: pytest, alembic, upgrade_0003.ps1, browser (py_compile only). Existing DB: run upgrade_0003.ps1 (backup first)
-Decisions: D31 added (default); K40 noted (database per client, last); D16-D30, purchases/bulk, seed.py, permissions, OCR / voice deferred, 10c+ line untouched
+- NEW ui/TypeAhead.tsx: prefix match on code or name, position:fixed list, arrows / Enter / Esc
+- NEW pages/ConfigPage.tsx (3 pills, ?tab=), ManufacturersPane (CRUD, code-edit warning, "Existing codes import karo" -> POST /api/products/import-codes), MedicinesPane (name / pack / mfg / GST / rate; PUT sends the whole product; HSN not shown), StockistsPane (= old SuppliersPage, same API)
+- nav.ts: "Suppliers" -> "Config" as the LAST tab (inventory.view or supplier.view); App.tsx: /config + /suppliers redirect
+- PurchaseBillForm: Item + Mfg type-ahead (picking a medicine fills pack / mfg / GST / rate, batch stays empty); mfg_code sent upper-case
+- lib/queries.ts: Manufacturer + useManufacturersAll; frontend/README
+- Tests: none added (later); NOT run: npm run typecheck / build / browser (sandbox has no npm registry)
+Decisions: D32 added (default); D16-D31, purchases/bulk, seed.py, permissions, OCR / voice deferred, 10c+ line untouched
+Docs: PROJECT_DOCS changelog #15 + 7.2b + A106-A111, MIGRATION_TRACKER session #13 + b838c9b row
