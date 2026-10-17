@@ -21,3 +21,5 @@ frontend/dist/
 # database backups (pg_dump of real data - never commit)
 backups/
 *.dump
+# mutation_d31.py safety copies (only exist while a mutation run is in progress)
+*.mutbak

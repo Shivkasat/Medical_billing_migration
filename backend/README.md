@@ -305,3 +305,17 @@ Expected: `alembic current` = `0003 (head)`, `alembic check` = "No new upgrade o
 `pytest tests/test_migrations.py -v`: config check always runs; the other 2 tests are SKIPPED only if `alembic/versions/` has no revision (the baseline `0001` is now in the repo, so they run) and check one head + `upgrade head` on a temp SQLite file == the models (a model change without a migration fails there). SQLite only: on your Postgres use `alembic check`.
 > **0002 (2026-10-17, hand-written, NOT run):** adds `purchases.supplier_invoice_no`. An existing database must be stamped at `0001` first (backup, then `python -m alembic stamp 0001`), then `python -m alembic upgrade head`; a brand-new database: `python -m alembic upgrade head` then `python -m scripts.seed`.
 > Assistant sandbox: **nothing here was run** (no sqlalchemy / alembic / pip access) - `py_compile` of `env.py` and the test file only. The baseline revision `0001` is now in the repo (generated on the user's machine, 24 tables); sandbox still did not run it. `alembic stamp --purge` and `alembic check` flags are from Alembic's documented CLI, UNVERIFIED here.
+
+### 1t) Config section tests + mutation check (Phase 3, D31) - **tests written, NOT run in the assistant sandbox**
+```powershell
+cd backend
+pytest tests/test_client_manufacturers.py tests/test_client_products_config.py -v     # 58 + 33 functions (69 + 38 items expected)
+
+# only when those pass - do the new tests notice deliberate bugs?
+python -m scripts.mutation_d31 --check          # no pytest: every mutation applies exactly once and still compiles
+python -m scripts.mutation_d31                  # baseline, then 31 mutations; prints CAUGHT / SURVIVED per bug (takes a while)
+python -m scripts.mutation_d31 --only M3 P4     # just these ids (python -m scripts.mutation_d31 --list shows them all)
+```
+`tests/test_client_manufacturers.py` = `/api/manufacturers` (+ the two backup / restore pins, A104). `tests/test_client_products_config.py` = only the NEW parts of `/api/products` (`pack_size / mfg_code / hsn_code`, `Medicine already exists.`, `import-codes`); the old `tests/test_client_products.py` is untouched.
+`scripts/mutation_d31.py` edits `app/routers/manufacturers.py` / `app/routers/products.py` one bug at a time, runs the two files above and puts the original back (also on Ctrl+C; a leftover `*.mutbak` is restored at the next start). SURVIVED = a rule no test pins - paste it and the test gets added. Commit your work first anyway.
+> Assistant sandbox: `py_compile`, AST checks (no duplicate names, fixtures resolve, no unused imports) and `mutation_d31.py --check` only. **pytest and the mutation run were never executed** (no pytest / fastapi / sqlalchemy).
