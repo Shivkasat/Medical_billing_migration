@@ -1,5 +1,5 @@
 """
-BUSINESS models — Products, Suppliers, Purchases, Sales, SaleItems,
+BUSINESS models — Products, Suppliers, Manufacturers, Purchases, Sales, SaleItems,
 SalePayments, DraftBills — tenant-aware via TenantMixin.
 These are the PostgreSQL ORM equivalents of the original SQLite tables.
 """
@@ -38,6 +38,27 @@ class Supplier(Base, TenantMixin):
     gst_number     = Column(String(30))
     notes          = Column(Text)
     created_at     = Column(DateTime(timezone=True), default=_now)
+
+
+class Manufacturer(Base, TenantMixin):
+    """Lookup list of manufacturers (code like "ALM" = Alkem). Config section; migration 0003.
+
+    NOT linked by a foreign key: products.mfg_code / purchases.mfg_code stay plain strings (Config plan F2), so
+    purchases/bulk, backup export and old data are untouched. `code` is stored UPPER-case, unique per shop.
+    """
+    __tablename__ = "manufacturers"
+
+    id             = Column(Integer, primary_key=True)
+    code           = Column(String(40), nullable=False)
+    name           = Column(String(200), nullable=False)
+    contact_person = Column(String(120))
+    mobile         = Column(String(20))
+    address        = Column(Text)
+    gst_number     = Column(String(30))
+    notes          = Column(Text)
+    created_at     = Column(DateTime(timezone=True), default=_now)
+
+    __table_args__ = (UniqueConstraint("client_id", "code", name="uq_manufacturer_code_per_client"),)
 
 
 class Product(Base, TenantMixin):

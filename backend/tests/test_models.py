@@ -3,8 +3,8 @@ from sqlalchemy.orm import configure_mappers
 
 from app.database import Base
 
-# Derived from the ORIGINAL Flask model files (__tablename__ values) — 24 tables.
-EXPECTED_TABLES = set("broadcasts,clients,draft_bills,payments,permissions,platform_audit_logs,product_batches,products,purchase_returns,purchases,return_handoffs,role_permissions,roles,sale_items,sale_payments,sales,sales_executives,shop_settings,subscription_plans,super_admins,suppliers,support_handoffs,tenant_audit_logs,tenant_users".split(","))
+# Derived from the ORIGINAL Flask model files (__tablename__ values) — 24 tables + `manufacturers` (Config B1, migration 0003) = 25.
+EXPECTED_TABLES = set("broadcasts,clients,draft_bills,manufacturers,payments,permissions,platform_audit_logs,product_batches,products,purchase_returns,purchases,return_handoffs,role_permissions,roles,sale_items,sale_payments,sales,sales_executives,shop_settings,subscription_plans,super_admins,suppliers,support_handoffs,tenant_audit_logs,tenant_users".split(","))
 
 
 def test_mappers_configure():

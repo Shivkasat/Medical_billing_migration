@@ -47,6 +47,7 @@ from app.routers import dashboard as dashboard_router
 from app.routers import drafts as drafts_router
 from app.routers import employees as employees_router
 from app.routers import export as export_router
+from app.routers import manufacturers as manufacturers_router
 from app.routers import products as products_router
 from app.routers import payments as payments_router
 from app.routers import purchases as purchases_router
@@ -231,6 +232,7 @@ def create_app(frontend_dist: Optional[Path] = None) -> FastAPI:
     app.include_router(employees_router.router)   # Step 5a — /api/employees
     app.include_router(roles_router.router)   # Step 5b — /api/roles, /api/roles/{id}/permissions
     app.include_router(sales_exec_router.router)   # Step 6a — /api/sales-exec/* (Sales Executive portal, sales_session cookie)
+    app.include_router(manufacturers_router.router)   # Config B2 — /api/manufacturers
     app.include_router(superadmin_router.router)   # Steps 6b-1 + 6b-2 — /api/superadmin/* (Super Admin portal, sa_session cookie)
 
 

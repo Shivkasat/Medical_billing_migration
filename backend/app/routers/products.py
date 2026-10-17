@@ -32,8 +32,19 @@ Decided differences from Flask (see MIGRATION_TRACKER):
 Kept 1:1 on purpose (D22, default — see tracker): product CREATE writes no audit row (Flask never logged it, K17);
 `stock_qty` is saved straight on the product WITHOUT creating a `product_batches` row; `supplier_id` is not checked
 against the shop's own suppliers; `low_stock_threshold` 0 / blank becomes 5 (`int(x or 5)`); PUT does not touch
-hsn_code / pack_size / mfg_code / latest_batch_no / latest_expiry_date; NaN / Infinity prices pass validation;
+latest_batch_no / latest_expiry_date, and hsn_code / pack_size / mfg_code only when the body carries them (B3 below); NaN / Infinity prices pass validation;
 `{pid:int}` in the path (Flask `<int:pid>`) so a non-numeric id is a plain 404, not a 400.
+
+Config section B3 (NEW, not in Flask - see MIGRATION_TRACKER / config_plan):
+  * POST / PUT now also ACCEPT `pack_size` / `mfg_code` / `hsn_code` (a medicine's defaults). They are applied only when the
+    key is PRESENT in the body (blank string / null clears the column) and never go through `_validate_product`, so the
+    legacy PUT that does not send them (Inventory page) still leaves them alone and POST without them still stores NULL.
+    Lengths are cut to 40 / 40 / 20 like purchases/bulk. `mfg_code` is stored as typed (stripped), NOT upper-cased.
+  * Medicine name unique per shop, case-insensitive after trimming -> 400 "Medicine already exists." Checked on CREATE
+    and on a RENAME that changes the name (ignoring case); a PUT that keeps the name never fails because of an old duplicate.
+    There is NO database constraint (old duplicate rows stay) and purchases/bulk is untouched (it matches by name).
+  * POST /api/products/import-codes (permission `inventory.add`): turns the distinct non-blank `mfg_code` values of this
+    shop's products + purchases into `manufacturers` rows (code UPPER, name = code); codes that already exist are skipped.
 
 NOTE: no `from __future__ import annotations` — keeps FastAPI's dependency/annotation resolution simple.
 """
@@ -42,7 +53,7 @@ import string
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from sqlalchemy import or_
+from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
 
 from app.core.audit import log_tenant_action
@@ -51,7 +62,7 @@ from app.core.deps import ClientContext, get_tenant, require_client, require_per
 from app.core.shop import LOW_STOCK_THRESHOLD
 from app.core.tenancy import TenantScope
 from app.database import get_db
-from app.models.business import Product
+from app.models.business import Manufacturer, Product, Purchase
 
 router = APIRouter(prefix="/api/products", tags=["products"])
 
@@ -103,6 +114,31 @@ def _validate_product(data: dict):
         "low_stock_threshold": low_stock_threshold,
         "supplier_id": supplier_id,
     }, None
+
+
+# Config B3: a medicine's default pack / manufacturer / HSN. field -> max length (same cuts as purchases/bulk).
+_MEDICAL_FIELDS = {"pack_size": 40, "mfg_code": 40, "hsn_code": 20}
+_EXISTS = "Medicine already exists."
+
+
+def _medical_fields(data: dict) -> dict:
+    """Only the keys that are present in the body (see module docstring). Blank / null -> None (clears the column)."""
+    out = {}
+    for key, limit in _MEDICAL_FIELDS.items():
+        if key in data:
+            v = data.get(key)
+            v = "" if v is None else str(v).strip()[:limit]
+            out[key] = v or None
+    return out
+
+
+def _norm_name(name: str) -> str:
+    return (name or "").strip().lower()
+
+
+def _name_taken(t: TenantScope, name: str) -> bool:
+    """Another row of THIS shop with the same name (trimmed, case-insensitive)."""
+    return t.query(Product).filter(func.lower(func.trim(Product.name)) == _norm_name(name)).first() is not None
 
 
 def _prod(p: Product) -> dict:
@@ -165,6 +201,27 @@ def get_product(pid: int, ctx: ClientContext = Depends(require_client), t: Tenan
     return {"success": True, "product": _prod(p)}
 
 
+@router.post("/import-codes")
+def import_manufacturer_codes(
+    ctx: ClientContext = Depends(require_permission("inventory.add")),
+    t: TenantScope = Depends(get_tenant),
+    db: Session = Depends(get_db),
+):
+    """Config F7: seed the manufacturers list from the codes already used on this shop's products / purchases."""
+    seen = {}
+    for model in (Product, Purchase):
+        for (raw,) in t.query(model).with_entities(model.mfg_code).filter(model.mfg_code.isnot(None)).distinct().all():
+            code = (raw or "").strip().upper()[:40]
+            if code:
+                seen.setdefault(code, None)
+    existing = {c for (c,) in t.query(Manufacturer).with_entities(Manufacturer.code).all()}
+    created = sorted(c for c in seen if c not in existing)
+    for code in created:
+        t.create(Manufacturer, code=code, name=code)
+    db.commit()
+    return {"success": True, "created": len(created), "skipped": len(seen) - len(created), "codes": created}
+
+
 @router.post("")
 def add_product(
     data: Any = Depends(lenient_json),
@@ -172,10 +229,13 @@ def add_product(
     t: TenantScope = Depends(get_tenant),
     db: Session = Depends(get_db),
 ):
-    clean, err = _validate_product(_as_dict(data))
+    data = _as_dict(data)
+    clean, err = _validate_product(data)
     if err:
         raise HTTPException(status_code=400, detail=err)
-    p = t.create(Product, **clean)
+    if _name_taken(t, clean["name"]):   # Config B3: new medicine names are unique per shop (old duplicates are left alone)
+        raise HTTPException(status_code=400, detail=_EXISTS)
+    p = t.create(Product, **clean, **_medical_fields(data))
     db.commit()   # no audit row: Flask never logged product creation (K17) — kept 1:1 (D22)
     return {"success": True, "id": p.id}
 
@@ -189,13 +249,19 @@ def update_product(
     t: TenantScope = Depends(get_tenant),
     db: Session = Depends(get_db),
 ):
-    clean, err = _validate_product(_as_dict(data))   # Flask validates BEFORE the id lookup: invalid body + unknown id -> 400, not 404
+    data = _as_dict(data)
+    clean, err = _validate_product(data)   # Flask validates BEFORE the id lookup: invalid body + unknown id -> 400, not 404
     if err:
         raise HTTPException(status_code=400, detail=err)
     p = t.query(Product).filter_by(id=pid).first()
     if not p:
         raise HTTPException(status_code=404, detail="Product not found.")
+    # Config B3: only a RENAME is checked (a different name once trimmed + lower-cased), so an old duplicate row can still be edited.
+    if _norm_name(clean["name"]) != _norm_name(p.name) and _name_taken(t, clean["name"]):
+        raise HTTPException(status_code=400, detail=_EXISTS)
     for k, v in clean.items():
+        setattr(p, k, v)
+    for k, v in _medical_fields(data).items():   # only keys present in the body; Inventory's PUT sends none -> untouched
         setattr(p, k, v)
     log_tenant_action(db, ctx, request, "inventory.edit", f"Updated product '{p.name}' (id={p.id})")   # D20: before commit
     db.commit()

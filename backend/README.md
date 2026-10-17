@@ -294,6 +294,14 @@ python -m alembic upgrade head ; python -m scripts.seed
 # Later, after you change a model:
 python -m alembic revision --autogenerate -m "what changed"    # read the file, then:  python -m alembic upgrade head
 ```
+
+**0003 `manufacturers` (Config B1) on the real Postgres DB** - from `backend\`, venv active:
+```powershell
+.\scripts\upgrade_0003.ps1 -ShowSql      # only prints the SQL (no connection, nothing written)
+.\scripts\upgrade_0003.ps1               # pg_dump backup into backend\backups\ (git-ignored), then alembic upgrade head, current, check, check_models
+.\scripts\upgrade_0003.ps1 -BackupOnly   # backup only
+```
+Expected: `alembic current` = `0003 (head)`, `alembic check` = "No new upgrade operations detected", `check_models` = no differences. UNVERIFIED: the script was written without PowerShell / Postgres in the assistant sandbox.
 `pytest tests/test_migrations.py -v`: config check always runs; the other 2 tests are SKIPPED only if `alembic/versions/` has no revision (the baseline `0001` is now in the repo, so they run) and check one head + `upgrade head` on a temp SQLite file == the models (a model change without a migration fails there). SQLite only: on your Postgres use `alembic check`.
 > **0002 (2026-10-17, hand-written, NOT run):** adds `purchases.supplier_invoice_no`. An existing database must be stamped at `0001` first (backup, then `python -m alembic stamp 0001`), then `python -m alembic upgrade head`; a brand-new database: `python -m alembic upgrade head` then `python -m scripts.seed`.
 > Assistant sandbox: **nothing here was run** (no sqlalchemy / alembic / pip access) - `py_compile` of `env.py` and the test file only. The baseline revision `0001` is now in the repo (generated on the user's machine, 24 tables); sandbox still did not run it. `alembic stamp --purge` and `alembic check` flags are from Alembic's documented CLI, UNVERIFIED here.

@@ -17,3 +17,7 @@ frontend/dist/
 .vscode/
 .idea/
 .DS_Store
+
+# database backups (pg_dump of real data - never commit)
+backups/
+*.dump
