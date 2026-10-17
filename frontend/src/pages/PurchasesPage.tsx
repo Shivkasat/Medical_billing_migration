@@ -7,11 +7,13 @@ import { useProductsAll, useSuppliersAll } from "../lib/queries";
 import { useToastOnError } from "../lib/hooks";
 import Field from "../ui/Field";
 import ProductAutocomplete from "../ui/ProductAutocomplete";
+import PurchaseBillForm from "./PurchaseBillForm";
 import { useToast } from "../ui/Toast";
 
 // Port of the legacy Purchases tab, manual form only (templates/client/index.html): markup L394-L439,
 // JS loadPurchases L1900-L1923, save L1925-L1949. The "Scan Invoice (OCR)" button (L401) is shown but disabled:
-// OCR / bulk entry is deferred (tracker, user decision 2026-10-11) and POST /api/purchases/bulk is not touched.
+// OCR stays deferred (tracker, user decision 2026-10-11). Bill Entry (PurchaseBillForm.tsx, 2026-10-17) is the default form and
+// uses POST /api/purchases/bulk; the old single-item form stays behind the "Single item form" button (it writes an audit row, bulk does not - D23).
 interface Purchase {
   id: number;
   product_id: number | null;
@@ -22,6 +24,9 @@ interface Purchase {
   date: string | null;
   batch_no: string | null;
   expiry_date: string | null;
+  free_qty?: number | null;
+  discount_percent?: number | null;
+  supplier_invoice_no?: string | null;
 }
 
 interface FormState {
@@ -53,6 +58,7 @@ export default function PurchasesPage() {
   const [productText, setProductText] = useState("");
   const [productId, setProductId] = useState<number | null>(null);
   const [saving, setSaving] = useState(false);
+  const [mode, setMode] = useState<"bill" | "single">("bill");
 
   const set = (k: keyof FormState) => (e: { target: { value: string } }) => setForm((f) => ({ ...f, [k]: e.target.value }));
   const supplierName = (id: number | null) => suppliers.data?.suppliers.find((s) => s.id === id)?.agency_name;
@@ -101,20 +107,28 @@ export default function PurchasesPage() {
   return (
     <div className="row g-3">
       {can("purchase.create") && (
-        <div className="col-12 col-lg-5">
+        <div className={mode === "bill" ? "col-12" : "col-12 col-lg-6"}>
           <div className="card-s p-3">
             <div className="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
-              <h6 className="fw-bold mb-0">Add Purchase</h6>
-              <button
-                type="button"
-                className="btn btn-sm"
-                style={{ color: "#7c3aed", borderColor: "#7c3aed" }}
-                disabled
-                title="OCR scan abhi nahi bana (deferred)"
-              >
-                Scan Invoice (OCR)
-              </button>
+              <h6 className="fw-bold mb-0">{mode === "bill" ? "Bill Entry (wholesaler bill, many items)" : "Add Purchase (single item)"}</h6>
+              <div className="d-flex gap-2">
+                <button type="button" className="btn btn-sm btn-outline-secondary" onClick={() => setMode(mode === "bill" ? "single" : "bill")}>
+                  {mode === "bill" ? "Single item form" : "Bill Entry"}
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  style={{ color: "#7c3aed", borderColor: "#7c3aed" }}
+                  disabled
+                  title="OCR scan abhi nahi bana (deferred)"
+                >
+                  Scan Invoice (OCR)
+                </button>
+              </div>
             </div>
+            {mode === "bill" ? (
+              <PurchaseBillForm products={products.data?.products ?? []} suppliers={suppliers.data?.suppliers ?? []} purchases={rows ?? []} />
+            ) : (
             <form onSubmit={(e) => e.preventDefault()}>
               <div className="mb-2">
                 <label className="form-label">Product *</label>
@@ -154,10 +168,11 @@ export default function PurchasesPage() {
                 Save &amp; Update Stock
               </button>
             </form>
+            )}
           </div>
         </div>
       )}
-      <div className="col-12 col-lg-7">
+      <div className="col-12">
         <div className="card-s p-3">
           <h6 className="fw-bold mb-3">Purchase History</h6>
           <div className="table-responsive">
@@ -165,12 +180,15 @@ export default function PurchasesPage() {
               <thead>
                 <tr>
                   <th>Date</th>
+                  <th>Bill No</th>
                   <th>Product</th>
                   <th>Batch</th>
                   <th>Expiry</th>
                   <th>Supplier</th>
                   <th>Qty</th>
+                  <th>Free</th>
                   <th>Cost</th>
+                  <th>Disc %</th>
                   <th>Total</th>
                 </tr>
               </thead>
@@ -179,6 +197,9 @@ export default function PurchasesPage() {
                   <tr key={ph.id}>
                     <td>
                       <small>{ph.date}</small>
+                    </td>
+                    <td>
+                      <small>{ph.supplier_invoice_no || "-"}</small>
                     </td>
                     <td className="fw-semibold">{ph.product_name}</td>
                     <td>
@@ -195,8 +216,10 @@ export default function PurchasesPage() {
                       <small>{supplierName(ph.supplier_id) ?? "-"}</small>
                     </td>
                     <td>{ph.quantity}</td>
+                    <td>{ph.free_qty || 0}</td>
                     <td>{fc(ph.purchase_cost)}</td>
-                    <td>{fc((ph.purchase_cost || 0) * (ph.quantity || 0))}</td>
+                    <td>{ph.discount_percent || 0}</td>
+                    <td>{fc((ph.purchase_cost || 0) * (ph.quantity || 0) * (1 - (ph.discount_percent || 0) / 100))}</td>
                   </tr>
                 ))}
               </tbody>

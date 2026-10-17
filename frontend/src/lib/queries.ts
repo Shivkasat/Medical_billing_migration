@@ -30,6 +30,10 @@ export interface Product {
   low_stock_threshold: number | null;
   supplier_id: number | null;
   created_at: string | null;
+  // medical fields (the API sends them; the Bill Entry screen reads them, never shows hsn_code)
+  hsn_code?: string | null;
+  pack_size?: string | null;
+  mfg_code?: string | null;
 }
 
 export const suppliersAllKey = ["suppliers", "list", ""] as const;

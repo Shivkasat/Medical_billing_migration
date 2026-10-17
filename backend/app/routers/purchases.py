@@ -89,6 +89,7 @@ def _purch(r: Purchase) -> dict:
         "discount_percent": r.discount_percent or 0,
         "gst_percent": r.gst_percent or 0,
         "mrp": r.mrp,
+        "supplier_invoice_no": r.supplier_invoice_no,
     }
 
 
@@ -252,6 +253,8 @@ def add_purchase_bulk(
         raise HTTPException(status_code=400, detail="Invalid date.")
 
     source = (data.get("source") or "").strip()  # e.g. "ocr_invoice_scan"
+    # Optional: the wholesaler's own bill number, stored on every line of this bill (Bill Entry screen).
+    invoice_no = str(data.get("invoice_no") or "").strip()[:60]
     saved = []
 
     for idx, raw in enumerate(items):
@@ -351,6 +354,7 @@ def add_purchase_bulk(
             discount_percent=discount_percent,
             gst_percent=item_gst_percent,
             mrp=mrp,
+            supplier_invoice_no=invoice_no or None,
         )
         # Billed quantity AND free quantity both add to physical stock.
         prod.stock_qty += quantity + free_qty

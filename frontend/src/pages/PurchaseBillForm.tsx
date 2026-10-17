@@ -1,0 +1,368 @@
+import { useMemo, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { api, errorMessage } from "../lib/api";
+import { fc, r2, todayStr } from "../lib/format";
+import type { Product, Supplier } from "../lib/queries";
+import { useToast } from "../ui/Toast";
+
+// Bill Entry: one screen = one wholesaler bill (many lines), saved with POST /api/purchases/bulk (existing endpoint:
+// stock += qty + free, batch row per line, unknown item name = new product). Columns follow the printed bill:
+// MRP | Item | Pack | Mfg | Batch | Exp | GST | Qty | Free | Rate | %Disc | Amount. HSN is NOT shown (the DB keeps it).
+// Money rules (checked against 4 sample bills): line Amount = Qty x Rate (before discount); the %Disc is taken off at the
+// bottom; GST is charged on the discounted amount. A bill-level "Cash Disc %" (printed by some wholesalers) is folded
+// into every line's saved discount_percent.
+
+interface Line {
+  key: number;
+  text: string;
+  productId: number | null;
+  hsn: string; // hidden: copied from a picked product, sent along, never displayed
+  mrp: string;
+  pack: string;
+  mfg: string;
+  batch: string;
+  exp: string;
+  gst: string;
+  qty: string;
+  free: string;
+  rate: string;
+  disc: string;
+}
+
+interface ExistingPurchase {
+  supplier_id: number | null;
+  supplier_invoice_no?: string | null;
+}
+
+const COLS = ["mrp", "item", "pack", "mfg", "batch", "exp", "gst", "qty", "free", "rate", "disc"] as const;
+type Col = (typeof COLS)[number];
+
+let nextKey = 1;
+const blankLine = (): Line => ({
+  key: nextKey++,
+  text: "",
+  productId: null,
+  hsn: "",
+  mrp: "",
+  pack: "",
+  mfg: "",
+  batch: "",
+  exp: "",
+  gst: "",
+  qty: "",
+  free: "",
+  rate: "",
+  disc: "",
+});
+const blankLines = (n: number): Line[] => Array.from({ length: n }, blankLine);
+
+const num = (s: string): number => {
+  const n = parseFloat(s);
+  return Number.isFinite(n) ? n : 0;
+};
+const isBlankLine = (l: Line): boolean => !l.text.trim() && !l.qty.trim() && !l.rate.trim() && !l.batch.trim();
+const expOk = (s: string): boolean => !s.trim() || /^(0?[1-9]|1[0-2])\/(\d{2}|\d{4})$/.test(s.trim()) || /^\d{4}-\d{2}-\d{2}$/.test(s.trim());
+
+const WIDTH: Record<Col, number> = { mrp: 78, item: 230, pack: 74, mfg: 66, batch: 104, exp: 74, gst: 62, qty: 62, free: 58, rate: 84, disc: 66 };
+const PLACEHOLDER: Partial<Record<Col, string>> = { exp: "MM/YY", gst: "%", disc: "%" };
+
+export default function PurchaseBillForm({
+  products,
+  suppliers,
+  purchases,
+}: {
+  products: readonly Product[];
+  suppliers: readonly Supplier[];
+  purchases: readonly ExistingPurchase[];
+}) {
+  const toast = useToast();
+  const queryClient = useQueryClient();
+
+  const [supplierId, setSupplierId] = useState("");
+  const [invoiceNo, setInvoiceNo] = useState("");
+  const [date, setDate] = useState(todayStr());
+  const [billDisc, setBillDisc] = useState("");
+  const [printedTotal, setPrintedTotal] = useState("");
+  const [lines, setLines] = useState<Line[]>(() => blankLines(6));
+  const [saving, setSaving] = useState(false);
+
+  const byName = useMemo(() => {
+    const m = new Map<string, Product>();
+    for (const p of products) m.set(p.name.trim().toLowerCase(), p);
+    return m;
+  }, [products]);
+
+  function patch(key: number, changes: Partial<Line>) {
+    setLines((ls) => ls.map((l) => (l.key === key ? { ...l, ...changes } : l)));
+  }
+
+  function onField(l: Line, col: Col, value: string) {
+    if (col !== "item") {
+      patch(l.key, { [col]: value } as Partial<Line>);
+      return;
+    }
+    // Item name: an exact (case-insensitive) match of an existing product links it and pre-fills the EMPTY cells.
+    const p = byName.get(value.trim().toLowerCase());
+    if (!p) {
+      patch(l.key, { text: value, productId: null });
+      return;
+    }
+    patch(l.key, {
+      text: value,
+      productId: p.id,
+      hsn: p.hsn_code || "",
+      pack: l.pack || p.pack_size || "",
+      mfg: l.mfg || p.mfg_code || "",
+      gst: l.gst || (p.gst_percent ? String(p.gst_percent) : ""),
+      rate: l.rate || (p.purchase_price ? String(p.purchase_price) : ""),
+    });
+  }
+
+  function focusCell(row: number, col: Col) {
+    window.setTimeout(() => document.querySelector<HTMLInputElement>(`[data-cell="${row}-${col}"]`)?.focus(), 0);
+  }
+
+  function onKeyDown(e: React.KeyboardEvent<HTMLInputElement>, row: number, col: Col) {
+    if (e.key !== "Enter") return;
+    e.preventDefault();
+    if (row === lines.length - 1) setLines((ls) => [...ls, blankLine()]);
+    focusCell(row + 1, col); // Enter = same column, next row
+  }
+
+  // ---- totals (same order as the printed bill) ----
+  const billDiscPct = Math.min(Math.max(num(billDisc), 0), 100);
+  const calc = useMemo(() => {
+    let items = 0;
+    let lineDisc = 0;
+    let cashDisc = 0;
+    let taxable = 0;
+    let gst = 0;
+    let qty = 0;
+    let free = 0;
+    let count = 0;
+    for (const l of lines) {
+      if (isBlankLine(l)) continue;
+      const gross = num(l.qty) * num(l.rate);
+      const afterLine = gross * (1 - Math.min(Math.max(num(l.disc), 0), 100) / 100);
+      const afterAll = afterLine * (1 - billDiscPct / 100);
+      items += gross;
+      lineDisc += gross - afterLine;
+      cashDisc += afterLine - afterAll;
+      taxable += afterAll;
+      gst += (afterAll * num(l.gst)) / 100;
+      qty += num(l.qty);
+      free += num(l.free);
+      count += 1;
+    }
+    const net = taxable + gst;
+    return { items, lineDisc, cashDisc, taxable, gst, net, rounded: Math.round(net), count, qty, free };
+  }, [lines, billDiscPct]);
+
+  const printed = num(printedTotal);
+  const diff = printed ? r2(calc.rounded - printed) : 0;
+
+  async function onSave() {
+    const used = lines.map((l, i) => ({ l, n: i + 1 })).filter(({ l }) => !isBlankLine(l));
+    if (used.length === 0) {
+      toast("Koi item nahi bhara.", "error");
+      return;
+    }
+    for (const { l, n } of used) {
+      if (!l.text.trim()) return void toast(`Row ${n}: item ka naam daalo.`, "error");
+      if (num(l.qty) <= 0 || !Number.isInteger(num(l.qty))) return void toast(`Row ${n}: Qty poora number > 0 hona chahiye.`, "error");
+      if (num(l.rate) < 0) return void toast(`Row ${n}: Rate negative nahi ho sakta.`, "error");
+      if (num(l.free) < 0 || !Number.isInteger(num(l.free))) return void toast(`Row ${n}: Free poora number hona chahiye.`, "error");
+      if (!expOk(l.exp)) return void toast(`Row ${n}: Exp aise likho: 12/28 (MM/YY).`, "error");
+    }
+    const inv = invoiceNo.trim();
+    if (inv && purchases.some((p) => (p.supplier_invoice_no || "").toLowerCase() === inv.toLowerCase() && String(p.supplier_id ?? "") === supplierId)) {
+      if (!window.confirm(`Invoice "${inv}" is supplier ke saath pehle se save hai. Phir bhi save karein?`)) return;
+    }
+    if (printed && Math.abs(diff) > 1 && !window.confirm(`Bill ka total ${fc(printed)} hai par yahan ${fc(calc.rounded)} aaya (fark ${fc(Math.abs(diff))}). Phir bhi save karein?`)) return;
+
+    setSaving(true);
+    try {
+      const res = await api.post<{ message?: string; new_products?: number }>("/api/purchases/bulk", {
+        supplier_id: supplierId || null,
+        date: date || todayStr(),
+        invoice_no: inv,
+        source: "bill_entry",
+        items: used.map(({ l }) => {
+          const eff = 100 - ((100 - Math.min(Math.max(num(l.disc), 0), 100)) * (100 - billDiscPct)) / 100;
+          return {
+            product_id: l.productId,
+            name: l.text.trim(),
+            quantity: Math.round(num(l.qty)),
+            free_qty: Math.round(num(l.free)),
+            purchase_cost: num(l.rate),
+            discount_percent: r2(eff),
+            gst_percent: num(l.gst),
+            mrp: l.mrp.trim() || null,
+            batch_no: l.batch.trim(),
+            expiry_date: l.exp.trim(),
+            pack_size: l.pack.trim(),
+            mfg_code: l.mfg.trim(),
+            hsn_code: l.hsn,
+          };
+        }),
+      });
+      toast(res.message || "Bill saved & stock updated.");
+      if (res.new_products) toast(`${res.new_products} naya product ban gaya (selling price Products mein set karo).`);
+      setInvoiceNo("");
+      setBillDisc("");
+      setPrintedTotal("");
+      setLines(blankLines(6));
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["products"] }),
+        queryClient.invalidateQueries({ queryKey: ["purchases"] }),
+      ]);
+    } catch (err) {
+      toast(errorMessage(err), "error"); // all-or-nothing: on an error nothing was saved, the rows stay as typed
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  const cell = { fontSize: ".85rem", padding: "2px 4px" } as const;
+  const head = { fontSize: ".75rem", whiteSpace: "nowrap" } as const;
+
+  return (
+    <div>
+      <div className="row g-2 mb-3">
+        <div className="col-12 col-md-4">
+          <label className="form-label" htmlFor="billSupplier">Supplier</label>
+          <select id="billSupplier" className="form-select" value={supplierId} onChange={(e) => setSupplierId(e.target.value)}>
+            <option value="">-- No Supplier --</option>
+            {suppliers.map((s) => (
+              <option key={s.id} value={String(s.id)}>
+                {s.agency_name}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div className="col-6 col-md-2">
+          <label className="form-label" htmlFor="billInvNo">Bill / Inv No</label>
+          <input id="billInvNo" className="form-control" placeholder="e.g. H2893" value={invoiceNo} onChange={(e) => setInvoiceNo(e.target.value)} />
+        </div>
+        <div className="col-6 col-md-2">
+          <label className="form-label" htmlFor="billDate">Bill Date</label>
+          <input id="billDate" type="date" className="form-control" value={date} onChange={(e) => setDate(e.target.value)} />
+        </div>
+        <div className="col-6 col-md-2">
+          <label className="form-label" htmlFor="billCashDisc" title="Sirf agar bill ke neeche 'Less Cash Disc' hai">Cash Disc % (bill)</label>
+          <input id="billCashDisc" type="number" min="0" max="100" step="0.01" className="form-control" placeholder="optional" value={billDisc} onChange={(e) => setBillDisc(e.target.value)} />
+        </div>
+        <div className="col-6 col-md-2">
+          <label className="form-label" htmlFor="billPrinted" title="Bill par chhapa Net Payable — match check ke liye, save nahi hota">Bill Total ₹ (check)</label>
+          <input id="billPrinted" type="number" min="0" step="0.01" className="form-control" placeholder="optional" value={printedTotal} onChange={(e) => setPrintedTotal(e.target.value)} />
+        </div>
+      </div>
+
+      <datalist id="billProducts">
+        {products.map((p) => (
+          <option key={p.id} value={p.name} />
+        ))}
+      </datalist>
+
+      <div style={{ overflowX: "auto" }}>
+        <table className="table table-sm align-middle mb-2" style={{ minWidth: 1130 }}>
+          <thead>
+            <tr style={head}>
+              <th style={{ width: 28 }}>#</th>
+              <th>MRP</th>
+              <th>Item Description</th>
+              <th>Pack</th>
+              <th>Mfg</th>
+              <th>Batch</th>
+              <th>Exp</th>
+              <th>GST%</th>
+              <th>Qty</th>
+              <th>Free</th>
+              <th>Rate</th>
+              <th>%Disc</th>
+              <th className="text-end">Amount</th>
+              <th style={{ width: 28 }} />
+            </tr>
+          </thead>
+          <tbody>
+            {lines.map((l, i) => {
+              const isNew = !!l.text.trim() && l.productId === null;
+              return (
+                <tr key={l.key}>
+                  <td style={cell} className="text-muted">{i + 1}</td>
+                  {COLS.map((col) => {
+                    const value = col === "item" ? l.text : (l[col] as string);
+                    const numeric = col !== "item" && col !== "pack" && col !== "mfg" && col !== "batch" && col !== "exp";
+                    return (
+                      <td key={col} style={cell}>
+                        <input
+                          className="form-control form-control-sm"
+                          style={{ width: WIDTH[col], minWidth: WIDTH[col] }}
+                          data-cell={`${i}-${col}`}
+                          list={col === "item" ? "billProducts" : undefined}
+                          type={numeric ? "number" : "text"}
+                          min={numeric ? "0" : undefined}
+                          step={numeric ? (col === "qty" || col === "free" ? "1" : "0.01") : undefined}
+                          placeholder={PLACEHOLDER[col]}
+                          autoComplete="off"
+                          value={value}
+                          onChange={(e) => onField(l, col, e.target.value)}
+                          onKeyDown={(e) => onKeyDown(e, i, col)}
+                        />
+                        {col === "item" && isNew && <small className="text-success">naya product banega</small>}
+                      </td>
+                    );
+                  })}
+                  <td className="text-end fw-semibold" style={cell}>
+                    {num(l.qty) && num(l.rate) ? fc(num(l.qty) * num(l.rate)) : ""}
+                  </td>
+                  <td style={cell}>
+                    <button type="button" className="btn btn-sm btn-link text-danger p-0" title="Row hatao" onClick={() => setLines((ls) => (ls.length > 1 ? ls.filter((x) => x.key !== l.key) : blankLines(1)))}>
+                      ✕
+                    </button>
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+
+      <div className="d-flex flex-wrap gap-3 justify-content-between align-items-start">
+        <div>
+          <button type="button" className="btn btn-outline-secondary btn-sm me-2" onClick={() => setLines((ls) => [...ls, blankLine()])}>
+            + Row
+          </button>
+          <button type="button" className="btn btn-outline-secondary btn-sm" onClick={() => setLines(blankLines(6))} disabled={saving}>
+            Clear
+          </button>
+          <div className="text-muted small mt-2">
+            Enter = neeche wali row ka wahi column. Exp: 12/28. Naam list se chuno to product link hota hai, warna naya product banta hai.
+            <br />
+            Qty ya Free hi stock mein judta hai (Qty + Free). Rate = bill ka rate; %Disc neeche se ghatta hai, GST discount ke baad lagta hai.
+          </div>
+        </div>
+        <table className="table table-sm mb-0" style={{ maxWidth: 330 }}>
+          <tbody>
+            <tr><td>Items / Qty / Free</td><td className="text-end">{calc.count} / {calc.qty} / {calc.free}</td></tr>
+            <tr><td>Total</td><td className="text-end">{fc(calc.items)}</td></tr>
+            <tr><td>Less Discount</td><td className="text-end">{fc(calc.lineDisc + calc.cashDisc)}</td></tr>
+            <tr><td>Taxable</td><td className="text-end">{fc(calc.taxable)}</td></tr>
+            <tr><td>GST</td><td className="text-end">{fc(calc.gst)}</td></tr>
+            <tr className="fw-bold"><td>Net Payable (rounded)</td><td className="text-end">{fc(calc.rounded)}</td></tr>
+            {printed > 0 && (
+              <tr className={Math.abs(diff) <= 1 ? "text-success" : "text-danger"}>
+                <td>Bill se match</td>
+                <td className="text-end">{Math.abs(diff) <= 1 ? "✓ match" : `fark ${fc(Math.abs(diff))}`}</td>
+              </tr>
+            )}
+          </tbody>
+        </table>
+      </div>
+
+      <button type="button" className="btn btn-brand w-100 mt-3" onClick={onSave} disabled={saving}>
+        Save Bill &amp; Update Stock
+      </button>
+    </div>
+  );
+}

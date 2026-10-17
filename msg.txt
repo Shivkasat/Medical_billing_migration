@@ -1,10 +1,8 @@
-migrate(step-10d + K39 / 11a): docs cleanup (no Flask file in repo) + Alembic scaffolding in backend/ (baseline not generated yet)
+feat(purchases): Bill Entry grid for wholesaler bills + purchases.supplier_invoice_no (migration 0002)
 
-- Flask removal (10d): nothing to delete - git ls-files shows no wsgi.py / app/ / config.py / migrations/ / root requirements.txt (old Flask app = separate local billing_app_full); docs only: MIGRATION_README.md, backend/README.md + frontend/README.md (seed.py -> python -m scripts.seed), backend/app/main.py docstring line
-- K39 / 11a (Option A): backend/alembic.ini (no URL), backend/alembic/env.py (Base.metadata, URL from sqlalchemy.url option or settings.database_url), alembic/script.py.mako, alembic/versions/.gitkeep, backend/scripts/generate_baseline.ps1 (empty scratch SQLite, no real DB, no stamp), backend/README.md section 1s
-- The 3 old Flask revisions are retired, not copied: they never created the base tables (only ALTERs + product_batches / purchase_returns); the history will start with ONE baseline 0001 generated from the models on the user's machine
-- Tracker: 10d done (docs only), new row 11a, Pre-go-live checklist, cc880d2 row + user-machine results (e2e_live 7/7, launcher port 8000 + CSS ok -> K38 confirmed), A98 / K38 accept
-- PROJECT_DOCS: Changelog (#11, #12), K38 confirmed, K39 (High), A99, section 8.1
-- Tests: +3 in tests/test_migrations.py (config check always; single head + upgrade head == models skip until 0001 exists), run: NOT run (sandbox has no fastapi / sqlalchemy / alembic / pip; py_compile + grep / diff only); user's own run of the 3 pytest files was not reported
-Decisions: none new; D16-D30 unchanged; seed.py / models / any database untouched; K36 / K37 / A97 / favicon still open; 10c+ load-test line unchanged
-Docs: PROJECT_DOCS.md changelog + MIGRATION_TRACKER.md
+- Frontend: new pages/PurchaseBillForm.tsx (MRP | Item | Pack | Mfg | Batch | Exp | GST | Qty | Free | Rate | %Disc | Amount; header Supplier / Bill No / Date / Cash Disc % / printed-total check; totals like the bill; HSN stored but not shown); PurchasesPage: Bill Entry is the default, old single form behind a button, history shows Bill No / Free / Disc % / net total
+- Backend: Purchase.supplier_invoice_no (String 60, nullable) + hand-written alembic 0002; _purch returns the key; bulk accepts optional invoice_no (rest of bulk and D23 unchanged)
+- Existing test touched: test_client_purchases.py PSHAPE +supplier_invoice_no (exact key-set check); no new tests (later)
+- Docs (same push): table count 23 -> 24 (22 of 24 not in old revisions), pending-commit rows -> cc880d2 / 805e084, K39 text no longer says 0001 is missing
+- NOT run: pytest, alembic, npm typecheck / build, browser. Existing DB: stamp 0001 (after backup) then upgrade head
+Decisions: none new; D16-D30, seed.py, any database, OCR deferred, 10c+ line untouched

@@ -94,6 +94,7 @@ class Purchase(Base, TenantMixin):
     discount_percent  = Column(Float, default=0)
     gst_percent       = Column(Float, default=0)
     mrp               = Column(Float)   # printed MRP on the wholesaler's invoice
+    supplier_invoice_no = Column(String(60))   # wholesaler's own bill number (e.g. "H2893"); same value on every line of one bill
 
     # Links this purchase line to the batch-tracking row it fed stock into
     # (nullable so old rows created before batch tracking existed stay valid).
