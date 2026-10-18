@@ -116,6 +116,13 @@ function InvoiceBody({ d }: { d: InvoiceData }) {
           <strong>Customer:</strong> {s.customer_name || "Walk-in"}
           <br />
           <strong>Phone:</strong> {s.customer_phone || "-"}
+          {s.doctor_name && (
+            <>
+              <br />
+              <strong>Doctor:</strong> {s.doctor_name}
+              {s.doctor_reg_no ? ` (Reg. ${s.doctor_reg_no})` : ""}
+            </>
+          )}
         </div>
       </div>
       <table className="table table-sm table-bordered mt-2">

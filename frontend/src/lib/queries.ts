@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { api } from "./api";
+import type { Customer } from "./sales";
 
 // Shared, cached lists (the legacy page kept them in the globals `suppliersCache` / `productsCache`).
 // Screens that change data invalidate the key prefix (["suppliers"], ["products"]) — the legacy "cache = []".
@@ -53,6 +54,29 @@ export const manufacturersAllKey = ["manufacturers", "list", ""] as const;
 
 export function useManufacturersAll() {
   return useQuery({ queryKey: manufacturersAllKey, queryFn: () => api.get<{ manufacturers: Manufacturer[] }>("/api/manufacturers") });
+}
+
+// Config section (D34): doctors (routers/doctors.py) and the merged customer list (routers/customer_records.py).
+export interface Doctor {
+  id: number;
+  name: string;
+  registration_no: string | null;
+  mobile: string | null;
+  address: string | null;
+  notes: string | null;
+  created_at: string | null;
+}
+
+export const doctorsAllKey = ["doctors", "list", ""] as const;
+export const mergedCustomersKey = ["customers", "merged"] as const;
+
+export function useDoctorsAll() {
+  return useQuery({ queryKey: doctorsAllKey, queryFn: () => api.get<{ doctors: Doctor[] }>("/api/doctors") });
+}
+
+// Saved customers + customers made by bills, one list (fold by phone, see backend). Same list feeds Ledger, Config and Billing type-ahead.
+export function useMergedCustomers() {
+  return useQuery({ queryKey: mergedCustomersKey, queryFn: () => api.get<{ customers: Customer[] }>("/api/customers/merged") });
 }
 
 export const suppliersAllKey = ["suppliers", "list", ""] as const;

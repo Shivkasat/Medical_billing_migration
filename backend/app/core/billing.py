@@ -47,6 +47,7 @@ def _sale(s: Sale) -> dict:
         "id": s.id, "invoice_no": s.invoice_no,
         "sale_date": s.sale_date.isoformat() if s.sale_date else None,
         "customer_name": s.customer_name, "customer_phone": s.customer_phone,
+        "doctor_name": s.doctor_name, "doctor_reg_no": s.doctor_reg_no,
         "subtotal": s.subtotal, "discount": s.discount,
         "discount_type": s.discount_type, "discount_value": s.discount_value,
         "gst_percent": s.gst_percent, "gst_amount": s.gst_amount,

@@ -4,11 +4,12 @@ import { useLocation, useNavigate } from "react-router-dom";
 import { api, errorMessage } from "../lib/api";
 import { fc, r2 } from "../lib/format";
 import { useDebounced, useToastOnError } from "../lib/hooks";
-import { useProductsAll, type Product } from "../lib/queries";
-import type { DraftBill, InvoiceData } from "../lib/sales";
+import { useDoctorsAll, useMergedCustomers, useProductsAll, type Doctor, type Product } from "../lib/queries";
+import type { Customer, DraftBill, InvoiceData } from "../lib/sales";
 import InvoiceModal from "../ui/InvoiceModal";
 import Modal from "../ui/Modal";
 import ProductAutocomplete from "../ui/ProductAutocomplete";
+import TypeAhead from "../ui/TypeAhead";
 import { useToast } from "../ui/Toast";
 
 // Port of the legacy Billing / POS tab (templates/client/index.html: markup L199-L334, JS L1061-L1140 init / barcode,
@@ -53,10 +54,15 @@ export default function BillingPage() {
   const drafts = useQuery({ queryKey: ["drafts"], queryFn: () => api.get<{ drafts: DraftBill[] }>("/api/drafts") });
   const draftCount = drafts.data?.drafts.length ?? 0;
   const list: Product[] = products.data?.products ?? [];
+  // D34: type-ahead lists (saved + bill-made customers, doctors). Free text stays allowed, so bills still make customers exactly as before.
+  const customerList: Customer[] = useMergedCustomers().data?.customers ?? [];
+  const doctorList: Doctor[] = useDoctorsAll().data?.doctors ?? [];
 
   const [items, setItems] = useState<BillItem[]>([]);
   const [custName, setCustName] = useState("");
   const [custPhone, setCustPhone] = useState("");
+  const [docName, setDocName] = useState("");   // D34 - optional doctor on the bill (not kept by Hold / drafts)
+  const [docReg, setDocReg] = useState("");
   const [discount, setDiscount] = useState("0");
   const [discountType, setDiscountType] = useState("amount");
   const [gst, setGst] = useState("0");
@@ -117,6 +123,8 @@ export default function BillingPage() {
     setSplits([]);
     setCustName("");
     setCustPhone("");
+    setDocName("");
+    setDocReg("");
     setDiscount("0");
     setGst("0");
     setDiscountType("amount");
@@ -187,6 +195,8 @@ export default function BillingPage() {
       const d = await api.post<{ sale_id: number; invoice_no: string }>("/api/sales", {
         customer_name: custName.trim(),
         customer_phone: custPhone.trim(),
+        doctor_name: docName.trim(),
+        doctor_reg_no: docReg.trim(),
         discount_type: discountType,
         discount_value: dv,
         gst_percent: gstPct,
@@ -283,6 +293,8 @@ export default function BillingPage() {
       setItems(next);
       setCustName(d.sale.customer_name || "");
       setCustPhone(d.sale.customer_phone || "");
+      setDocName(d.sale.doctor_name || "");
+      setDocReg(d.sale.doctor_reg_no || "");
       setGst(String(d.sale.gst_percent || 0));
       setDiscountType(d.sale.discount_type || "amount");
       setDiscount(String(d.sale.discount_value || 0));
@@ -336,11 +348,67 @@ export default function BillingPage() {
             <div className="row g-2 mb-3">
               <div className="col-6">
                 <label className="form-label" htmlFor="custName">Customer Name</label>
-                <input className="form-control" id="custName" placeholder="Walk-in Customer" value={custName} onChange={(e) => setCustName(e.target.value)} />
+                <TypeAhead<Customer>
+                  id="custName"
+                  className="form-control"
+                  placeholder="Walk-in Customer"
+                  items={customerList}
+                  keysOf={(c) => [c.customer_name, c.customer_phone || ""]}
+                  labelOf={(c) => c.customer_name}
+                  hintOf={(c) => c.customer_phone || ""}
+                  rowKey={(c) => `${c.id ?? "b"}|${c.customer_phone ?? ""}|${c.customer_name}`}
+                  text={custName}
+                  onText={setCustName}
+                  onPick={(c) => {
+                    setCustName(c.customer_name);
+                    setCustPhone(c.customer_phone || "");
+                  }}
+                />
               </div>
               <div className="col-6">
                 <label className="form-label" htmlFor="custPhone">Phone</label>
-                <input className="form-control" id="custPhone" placeholder="10-digit" value={custPhone} onChange={(e) => setCustPhone(e.target.value)} />
+                <TypeAhead<Customer>
+                  id="custPhone"
+                  className="form-control"
+                  placeholder="10-digit"
+                  items={customerList.filter((c) => c.customer_phone)}
+                  keysOf={(c) => [c.customer_phone || "", c.customer_name]}
+                  labelOf={(c) => c.customer_phone || ""}
+                  hintOf={(c) => c.customer_name}
+                  rowKey={(c) => `${c.id ?? "b"}|${c.customer_phone ?? ""}|${c.customer_name}`}
+                  text={custPhone}
+                  onText={setCustPhone}
+                  onPick={(c) => {
+                    setCustPhone(c.customer_phone || "");
+                    setCustName(c.customer_name);
+                  }}
+                />
+              </div>
+            </div>
+
+            <div className="row g-2 mb-3">
+              <div className="col-8">
+                <label className="form-label" htmlFor="docName">Doctor</label>
+                <TypeAhead<Doctor>
+                  id="docName"
+                  className="form-control"
+                  placeholder="Optional"
+                  items={doctorList}
+                  keysOf={(d) => [d.name, d.registration_no || ""]}
+                  labelOf={(d) => d.name}
+                  hintOf={(d) => d.registration_no || ""}
+                  rowKey={(d) => d.id}
+                  text={docName}
+                  onText={setDocName}
+                  onPick={(d) => {
+                    setDocName(d.name);
+                    setDocReg(d.registration_no || "");
+                  }}
+                />
+              </div>
+              <div className="col-4">
+                <label className="form-label" htmlFor="docReg">Reg. No.</label>
+                <input className="form-control" id="docReg" placeholder="Optional" value={docReg} onChange={(e) => setDocReg(e.target.value)} />
               </div>
             </div>
 

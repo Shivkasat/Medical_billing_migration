@@ -61,6 +61,40 @@ class Manufacturer(Base, TenantMixin):
     __table_args__ = (UniqueConstraint("client_id", "code", name="uq_manufacturer_code_per_client"),)
 
 
+class Customer(Base, TenantMixin):
+    """Customers saved from Config (migration 0004). Customers made by bills (sales.customer_name / customer_phone) stay as
+    they are - they are derived, not stored here. NOT linked by a foreign key: sales / drafts keep plain name + phone strings.
+    `mobile` is required, stored as typed (trimmed only - ledger matches the exact string) and unique per shop.
+    """
+    __tablename__ = "customers"
+
+    id         = Column(Integer, primary_key=True)
+    name       = Column(String(120), nullable=False)
+    mobile     = Column(String(20), nullable=False)
+    address    = Column(Text)
+    notes      = Column(Text)
+    created_at = Column(DateTime(timezone=True), default=_now)
+
+    __table_args__ = (UniqueConstraint("client_id", "mobile", name="uq_customer_mobile_per_client"),)
+
+
+class Doctor(Base, TenantMixin):
+    """Doctors list (Config, migration 0004). sales.doctor_name / doctor_reg_no are plain strings (no foreign key).
+    `registration_no` is optional, stored UPPER-case; a blank one is NULL, so the unique constraint only bites when it is filled.
+    """
+    __tablename__ = "doctors"
+
+    id              = Column(Integer, primary_key=True)
+    name            = Column(String(200), nullable=False)
+    registration_no = Column(String(40))
+    mobile          = Column(String(20))
+    address         = Column(Text)
+    notes           = Column(Text)
+    created_at      = Column(DateTime(timezone=True), default=_now)
+
+    __table_args__ = (UniqueConstraint("client_id", "registration_no", name="uq_doctor_regno_per_client"),)
+
+
 class Product(Base, TenantMixin):
     __tablename__ = "products"
 
@@ -208,6 +242,8 @@ class Sale(Base, TenantMixin):
     sale_date      = Column(DateTime(timezone=True), default=_now)
     customer_name  = Column(String(120))
     customer_phone = Column(String(20))
+    doctor_name    = Column(String(120))   # migration 0005, plain strings (no FK), NULL = no doctor
+    doctor_reg_no  = Column(String(40))
     subtotal       = Column(Float, default=0)
     discount       = Column(Float, default=0)
     discount_type  = Column(String(10), default="amount")

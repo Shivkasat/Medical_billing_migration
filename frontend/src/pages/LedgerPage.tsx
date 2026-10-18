@@ -4,6 +4,7 @@ import { useNavigate } from "react-router-dom";
 import { api } from "../lib/api";
 import { fc, fmtDT, r2 } from "../lib/format";
 import { useDebounced, useToastOnError } from "../lib/hooks";
+import { useMergedCustomers } from "../lib/queries";
 import type { Customer, LedgerEntry } from "../lib/sales";
 import InvoiceModal from "../ui/InvoiceModal";
 import Modal from "../ui/Modal";
@@ -17,7 +18,7 @@ export default function LedgerPage() {
   const navigate = useNavigate();
   const [search, setSearch] = useState("");
   const q = useDebounced(search.trim().toLowerCase());
-  const customers = useQuery({ queryKey: ["customers", "list"], queryFn: () => api.get<{ customers: Customer[] }>("/api/customers") });
+  const customers = useMergedCustomers();   // D34: saved (Config) + bill-made customers in one list; old GET /api/customers is unchanged on the server
   useToastOnError(customers);
   const [open, setOpen] = useState<Customer | null>(null);
   const [invoiceId, setInvoiceId] = useState<number | null>(null);
@@ -55,8 +56,11 @@ export default function LedgerPage() {
               {rows.map((c) => {
                 const due = r2(c.total_due || 0);
                 return (
-                  <tr key={`${c.customer_phone ?? ""}|${c.customer_name}`}>
-                    <td className="fw-semibold">{c.customer_name}</td>
+                  <tr key={`${c.id ?? "b"}|${c.customer_phone ?? ""}|${c.customer_name}`}>
+                    <td className="fw-semibold">
+                      {c.customer_name}
+                      {c.source === "saved" && <span className="badge bg-secondary ms-2">Saved</span>}
+                    </td>
                     <td>{c.customer_phone || "-"}</td>
                     <td>{c.total_bills}</td>
                     <td>{fc(c.total_amount)}</td>

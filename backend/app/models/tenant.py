@@ -73,6 +73,7 @@ class Permission(Base):
             "Purchase":       ["view", "create", "return"],
             "Supplier":       ["view", "create", "edit", "delete"],
             "Customer":       ["view", "create", "edit", "delete"],
+            "Doctor":         ["view", "create", "edit", "delete"],
             "Reports":        ["daily", "monthly", "profit", "expense", "expiry"],
             "Settings":       ["view", "edit"],
             "Backup":         ["export", "import"],

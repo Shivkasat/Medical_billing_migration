@@ -10,6 +10,8 @@ export interface SaleRow {
   sale_date: string | null;
   customer_name: string | null;
   customer_phone: string | null;
+  doctor_name?: string | null;   // D34: optional doctor on the bill (older bills = null)
+  doctor_reg_no?: string | null;
   subtotal: number | null;
   discount: number | null;
   discount_type: string | null;
@@ -60,6 +62,11 @@ export interface Customer {
   total_bills: number;
   total_amount: number;
   total_due: number;
+  // Only on rows of GET /api/customers/merged (D34): id = null / source "bills" = made by bills, not saved in Config.
+  id?: number | null;
+  source?: "saved" | "bills";
+  address?: string | null;
+  notes?: string | null;
 }
 
 export interface LedgerEntry extends SaleRow {

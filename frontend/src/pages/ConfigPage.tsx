@@ -2,19 +2,23 @@ import { lazy, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useAuth } from "../auth/AuthContext";
 
-// Config section (Phase 2 / F-a): one screen, three pills - Manufacturers, Stockists (the old Suppliers screen) and Medicines.
+// Config section (Phase 2 / F-a + D34): one screen, five pills - Manufacturers, Stockists (the old Suppliers screen), Medicines, Customers, Doctors.
 // Each pill is shown only to a user who may see it: Manufacturers + Medicines need `inventory.view`, Stockists `supplier.view`
-// (the Config tab itself shows for either - lib/nav.ts). `/config?tab=stockists` opens a pill directly (the /suppliers redirect).
+// Customers `customer.view`, Doctors `doctor.view` (the Config tab itself shows for any of them - lib/nav.ts). `/config?tab=stockists` opens a pill directly (the /suppliers redirect).
 const ManufacturersPane = lazy(() => import("./ManufacturersPane"));
 const StockistsPane = lazy(() => import("./StockistsPane"));
 const MedicinesPane = lazy(() => import("./MedicinesPane"));
+const CustomersPane = lazy(() => import("./CustomersPane"));
+const DoctorsPane = lazy(() => import("./DoctorsPane"));
 
-type Pane = "manufacturers" | "stockists" | "medicines";
+type Pane = "manufacturers" | "stockists" | "medicines" | "customers" | "doctors";
 
 const PANES: readonly { id: Pane; label: string; perm: string }[] = [
   { id: "manufacturers", label: "Manufacturers", perm: "inventory.view" },
   { id: "stockists", label: "Stockists", perm: "supplier.view" },
   { id: "medicines", label: "Medicines", perm: "inventory.view" },
+  { id: "customers", label: "Customers", perm: "customer.view" },   // D34
+  { id: "doctors", label: "Doctors", perm: "doctor.view" },   // D34
 ];
 
 export default function ConfigPage() {
@@ -41,6 +45,8 @@ export default function ConfigPage() {
       {current.id === "manufacturers" && <ManufacturersPane />}
       {current.id === "stockists" && <StockistsPane />}
       {current.id === "medicines" && <MedicinesPane />}
+      {current.id === "customers" && <CustomersPane />}
+      {current.id === "doctors" && <DoctorsPane />}
     </>
   );
 }

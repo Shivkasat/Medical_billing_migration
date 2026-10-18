@@ -8,7 +8,7 @@ from app.models.tenant import (    # noqa: F401
     Role, Permission, RolePermission, TenantUser, AuditLog,
 )
 from app.models.business import (  # noqa: F401
-    ShopSetting, Supplier, Manufacturer, Product, Purchase,
+    ShopSetting, Supplier, Manufacturer, Customer, Doctor, Product, Purchase,
     Sale, SaleItem, SalePayment, DraftBill,
     ProductBatch, PurchaseReturn,
 )

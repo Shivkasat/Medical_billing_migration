@@ -64,6 +64,13 @@ def create_sale(
         discount_type = (data.get("discount_type") or "amount").strip()
         customer_name = (data.get("customer_name") or "").strip()
         customer_phone = (data.get("customer_phone") or "").strip()
+        # D34: optional doctor on the bill (plain strings, no FK). Blank = NULL; too long = 400, never a database 500.
+        doctor_name = (data.get("doctor_name") or "").strip() or None
+        doctor_reg_no = (data.get("doctor_reg_no") or "").strip().upper() or None
+        if doctor_name and len(doctor_name) > 120:
+            raise HTTPException(status_code=400, detail="Doctor name is too long (max 120 characters).")
+        if doctor_reg_no and len(doctor_reg_no) > 40:
+            raise HTTPException(status_code=400, detail="Doctor registration number is too long (max 40 characters).")
         payment_mode = (data.get("payment_mode") or "Cash").strip()
         payment_splits = data.get("payment_splits") or []
         is_due = bool(data.get("is_due"))
@@ -130,6 +137,8 @@ def create_sale(
             sale_date=_now(),
             customer_name=customer_name,
             customer_phone=customer_phone,
+            doctor_name=doctor_name,
+            doctor_reg_no=doctor_reg_no,
             subtotal=subtotal,
             discount=discount,
             discount_type=discount_type,
