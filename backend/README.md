@@ -319,3 +319,14 @@ python -m scripts.mutation_d31 --only M3 P4     # just these ids (python -m scri
 `tests/test_client_manufacturers.py` = `/api/manufacturers` (+ the two backup / restore pins, A104). `tests/test_client_products_config.py` = only the NEW parts of `/api/products` (`pack_size / mfg_code / hsn_code`, `Medicine already exists.`, `import-codes`); the old `tests/test_client_products.py` is untouched.
 `scripts/mutation_d31.py` edits `app/routers/manufacturers.py` / `app/routers/products.py` one bug at a time, runs the two files above and puts the original back (also on Ctrl+C; a leftover `*.mutbak` is restored at the next start). SURVIVED = a rule no test pins - paste it and the test gets added. Commit your work first anyway.
 > Assistant sandbox: `py_compile`, AST checks (no duplicate names, fixtures resolve, no unused imports) and `mutation_d31.py --check` only. **pytest and the mutation run were never executed** (no pytest / fastapi / sqlalchemy).
+
+### 1u) Bill Entry "Scan Bill" (Gemini, D36) - **tests pass in the assistant sandbox; the real Gemini call was NOT tried**
+```powershell
+# 1) one-time: put your Google AI Studio key in backend\.env (never commit .env)
+#      GEMINI_API_KEY=your-key
+#      GEMINI_MODEL=gemini-3.8-flash        # optional; change it if the screen says the model was not found
+# 2) restart uvicorn (the .env is read at start)
+cd backend
+pytest tests/test_client_purchase_scan.py -v          # 54 items, Gemini is faked - no key / internet needed
+```
+Then Purchases -> Bill Entry -> **Scan Bill (Gemini)**, pick a bill photo: the supplier / bill no / date / rows fill in; red rows need a look; nothing is saved until you press **Save Bill & Update Stock**. API: `POST /api/purchases/scan` (see `PROJECT_DOCS.md` §5.8). The key stays on the server.

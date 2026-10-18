@@ -64,6 +64,10 @@ class Settings:
     ratelimit_default: str = "200 per hour"
     ratelimit_login: str = "10 per minute"
     csrf_enabled: bool = True                     # switched off for APP_ENV=testing (same as Flask WTF_CSRF_ENABLED=False)
+    # Purchase bill scan (Gemini). Key stays on the server (backend/.env), never sent to the browser. Empty key = scan returns 503.
+    gemini_api_key: str = ""
+    gemini_model: str = "gemini-3.8-flash"        # override with GEMINI_MODEL in .env if your key has another model
+    gemini_timeout_seconds: int = 90
 
 
 def _load() -> Settings:
@@ -89,6 +93,9 @@ def _load() -> Settings:
         sentry_dsn=os.environ.get("SENTRY_DSN", ""),
         sentry_environment=os.environ.get("SENTRY_ENVIRONMENT", "production"),
         sentry_traces_sample_rate=float(os.environ.get("SENTRY_TRACES_SAMPLE_RATE", "0.0")),
+        gemini_api_key=os.environ.get("GEMINI_API_KEY", "").strip(),
+        gemini_model=os.environ.get("GEMINI_MODEL", "").strip() or "gemini-3.8-flash",
+        gemini_timeout_seconds=int(os.environ.get("GEMINI_TIMEOUT_SECONDS", "90")),
     )
 
 

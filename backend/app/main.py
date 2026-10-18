@@ -53,6 +53,7 @@ from app.routers import doctors as doctors_router
 from app.routers import products as products_router
 from app.routers import payments as payments_router
 from app.routers import purchases as purchases_router
+from app.routers import purchase_scan as purchase_scan_router
 from app.routers import purchase_returns as purchase_returns_router
 from app.routers import refunds as refunds_router
 from app.routers import reports as reports_router
@@ -221,6 +222,7 @@ def create_app(frontend_dist: Optional[Path] = None) -> FastAPI:
     app.include_router(products_router.router)   # Step 4d — /api/products
     app.include_router(batches_router.router)   # Step 4f — /api/products/{pid}/batches
     app.include_router(purchases_router.router)   # Step 4e — /api/purchases
+    app.include_router(purchase_scan_router.router)   # Bill Entry scan (Gemini) — POST /api/purchases/scan
     app.include_router(reports_router.router)   # Step 4g — /api/reports/expiring-stock
     app.include_router(purchase_returns_router.router)   # Step 4h — /api/purchase-returns
     app.include_router(sales_router.router)   # Steps 4i / 4j — /api/billing/new-invoice-no, /api/sales

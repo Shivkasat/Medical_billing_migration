@@ -1,10 +1,8 @@
-test(config): Phase 3 - manufacturers + products Config tests, D31 mutation script, docs (no feature)
+feat(purchases): Bill Entry "Scan Bill" - bill photo -> Gemini -> grid fields (D36)
 
-- NEW backend/tests/test_client_manufacturers.py (58 fn): all /api/manufacturers routes, code UPPER + unique per shop, required / length 400, 404 incl. other shop, inventory.* permissions, audit before commit (D20), unique-constraint race branch, read-only shop, tenant isolation, support-mode label, backup export / import leave manufacturers alone (A104)
-- NEW backend/tests/test_client_products_config.py (33 fn): pack_size / mfg_code / hsn_code only when the key is sent, 'Medicine already exists.' on create + rename only, POST /api/products/import-codes
-- NEW backend/scripts/mutation_d31.py: 31 deliberate bugs in routers/manufacturers.py + routers/products.py, runs the two test files, always restores the file (--check / --list / --only)
-- backend/README.md 1t, .gitignore (*.mutbak)
-- Tests: +91 functions (69 + 38 items expected), run: NOT run (no pytest / fastapi / sqlalchemy in the sandbox); only py_compile, AST checks and mutation_d31.py --check
-- User machine on 0baeb7b: npm run typecheck ok, npm run build ok, browser spot-checks ok
-Decisions: D33 added (defaults: A104 backup without manufacturers, A107, A109); D16-D32, purchases/bulk, seed.py, permissions untouched; no app / DB change
-Docs: PROJECT_DOCS (3, 5.7b, 5.18, 7.2b, 8.2, 9.2, 11, A104, A112-A116, changelog #16) + MIGRATION_TRACKER (#14, D33, 5, 8)
+- NEW backend/app/core/gemini_ocr.py (prompt + JSON schema + urllib call, key in x-goog-api-key header, normalize_scan), backend/app/routers/purchase_scan.py (POST /api/purchases/scan, purchase.create, 60/hour/IP, writes nothing); main.py, config.py, .env.example (GEMINI_API_KEY / GEMINI_MODEL / GEMINI_TIMEOUT_SECONDS)
+- NEW frontend/src/lib/billScan.ts; PurchaseBillForm.tsx: Scan Bill button fills header + rows, existing medicines linked by normalised name, doubtful rows red, save source = bill_scan_gemini; PurchasesPage.tsx: old disabled "Scan Invoice (OCR)" button removed
+- purchases/bulk untouched; HSN is not read by OCR
+- Tests: +54 items (tests/test_client_purchase_scan.py), run: passed in the assistant sandbox (with purchases / foundation / deploy_files / csrf_ratelimit = 189 passed; full suite NOT run); typecheck + build ok; Playwright smoke with a FAKED Gemini. Real Gemini call NOT tried
+Decisions: D36 added; D16-D35, purchases/bulk, seed.py, permissions untouched
+Docs: PROJECT_DOCS (changelog #18, 5.8, A117-A120) + MIGRATION_TRACKER (#18, D36, Done log, 8) + backend/README 1u + frontend/README

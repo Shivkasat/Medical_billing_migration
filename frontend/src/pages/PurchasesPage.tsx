@@ -11,8 +11,8 @@ import PurchaseBillForm from "./PurchaseBillForm";
 import { useToast } from "../ui/Toast";
 
 // Port of the legacy Purchases tab, manual form only (templates/client/index.html): markup L394-L439,
-// JS loadPurchases L1900-L1923, save L1925-L1949. The "Scan Invoice (OCR)" button (L401) is shown but disabled:
-// OCR stays deferred (tracker, user decision 2026-10-11). Bill Entry (PurchaseBillForm.tsx, 2026-10-17) is the default form and
+// JS loadPurchases L1900-L1923, save L1925-L1949. The legacy "Scan Invoice (OCR)" button (L401, Tesseract) is gone: scanning now
+// lives inside Bill Entry as "Scan Bill (Gemini)" (2026-10-18, backend POST /api/purchases/scan). Bill Entry (PurchaseBillForm.tsx, 2026-10-17) is the default form and
 // uses POST /api/purchases/bulk; the old single-item form stays behind the "Single item form" button (it writes an audit row, bulk does not - D23).
 interface Purchase {
   id: number;
@@ -114,15 +114,6 @@ export default function PurchasesPage() {
               <div className="d-flex gap-2">
                 <button type="button" className="btn btn-sm btn-outline-secondary" onClick={() => setMode(mode === "bill" ? "single" : "bill")}>
                   {mode === "bill" ? "Single item form" : "Bill Entry"}
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-sm"
-                  style={{ color: "#7c3aed", borderColor: "#7c3aed" }}
-                  disabled
-                  title="OCR scan abhi nahi bana (deferred)"
-                >
-                  Scan Invoice (OCR)
                 </button>
               </div>
             </div>

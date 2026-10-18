@@ -67,3 +67,6 @@ Browser: http://localhost:5173/sales/login (Sales Executives Super Admin portal 
 
 ## Config screens (Phase 2)
 Nav tab **Config** (last tab) = `/config`: pills Manufacturers / Stockists (the old Suppliers screen) / Medicines. `/suppliers` redirects to `/config?tab=stockists`. Bill Entry (Purchases) uses `src/ui/TypeAhead.tsx` for Item and Mfg. Check from `frontend/`: `npm run typecheck`, then `npm run build`.
+
+## Scan Bill (Bill Entry)
+Purchases -> Bill Entry has **Scan Bill (Gemini)**: `src/lib/billScan.ts` shrinks the photo (long side 2000 px, JPEG) and calls `POST /api/purchases/scan`; `PurchaseBillForm.tsx` fills the header + rows. Rows the server is unsure about are red until edited. Needs `GEMINI_API_KEY` in `backend/.env` (the browser never sees it).

@@ -1,6 +1,7 @@
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { api, errorMessage } from "../lib/api";
+import { matchSupplier, normName, scanBillPhoto, type ScanBill } from "../lib/billScan";
 import { fc, r2, todayStr } from "../lib/format";
 import { useManufacturersAll, type Manufacturer, type Product, type Supplier } from "../lib/queries";
 import { useToast } from "../ui/Toast";
@@ -15,6 +16,8 @@ import TypeAhead from "../ui/TypeAhead";
 // Config F-b: Item and Mfg are type-aheads (ui/TypeAhead.tsx: prefix match on name / barcode and on manufacturer code / name,
 // fixed-position list). Picking a medicine fills the EMPTY pack / mfg / GST / rate cells (batch stays empty). Manufacturer codes
 // are matched case-insensitively and SAVED upper-case (the manufacturers table keeps codes upper-case).
+// Scan Bill (2026-10-18): a photo of the bill goes to POST /api/purchases/scan (Gemini, key stays on the server); the answer FILLS
+// this same grid + header (nothing is saved). Rows the backend is unsure about get a red "warn" note until the row is edited.
 
 interface Line {
   key: number;
@@ -31,6 +34,7 @@ interface Line {
   free: string;
   rate: string;
   disc: string;
+  warn: string; // "" or why the scan was unsure about this row (cleared when the row is edited)
 }
 
 interface ExistingPurchase {
@@ -57,6 +61,7 @@ const blankLine = (): Line => ({
   free: "",
   rate: "",
   disc: "",
+  warn: "",
 });
 const blankLines = (n: number): Line[] => Array.from({ length: n }, blankLine);
 
@@ -90,6 +95,10 @@ export default function PurchaseBillForm({
   const [printedTotal, setPrintedTotal] = useState("");
   const [lines, setLines] = useState<Line[]>(() => blankLines(6));
   const [saving, setSaving] = useState(false);
+  const [scanning, setScanning] = useState(false);
+  const [scanNotes, setScanNotes] = useState<string[]>([]); // shown above the grid after a scan
+  const [scanned, setScanned] = useState(false); // rows came from a scan -> saved with source "bill_scan_gemini"
+  const photoInput = useRef<HTMLInputElement>(null);
 
   const byName = useMemo(() => {
     const m = new Map<string, Product>();
@@ -97,8 +106,18 @@ export default function PurchaseBillForm({
     return m;
   }, [products]);
 
+  // Looser key for scanned names: case / spaces / punctuation ignored ("Meftal-Spas Tab" == "MEFTAL SPAS TAB").
+  const byNorm = useMemo(() => {
+    const m = new Map<string, Product>();
+    for (const p of products) {
+      const k = normName(p.name);
+      if (k && !m.has(k)) m.set(k, p);
+    }
+    return m;
+  }, [products]);
+
   function patch(key: number, changes: Partial<Line>) {
-    setLines((ls) => ls.map((l) => (l.key === key ? { ...l, ...changes } : l)));
+    setLines((ls) => ls.map((l) => (l.key === key ? { ...l, ...changes, warn: "" } : l)));
   }
 
   // Links a product to the row and pre-fills the EMPTY cells (hsn is hidden; batch is never filled).
@@ -126,6 +145,71 @@ export default function PurchaseBillForm({
       return;
     }
     patch(l.key, fromProduct(l, p, value));
+  }
+
+  // ---- Scan Bill ----
+  function applyScan(bill: ScanBill) {
+    const notes: string[] = [];
+    const sup = matchSupplier(bill.supplier_name, suppliers);
+    setSupplierId(sup ? String(sup.id) : "");
+    if (!sup) {
+      notes.push(
+        bill.supplier_name
+          ? `Supplier "${bill.supplier_name}" tumhari list mein nahi mila — upar Supplier dropdown se chuno (ya Config → Stockists mein jodo).`
+          : "Bill par supplier ka naam nahi padha gaya — Supplier khud chuno."
+      );
+    }
+    setInvoiceNo(bill.invoice_no);
+    if (bill.invoice_date) setDate(bill.invoice_date);
+    else notes.push("Bill ki date nahi padhi gayi — Bill Date check karo.");
+    setBillDisc(bill.cash_discount_percent);
+    setPrintedTotal(bill.printed_total);
+
+    const rows = bill.items.map((it): Line => {
+      const base: Line = {
+        ...blankLine(),
+        text: it.item_name,
+        mrp: it.mrp,
+        pack: it.pack,
+        mfg: it.mfg,
+        batch: it.batch_no,
+        exp: it.exp,
+        gst: it.gst,
+        qty: it.qty,
+        free: it.free,
+        rate: it.rate,
+        disc: it.disc,
+        warn: it.warn,
+      };
+      const p = byNorm.get(normName(it.item_name));
+      return p ? { ...base, ...fromProduct(base, p, p.name) } : base; // existing medicine: linked, its name used
+    });
+    setLines([...rows, blankLine(), blankLine()]);
+    setScanned(true);
+
+    notes.push(...bill.warnings);
+    const flagged = rows.filter((r) => r.warn).length;
+    if (flagged) notes.push(`${flagged} row laal hai — bill se milakar theek karo (row badalte hi laal hat jaata hai).`);
+    const fresh = rows.filter((r) => r.productId === null).length;
+    if (fresh) notes.push(`${fresh} item tumhari medicine list mein nahi mile — save par naye product ban jaayenge (naam check karo).`);
+    setScanNotes(notes);
+  }
+
+  async function onPickPhoto(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = ""; // the same photo can be picked again
+    if (!file) return;
+    if (lines.some((l) => !isBlankLine(l)) && !window.confirm("Scan ki rows daalne se abhi bhari hui rows hat jaayengi. Aage badhein?")) return;
+    setScanning(true);
+    try {
+      const bill = await scanBillPhoto(file);
+      applyScan(bill);
+      toast(`Bill padh liya: ${bill.items.length} item. Har row bill se match karke check karo, phir Save.`);
+    } catch (err) {
+      toast(errorMessage(err), "error"); // nothing was changed in the grid
+    } finally {
+      setScanning(false);
+    }
   }
 
   function focusCell(row: number, col: Col) {
@@ -196,7 +280,7 @@ export default function PurchaseBillForm({
         supplier_id: supplierId || null,
         date: date || todayStr(),
         invoice_no: inv,
-        source: "bill_entry",
+        source: scanned ? "bill_scan_gemini" : "bill_entry",
         items: used.map(({ l }) => {
           const eff = 100 - ((100 - Math.min(Math.max(num(l.disc), 0), 100)) * (100 - billDiscPct)) / 100;
           return {
@@ -222,6 +306,8 @@ export default function PurchaseBillForm({
       setBillDisc("");
       setPrintedTotal("");
       setLines(blankLines(6));
+      setScanNotes([]);
+      setScanned(false);
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ["products"] }),
         queryClient.invalidateQueries({ queryKey: ["purchases"] }),
@@ -238,6 +324,23 @@ export default function PurchaseBillForm({
 
   return (
     <div>
+      <div className="d-flex flex-wrap align-items-center gap-2 mb-3">
+        <input ref={photoInput} type="file" accept="image/*" hidden onChange={onPickPhoto} />
+        <button type="button" className="btn btn-sm" style={{ color: "#7c3aed", borderColor: "#7c3aed" }} onClick={() => photoInput.current?.click()} disabled={scanning || saving}>
+          {scanning ? "Bill padh raha hai… (10-30 sec)" : "📷 Scan Bill (Gemini)"}
+        </button>
+        <span className="text-muted small">Bill ki saaf photo chuno / kheencho — neeche ke fields apne aap bhar jaayenge. Save se pehle sab check karo.</span>
+      </div>
+      {scanNotes.length > 0 && (
+        <div className="alert alert-warning py-2 small mb-3 d-flex justify-content-between align-items-start gap-2" role="alert">
+          <ul className="mb-0 ps-3">
+            {scanNotes.map((n, i) => (
+              <li key={i}>{n}</li>
+            ))}
+          </ul>
+          <button type="button" className="btn-close" aria-label="Band karo" onClick={() => setScanNotes([])} />
+        </div>
+      )}
       <div className="row g-2 mb-3">
         <div className="col-12 col-md-4">
           <label className="form-label" htmlFor="billSupplier">Supplier</label>
@@ -292,7 +395,7 @@ export default function PurchaseBillForm({
             {lines.map((l, i) => {
               const isNew = !!l.text.trim() && l.productId === null;
               return (
-                <tr key={l.key}>
+                <tr key={l.key} className={l.warn ? "table-warning" : undefined}>
                   <td style={cell} className="text-muted">{i + 1}</td>
                   {COLS.map((col) => {
                     const value = col === "item" ? l.text : (l[col] as string);
@@ -316,6 +419,7 @@ export default function PurchaseBillForm({
                             onKeyDown={(e) => onKeyDown(e, i, col)}
                           />
                           {isNew && <small className="text-success">naya product banega</small>}
+                          {l.warn && <div className="text-danger" style={{ fontSize: ".72rem", maxWidth: WIDTH.item }}>{l.warn}</div>}
                         </td>
                       );
                     }
@@ -377,7 +481,7 @@ export default function PurchaseBillForm({
           <button type="button" className="btn btn-outline-secondary btn-sm me-2" onClick={() => setLines((ls) => [...ls, blankLine()])}>
             + Row
           </button>
-          <button type="button" className="btn btn-outline-secondary btn-sm" onClick={() => setLines(blankLines(6))} disabled={saving}>
+          <button type="button" className="btn btn-outline-secondary btn-sm" onClick={() => { setLines(blankLines(6)); setScanNotes([]); setScanned(false); }} disabled={saving}>
             Clear
           </button>
           <div className="text-muted small mt-2">
