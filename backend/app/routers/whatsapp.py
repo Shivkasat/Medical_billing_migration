@@ -9,6 +9,7 @@ WhatsApp enquiry bot router.
   PUT  /api/whatsapp/settings     connect / change number, token, switches                  settings.edit
   DELETE /api/whatsapp/settings   disconnect (deletes the stored token)                     settings.edit
   GET  /api/whatsapp/activity     last messages the bot saw / sent for this shop            settings.view
+  POST /api/whatsapp/send-invoice/{sale_id}   send a bill to the customer on WhatsApp       billing.whatsapp_invoice
 
 The POST answers 200 at once and does the work in a background task: Meta retries slow / failed deliveries, and a retry
 must never become a second billed reply (message ids are de-duplicated in core/whatsapp_bot.py).
@@ -31,7 +32,9 @@ from app.core.deps import ClientContext, get_tenant, require_permission
 from app.core.ratelimit import limiter
 from app.core.tenancy import TenantScope
 from app.core.whatsapp_bot import process_webhook_payload
+from app.core.whatsapp_invoice import send_invoice
 from app.database import SessionLocal, get_db
+from app.models.business import Sale
 from app.models.whatsapp import WhatsAppConnection, WhatsAppMessage
 
 logger = logging.getLogger("billing.whatsapp")
@@ -207,3 +210,23 @@ def whatsapp_activity(
         "id": m.id, "direction": m.direction, "customer": m.customer_wa_id, "body": m.body,
         "outcome": m.outcome, "error": m.error, "created_at": m.created_at.isoformat() if m.created_at else None,
     } for m in rows]}
+
+
+# ── shop staff -> send a bill to the customer ───────────────────────────────
+
+@router.post("/send-invoice/{sale_id:int}")
+def whatsapp_send_invoice(
+    sale_id: int,
+    request: Request,
+    ctx: ClientContext = Depends(require_permission("billing.whatsapp_invoice")),
+    t: TenantScope = Depends(get_tenant),
+    db: Session = Depends(get_db),
+):
+    sale = t.query(Sale).filter_by(id=sale_id).first()
+    if not sale:
+        raise HTTPException(status_code=404, detail="Invoice not found.")
+    result = send_invoice(db, t, sale)
+    if result["sent"]:
+        log_tenant_action(db, ctx, request, "billing.whatsapp_invoice", f"Invoice {sale.invoice_no} sent on WhatsApp.")
+    db.commit()
+    return result

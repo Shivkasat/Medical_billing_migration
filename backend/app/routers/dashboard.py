@@ -26,6 +26,7 @@ router = APIRouter(prefix="/api", tags=["dashboard"])
 
 @router.get("/dashboard")
 def dashboard(
+    expiry_days: str = "",
     ctx: ClientContext = Depends(require_client),
     t: TenantScope = Depends(get_tenant),
     db: Session = Depends(get_db),
@@ -53,7 +54,11 @@ def dashboard(
             Product.stock_qty < func.coalesce(Product.low_stock_threshold, LOW_STOCK_THRESHOLD),
         ).scalar() or 0
 
-        soon_cutoff = today + timedelta(days=90)
+        try:   # the "expiring soon" window is the shop's own choice (Reports > Expiry); blank / invalid keeps the original 90
+            window = max(1, min(int(expiry_days), 730)) if (expiry_days or "").strip() else 90
+        except ValueError:
+            window = 90
+        soon_cutoff = today + timedelta(days=window)
         expired_count = db.query(func.count(ProductBatch.id)).filter(
             ProductBatch.client_id == cid, ProductBatch.qty_remaining > 0,
             ProductBatch.expiry_date.isnot(None), ProductBatch.expiry_date < today,
@@ -96,6 +101,7 @@ def dashboard(
             "low_stock_count": low_count,
             "expired_batch_count": expired_count,
             "expiring_soon_batch_count": expiring_soon_count,
+            "expiry_days": window,
             "recent_sales": [sale_dict(s) for s in recent_sales],
             "low_stock_products": [prod_dict(p) for p in low_products],
         }

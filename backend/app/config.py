@@ -77,6 +77,7 @@ class Settings:
     whatsapp_token_key: str = ""                  # optional; token-encryption key source, else derived from SECRET_KEY
     whatsapp_dry_run: bool = False
     whatsapp_timeout_seconds: int = 10
+    whatsapp_default_country_code: str = "91"     # prefixed to 10-digit customer numbers when a bill is sent on WhatsApp
 
 
 def _load() -> Settings:
@@ -111,6 +112,7 @@ def _load() -> Settings:
         whatsapp_token_key=os.environ.get("WHATSAPP_TOKEN_KEY", "").strip(),
         whatsapp_dry_run=os.environ.get("WHATSAPP_DRY_RUN", "").strip().lower() in ("1", "true", "yes"),
         whatsapp_timeout_seconds=int(os.environ.get("WHATSAPP_TIMEOUT_SECONDS", "10")),
+        whatsapp_default_country_code="".join(ch for ch in os.environ.get("WHATSAPP_DEFAULT_COUNTRY_CODE", "") if ch.isdigit()) or "91",
     )
 
 

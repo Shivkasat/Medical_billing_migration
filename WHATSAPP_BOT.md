@@ -55,7 +55,21 @@ Files: `app/routers/whatsapp.py` (webhook + settings API), `app/core/whatsapp.py
    → Verify and save → subscribe to the **messages** field. Remove `WHATSAPP_DRY_RUN`, restart, and message the test number from your own phone.
    (Test the handshake locally with `python -m scripts.whatsapp_simulate --handshake`.)
 
-The Meta app can stay in Development mode for all of this; publishing is only needed for real customers of other businesses.
+On the Meta test number the app worked while still unpublished (confirmed in testing). Before real customers of other businesses use it, check Meta's current rules for Live mode, business verification and a permanent token; those steps need the owner's decision.
+
+## Sending a bill on WhatsApp (Billing / Sales > open invoice)
+
+Two buttons on the invoice:
+* **WhatsApp** (always worked): opens the staff's own WhatsApp with the bill text ready; staff presses Send. Free. A bare 10-digit number gets `91` in front (`WHATSAPP_DEFAULT_COUNTRY_CODE` for the server side).
+* **Send via bot** (needs permission `billing.whatsapp_invoice` and a connected number): the server sends the bill from the shop's WhatsApp Business number.
+  Meta allows a free-form message only within 24 hours of the CUSTOMER's own message to that number. If the customer has not messaged, nothing is sent and the screen says so (use the **WhatsApp** button).
+  Reaching customers who never messaged needs an approved Meta *template*; that is not built (needs Meta approval, and templates are billed from the first message).
+  Each bill sent counts against the shop's daily message limit and is a billed message (1,000 per number per month are free, then about 0.115 + GST in India). A double click sends once. Only "[Invoice no] amount" is logged, never the bill contents.
+
+## Expiry list (Reports > Expiry)
+
+The shop chooses the window (1 to 730 days, quick buttons 30/60/90/180/365 plus any number), the red/orange limits, one supplier or all, and whether to include already-expired batches. The choice is remembered in that browser and also drives the Dashboard "Expiring" card.
+**By supplier** groups the batches into a return list per supplier: Copy list, WhatsApp (opens the pharmacist's own chat; free), CSV. Logging a real return is still one batch at a time through **Return** because it changes stock.
 
 ## Not built (deliberately)
 

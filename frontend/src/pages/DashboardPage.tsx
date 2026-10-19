@@ -2,6 +2,7 @@ import { useState, type CSSProperties } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
 import { api } from "../lib/api";
+import { loadExpiryPrefs } from "../lib/expiryPrefs";
 import { fc } from "../lib/format";
 import { useToastOnError } from "../lib/hooks";
 import InvoiceModal from "../ui/InvoiceModal";
@@ -19,13 +20,15 @@ interface Dash {
   low_stock_count: number;
   expired_batch_count: number;
   expiring_soon_batch_count: number;
+  expiry_days?: number;
   recent_sales: { id: number; invoice_no: string; customer_name: string | null; grand_total: number | null; status: string | null }[];
   low_stock_products: { id: number; name: string; stock_qty: number; low_stock_threshold: number | null }[];
 }
 
 export default function DashboardPage() {
   const navigate = useNavigate();
-  const q = useQuery({ queryKey: ["dashboard"], queryFn: () => api.get<Dash>("/api/dashboard"), refetchOnMount: "always" });
+  const expiryDays = loadExpiryPrefs().days; // the shop's own "expiring soon" window (Reports > Expiry), default 90
+  const q = useQuery({ queryKey: ["dashboard", expiryDays], queryFn: () => api.get<Dash>(`/api/dashboard?expiry_days=${expiryDays}`), refetchOnMount: "always" });
   useToastOnError(q);
   const [invoiceId, setInvoiceId] = useState<number | null>(null);
   const d = q.data;
@@ -39,7 +42,7 @@ export default function DashboardPage() {
     { cls: "bg-g6", label: "Total Profit", value: fc(d?.total_profit) },
     { cls: "bg-g5", label: "Low Stock", value: d?.low_stock_count ?? 0 },
     { cls: "bg-g7", label: "Stock Value", value: fc(d?.stock_value) },
-    { cls: "", label: "Expiring ≤90d", value: d?.expiring_soon_batch_count || 0, onClick: toExpiry, style: { background: "linear-gradient(135deg,#f97316,#ea580c)", cursor: "pointer" } },
+    { cls: "", label: `Expiring ≤${d?.expiry_days ?? expiryDays}d`, value: d?.expiring_soon_batch_count || 0, onClick: toExpiry, style: { background: "linear-gradient(135deg,#f97316,#ea580c)", cursor: "pointer" } },
     { cls: "", label: "Already Expired", value: d?.expired_batch_count || 0, onClick: toExpiry, style: { background: "linear-gradient(135deg,#dc2626,#991b1b)", cursor: "pointer" } },
   ];
 

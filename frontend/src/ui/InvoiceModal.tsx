@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "../auth/AuthContext";
 import { api, errorMessage } from "../lib/api";
-import { fc, fmtDT } from "../lib/format";
+import { fc, fmtDT, waPhone } from "../lib/format";
 import { useToastOnError } from "../lib/hooks";
 import type { InvoiceData, SaleItemRow } from "../lib/sales";
 import Modal from "./Modal";
@@ -28,6 +28,8 @@ export default function InvoiceModal({
   const q = useQuery({ queryKey: ["sales", "detail", saleId], queryFn: () => api.get<InvoiceData>(`/api/sales/${saleId}`) });
   useToastOnError(q);
   const [refunding, setRefunding] = useState(false);
+  const toast = useToast();
+  const [sending, setSending] = useState(false);
 
   if (refunding && q.data) {
     return (
@@ -51,8 +53,22 @@ export default function InvoiceModal({
     let txt = `*${shop.name}*\n${shop.address}\n\nInvoice: ${sale.invoice_no}\nDate: ${fmtDT(sale.sale_date)}\nCustomer: ${sale.customer_name || "Walk-in"}\n\n`;
     for (const it of items) txt += `${it.product_name} x${it.quantity} = ${fc(it.total_price)}\n`;
     txt += `\nSubtotal: ${fc(sale.subtotal)}\n${dl}: -${fc(sale.discount)}\nGST(${sale.gst_percent}%): +${fc(sale.gst_amount)}\n*Grand Total: ${fc(sale.grand_total)}*\nPayment: ${sale.payment_mode}\n\nThank you!`;
-    const phone = (sale.customer_phone || "").replace(/\D/g, "");
+    const phone = waPhone(sale.customer_phone);
     window.open(phone ? `https://wa.me/${phone}?text=${encodeURIComponent(txt)}` : `https://wa.me/?text=${encodeURIComponent(txt)}`, "_blank");
+  }
+
+  // Sends the bill through the shop's connected WhatsApp number. Meta only allows that within 24 h of the customer's own
+  // message, so the server may answer "sent: false" with the reason; the manual WhatsApp button always works.
+  async function sendViaBot(d: InvoiceData) {
+    setSending(true);
+    try {
+      const r = await api.post<{ sent: boolean; reason: string; message: string }>(`/api/whatsapp/send-invoice/${d.sale.id}`);
+      toast(r.message, r.sent ? "success" : "warning");
+    } catch (e) {
+      toast(errorMessage(e), "error");
+    } finally {
+      setSending(false);
+    }
   }
 
   const d = q.data;
@@ -72,6 +88,17 @@ export default function InvoiceModal({
           <button type="button" className="btn btn-success" disabled={!d} onClick={() => d && whatsapp(d)}>
             WhatsApp
           </button>
+          {can("billing.whatsapp_invoice") && (
+            <button
+              type="button"
+              className="btn btn-outline-success"
+              disabled={!d || sending || !d.sale.customer_phone}
+              title="Sends the bill automatically from the shop's WhatsApp number (works if the customer messaged the shop in the last 24 hours)"
+              onClick={() => d && void sendViaBot(d)}
+            >
+              {sending ? "Sending…" : "Send via bot"}
+            </button>
+          )}
           {can("billing.delete") && (
             <button type="button" className="btn btn-outline-danger" disabled={!d} onClick={() => setRefunding(true)}>
               Refund

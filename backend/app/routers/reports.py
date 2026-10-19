@@ -27,23 +27,58 @@ from app.routers.products import _prod
 router = APIRouter(prefix="/api/reports", tags=["reports"])
 
 
+def _bounded_days(raw: str, default: int, low: int, high: int, label: str) -> int:
+    """Optional window setting from the query string: blank = default, out of range = clamped, not a number = 400."""
+    if not (raw or "").strip():
+        return default
+    try:
+        return max(low, min(int(raw), high))
+    except ValueError:
+        raise HTTPException(status_code=400, detail=f"{label} must be a whole number of days.")
+
+
 @router.get("/expiring-stock")
 def expiring_stock_report(
     days: str = "",
+    critical_days: str = "",
+    warning_days: str = "",
+    supplier_id: str = "",
+    include_expired: str = "1",
     ctx: ClientContext = Depends(require_permission("reports.expiry")),
     t: TenantScope = Depends(get_tenant),
 ):
+    """
+    Batches with stock left that expire within `days` (default 90, 1..730; the shop picks it, nothing is fixed).
+    Optional, all additive (defaults reproduce the original report exactly):
+      critical_days / warning_days  colour bands: <= critical = "critical", <= warning = "warning", else "notice" (default 30 / 60)
+      supplier_id                   one supplier's batches ("none" = batches with no supplier)
+      include_expired               "0" hides batches that are already past expiry
+    """
     try:
         day_count = max(1, min(int(days or 90), 730))
+        crit = _bounded_days(critical_days, 30, 0, 730, "Critical days")
+        warn = max(crit, _bounded_days(warning_days, 60, 0, 730, "Warning days"))
+        sup = (supplier_id or "").strip().lower()
+        sup_id = None
+        if sup and sup != "none":
+            try:
+                sup_id = int(sup)
+            except ValueError:
+                raise HTTPException(status_code=400, detail="Supplier id must be a number.")
         today = date.today()
         cutoff = today + timedelta(days=day_count)
-        rows = (
+        query = (
             t.query(ProductBatch)
             .filter(ProductBatch.qty_remaining > 0, ProductBatch.expiry_date.isnot(None))
             .filter(ProductBatch.expiry_date <= cutoff)
-            .order_by(ProductBatch.expiry_date.asc())
-            .all()
         )
+        if include_expired == "0":
+            query = query.filter(ProductBatch.expiry_date >= today)
+        if sup == "none":
+            query = query.filter(ProductBatch.supplier_id.is_(None))
+        elif sup_id is not None:
+            query = query.filter(ProductBatch.supplier_id == sup_id)
+        rows = query.order_by(ProductBatch.expiry_date.asc()).all()
 
         report = []
         total_value = 0.0
@@ -61,15 +96,18 @@ def expiring_stock_report(
                 "days_left": days_left,
                 "value": value,
                 "status": "expired" if days_left < 0 else (
-                    "critical" if days_left <= 30 else "warning" if days_left <= 60 else "notice"
+                    "critical" if days_left <= crit else "warning" if days_left <= warn else "notice"
                 ),
             })
             report.append(item)
 
         return {
             "success": True, "report": report, "days": day_count,
+            "critical_days": crit, "warning_days": warn,
             "expired_count": expired_count, "total_value": round(total_value, 2),
         }
+    except HTTPException:
+        raise
     except Exception:
         raise HTTPException(status_code=500, detail="Something went wrong. Please try again.")
 

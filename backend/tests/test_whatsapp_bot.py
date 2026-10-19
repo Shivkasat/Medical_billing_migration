@@ -463,8 +463,9 @@ def test_activity_lists_this_shops_messages(client, wa_env, db, make_tenant):
     _connect(db, c)
     _post(client, _payload("hi"))
     _login(client)
-    msgs = client.get("/api/whatsapp/activity").json()["messages"]
-    assert {m["direction"] for m in msgs} == {"in", "out"}
+    body = client.get("/api/whatsapp/activity").json()
+    assert {m["direction"] for m in body["messages"]} == {"in", "out"}
+    assert body["last_webhook_at"]   # the screen's "Last message from Meta" line is fed by this polled endpoint
 
 
 # ── unit: parsing ───────────────────────────────────────────────────────────

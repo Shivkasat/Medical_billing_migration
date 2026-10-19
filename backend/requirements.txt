@@ -11,4 +11,5 @@ bcrypt>=4.2,<6                # password hashing; verifies the old Flask-Bcrypt 
 itsdangerous>=2.2             # signed per-portal session cookies + CSRF token
 slowapi>=0.1.9                # rate limiting (port of Flask-Limiter)
 redis>=5.0                    # rate-limit storage in production (REDIS_URL)
+# WhatsApp bot: encrypts each shop's stored access token
 cryptography>=42

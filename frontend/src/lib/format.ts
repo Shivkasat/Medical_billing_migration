@@ -35,3 +35,11 @@ export const fmtDT = (s: string | null | undefined): string => {
     return s;
   }
 };
+
+/** Digits-only WhatsApp number for wa.me links: a bare 10-digit Indian number gets the 91 prefix (wa.me needs the country code). */
+export const waPhone = (raw: string | null | undefined): string => {
+  let d = (raw || "").replace(/\D/g, "");
+  if (d.startsWith("00")) d = d.slice(2);
+  if (d.length === 11 && d.startsWith("0")) d = d.slice(1);
+  return d.length === 10 ? "91" + d : d;
+};
