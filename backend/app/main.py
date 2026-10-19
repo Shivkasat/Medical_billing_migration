@@ -63,6 +63,7 @@ from app.routers import sales_exec as sales_exec_router
 from app.routers import settings as settings_router
 from app.routers import suppliers as suppliers_router
 from app.routers import superadmin as superadmin_router
+from app.routers import whatsapp as whatsapp_router
 
 logger = logging.getLogger("billing")
 
@@ -239,6 +240,7 @@ def create_app(frontend_dist: Optional[Path] = None) -> FastAPI:
     app.include_router(manufacturers_router.router)   # Config B2 — /api/manufacturers
     app.include_router(customer_records_router.router)   # D34 — /api/customers (POST / {id} / merged); old customers.py untouched
     app.include_router(doctors_router.router)   # D34 — /api/doctors
+    app.include_router(whatsapp_router.router)   # WhatsApp enquiry bot — /api/whatsapp/* (webhook = Meta, signature-checked; settings = client portal)
     app.include_router(superadmin_router.router)   # Steps 6b-1 + 6b-2 — /api/superadmin/* (Super Admin portal, sa_session cookie)
 
 

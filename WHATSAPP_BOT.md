@@ -1,0 +1,62 @@
+# WhatsApp stock-enquiry bot
+
+A customer messages a shop's WhatsApp Business number ("Dolo 650", "dolo 650, azithral 500", "crocin hai kya?"). The backend finds
+the shop from the number, searches **that shop's** inventory and replies with In stock / Low stock / Out of stock and the price.
+Enquiry only: no billing, no orders.
+
+## How it works
+
+```
+Customer ─▶ WhatsApp ─▶ Meta ─▶ POST /api/whatsapp/webhook ─▶ (200 at once) ─▶ background task
+                                   1. X-Hub-Signature-256 HMAC check (raw body, app secret)  → 403 if wrong
+                                   2. metadata.phone_number_id ─▶ whatsapp_connections ─▶ client_id (the tenant)
+                                   3. dedupe on message id (unique row, committed before replying)
+                                   4. cost guards (daily cap, per-customer cap, shop on/off, subscription)
+                                   5. TenantScope(client_id) search ─▶ reply via Graph API ─▶ logged
+```
+
+Files: `app/routers/whatsapp.py` (webhook + settings API), `app/core/whatsapp.py` (signature, token encryption, Graph calls),
+`app/core/whatsapp_bot.py` (parsing, stock rules, reply text), `app/models/whatsapp.py`, migration `0006`,
+`frontend/src/pages/WhatsAppPane.tsx` (Config → WhatsApp), `scripts/whatsapp_simulate.py`, `tests/test_whatsapp_bot.py`.
+
+## Stock rules (read from this codebase)
+
+* Base quantity is `products.stock_qty` (the figure billing itself checks).
+* Units in **expired batches** are subtracted: `sellable = max(0, stock_qty − Σ qty_remaining where expiry < today)`.
+  Billing does not look at expiry, so without this the bot would promise expired medicine.
+* Price is `products.selling_price` (what a bill would charge). Duplicate medicine rows with the same name are merged.
+* Exact quantities are hidden by default (shop setting "Show exact quantity").
+* Matching: every typed word must appear in name/brand; handles `dolo650`, `Dolo-650`, filler words (English + Hinglish), up to 5
+  medicines per message (one reply = one billed message), and "Did you mean…" for typos. LIKE wildcards are escaped.
+
+## Things you must know before real shops
+
+1. **Replies cost money since 1 Oct 2026.** Meta's own page says free-form replies inside the 24 h window, free until then, are charged
+   per delivered message from 1 Oct 2026, at the same rate as utility messages in that country (no volume discount). The India rate is
+   in Meta's rate card (WhatsApp Manager → Pricing); I could not read it. The bot therefore sends one reply per message, de-duplicates
+   Meta retries, and has a per-shop "max replies per 24 h" cap. Each shop's own Meta account is billed, so each shop needs a payment method.
+2. **Test number**: temporary token lasts ~24 h (re-paste it in Config → WhatsApp), only numbers you added as test recipients can chat with
+   it. Production needs a System User permanent token or Embedded Signup (not built yet).
+3. **Tokens** are stored encrypted (Fernet, key from `WHATSAPP_TOKEN_KEY` or `SECRET_KEY`). If you rotate that key, shops re-enter tokens.
+4. A number can belong to one shop only, and saving a connection makes a live Graph API call with the token, so a shop cannot claim a
+   Phone Number ID it does not own.
+5. Subscription expired / suspended shops get no replies. Messages older than 1 hour (Meta retries after downtime) are not answered.
+6. `whatsapp_messages` stores customers' numbers and texts. Add a retention rule (e.g. delete after 90 days) before going live.
+
+## Local end-to-end test (free)
+
+1. `backend/.env`: add `WHATSAPP_VERIFY_TOKEN=<any long random string>` and `WHATSAPP_APP_SECRET=<Meta app → App settings → Basic → App secret>`.
+2. `cd backend && python -m alembic upgrade head` (creates 2 tables, touches nothing else) and `uvicorn app.main:app --reload --port 8000`.
+3. Without Meta first: set `WHATSAPP_DRY_RUN=true`, restart, log in as a shop owner → **Config → WhatsApp**: enter the test **Phone Number ID**
+   and token, switch the bot ON, Save. (Save calls Meta to check the token; needs internet.)
+   Then `python -m scripts.whatsapp_simulate --pnid <PhoneNumberID> --text "dolo 650"`: the reply appears in the server log and under Recent messages.
+4. With Meta: expose the server over HTTPS (free options: `cloudflared tunnel --url http://localhost:8000` or `ngrok http 8000`).
+   Meta → your app → WhatsApp → Configuration → Callback URL `https://<tunnel>/api/whatsapp/webhook`, Verify token = your `WHATSAPP_VERIFY_TOKEN`
+   → Verify and save → subscribe to the **messages** field. Remove `WHATSAPP_DRY_RUN`, restart, and message the test number from your own phone.
+   (Test the handshake locally with `python -m scripts.whatsapp_simulate --handshake`.)
+
+The Meta app can stay in Development mode for all of this; publishing is only needed for real customers of other businesses.
+
+## Not built (deliberately)
+
+Embedded Signup (shops connect themselves), permanent-token handling, templates / broadcasts, orders, billing from chat, voice notes, payments.

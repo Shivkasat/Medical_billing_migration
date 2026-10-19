@@ -20,7 +20,7 @@ export const NAV_TABS: readonly NavTab[] = [
   { to: "/purchases", label: "Purchases", perms: ["purchase.view"] },
   { to: "/reports", label: "Reports", perms: ["reports.daily", "reports.monthly", "reports.profit"] },
   // Config = LAST tab (owner's wish). It replaces the old "Suppliers" tab: Manufacturers / Stockists (= suppliers) / Medicines / Customers / Doctors.
-  { to: "/config", label: "Config", perms: ["inventory.view", "supplier.view", "customer.view", "doctor.view"] },
+  { to: "/config", label: "Config", perms: ["inventory.view", "supplier.view", "customer.view", "doctor.view", "settings.view"] },
 ];
 
 export interface NavButton {

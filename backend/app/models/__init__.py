@@ -12,3 +12,4 @@ from app.models.business import (  # noqa: F401
     Sale, SaleItem, SalePayment, DraftBill,
     ProductBatch, PurchaseReturn,
 )
+from app.models.whatsapp import WhatsAppConnection, WhatsAppMessage  # noqa: F401

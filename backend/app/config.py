@@ -68,6 +68,15 @@ class Settings:
     gemini_api_key: str = ""
     gemini_model: str = "gemini-3.8-flash"        # override with GEMINI_MODEL in .env if your key has another model
     gemini_timeout_seconds: int = 90
+    # WhatsApp enquiry bot (one Meta app for the whole platform; each shop connects its own number in the UI).
+    # verify token = the string you type into Meta's "Verify token" box; app secret = Meta app -> Settings -> Basic.
+    # Blank app secret = webhook POSTs are rejected (fail closed). Dry run = log replies instead of calling Meta.
+    whatsapp_verify_token: str = ""
+    whatsapp_app_secret: str = ""
+    whatsapp_graph_version: str = "v23.0"
+    whatsapp_token_key: str = ""                  # optional; token-encryption key source, else derived from SECRET_KEY
+    whatsapp_dry_run: bool = False
+    whatsapp_timeout_seconds: int = 10
 
 
 def _load() -> Settings:
@@ -96,6 +105,12 @@ def _load() -> Settings:
         gemini_api_key=os.environ.get("GEMINI_API_KEY", "").strip(),
         gemini_model=os.environ.get("GEMINI_MODEL", "").strip() or "gemini-3.8-flash",
         gemini_timeout_seconds=int(os.environ.get("GEMINI_TIMEOUT_SECONDS", "90")),
+        whatsapp_verify_token=os.environ.get("WHATSAPP_VERIFY_TOKEN", "").strip(),
+        whatsapp_app_secret=os.environ.get("WHATSAPP_APP_SECRET", "").strip(),
+        whatsapp_graph_version=os.environ.get("WHATSAPP_GRAPH_VERSION", "").strip() or "v23.0",
+        whatsapp_token_key=os.environ.get("WHATSAPP_TOKEN_KEY", "").strip(),
+        whatsapp_dry_run=os.environ.get("WHATSAPP_DRY_RUN", "").strip().lower() in ("1", "true", "yes"),
+        whatsapp_timeout_seconds=int(os.environ.get("WHATSAPP_TIMEOUT_SECONDS", "10")),
     )
 
 
