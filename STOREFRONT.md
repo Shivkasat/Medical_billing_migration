@@ -97,3 +97,10 @@ Modified frontend: `src/main.tsx` (boots storefront when the server says the hos
 * "Trending now" = most ordered through the website (cancelled/rejected excluded), topped up with newest listed products.
 * **Website is its own top tab** (permission `settings.view`), no longer inside Config.
 * Not added (needs separate legal/storage design): prescription upload, ratings/reviews, lab tests, subscriptions.
+
+## 7. Design update (v3) and fixes
+
+* **Bug fixed - images did not show / uploads looked broken.** PostgreSQL returns stored image bytes as a `memoryview`; the image endpoints passed that straight to the response, which failed with HTTP 500 (SQLite in the tests returns real bytes, so the tests did not catch it). Both image endpoints now use `bytes(...)`. Logo, banners and product photos need this fix.
+* **Banner switch** (Website -> Design): *Show banner on the home page*. ON = carousel (or a branded header when no image was added). OFF = no banner and no trust strip: customers see categories and products straight away.
+* **About us section**: description, address, phone, email and opening hours in one card at the bottom of the home page; switch in Store info -> *Show the About us section* (hidden automatically when nothing is filled in).
+* New look: sticky blurred header with pill search, circular category tiles, lifted product cards, gradient offer cards, dark footer with quick links and hours, floating "View cart" button, loading skeletons, two-column product page. Three themes change colours, corner radius and shadows (Minimal White = square corners, black footer, uppercase headings).

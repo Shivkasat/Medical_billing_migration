@@ -9,6 +9,8 @@ export interface StoreSettings {
   logo_url: string | null;
   banner_urls: string[];
   banner_autoplay: boolean;
+  show_banner: boolean;
+  show_about: boolean;
   phone: string;
   email: string;
   address: string;

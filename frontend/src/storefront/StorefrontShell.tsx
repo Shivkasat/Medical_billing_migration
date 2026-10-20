@@ -41,7 +41,15 @@ export default function StorefrontShell({ api, route, onNavigate, override, relo
     return { "--sf-primary": store.primary_color || t.primary, "--sf-accent": store.accent_color || t.accent } as CSSProperties;
   }, [store]);
 
-  if (home.isLoading) return <div className="sf-root"><div className="sf-wrap py-5 text-center sf-muted">Loading…</div></div>;
+  if (home.isLoading) {
+    return (
+      <div className="sf-root"><div className="sf-wrap" style={{ paddingTop: 24 }}>
+        <div className="sf-skel" style={{ height: 56, marginBottom: 18 }} />
+        <div className="sf-skel" style={{ height: 190, marginBottom: 22 }} />
+        <div className="sf-grid">{Array.from({ length: 6 }, (_, i) => <div key={i} className="sf-skel" style={{ height: 250 }} />)}</div>
+      </div></div>
+    );
+  }
   if (home.isError || !store || !home.data) {
     return (
       <div className="sf-root"><div className="sf-wrap py-5 text-center">
@@ -57,21 +65,22 @@ export default function StorefrontShell({ api, route, onNavigate, override, relo
     <div className={`sf-root sf-theme-${store.theme}`} style={style}>
       <header className="sf-header">
         <div className="sf-topstrip"><div className="sf-wrap">
-          <span>{store.delivery_enabled && store.pickup_enabled ? "Home delivery & store pickup" : store.delivery_enabled ? "Home delivery" : "Store pickup"} · Pay on {store.delivery_enabled ? "delivery" : "pickup"}</span>
+          <span>{store.delivery_enabled && store.pickup_enabled ? "Home delivery & store pickup" : store.delivery_enabled ? "Home delivery available" : "Store pickup available"} · Pay on {store.delivery_enabled ? "delivery" : "pickup"}</span>
           {store.phone && <span>📞 {store.phone}</span>}
         </div></div>
         <div className="sf-wrap sf-mainbar">
           <button type="button" className="sf-brand" onClick={() => go({ name: "home" })}>
-            {store.logo_url && <img src={store.logo_url} alt="" />}
-            <span>{store.store_name}</span>
+            {store.logo_url ? <img src={store.logo_url} alt="" /> : <span className="sf-brand-mark">{(store.store_name[0] || "S").toUpperCase()}</span>}
+            <span className="sf-brand-name">{store.store_name}</span>
           </button>
           <form className="sf-search" onSubmit={(e) => { e.preventDefault(); go({ name: "catalog", q: search.trim() }); }}>
-            <input className="sf-input" placeholder="Search for medicines and health products" value={search} onChange={(e) => setSearch(e.target.value)} aria-label="Search" />
-            <button type="submit" className="sf-btn sf-search-btn" aria-label="Search">Search</button>
+            <span className="sf-search-ico">🔍</span>
+            <input className="sf-input" placeholder="Search medicines and health products" value={search} onChange={(e) => setSearch(e.target.value)} aria-label="Search" />
+            <button type="submit" className="sf-btn sf-search-btn">Search</button>
           </form>
           <nav className="sf-nav">
             <button type="button" onClick={() => go({ name: "contact" })}>Contact</button>
-            {!api.preview && <button type="button" className="sf-cartbtn" onClick={() => go({ name: "cart" })}>🛒 Cart{cart.count ? <span className="sf-badge ms-1">{cart.count}</span> : null}</button>}
+            {!api.preview && <button type="button" className="sf-cartbtn" onClick={() => go({ name: "cart" })}>🛒 Cart{cart.count ? ` (${cart.count})` : ""}</button>}
           </nav>
         </div>
         {data.categories.length > 0 && (
@@ -92,12 +101,30 @@ export default function StorefrontShell({ api, route, onNavigate, override, relo
         {route.name === "contact" && <ContactPage store={store} api={api} />}
       </main>
 
+      {!api.preview && cart.count > 0 && route.name !== "cart" && route.name !== "checkout" && route.name !== "order" && (
+        <button type="button" className="sf-float-cart" onClick={() => go({ name: "cart" })}>🛒 {cart.count} item{cart.count > 1 ? "s" : ""} · View cart</button>
+      )}
       <footer className="sf-footer">
-        <div className="sf-wrap sf-muted">
-          <strong style={{ color: "var(--sf-text)" }}>{store.store_name}</strong>
-          {store.address && <div>{store.address}</div>}
-          {store.phone && <div>📞 {store.phone}</div>}
-          <div className="mt-2">Prescription medicines are supplied only against a valid prescription. Prices include applicable taxes. Payment is made to the store on delivery / pickup.</div>
+        <div className="sf-wrap">
+          <div className="sf-footer-grid">
+            <div>
+              <h4>{store.store_name}</h4>
+              {store.tagline && <div style={{ fontSize: ".88rem" }}>{store.tagline}</div>}
+              {store.address && <div style={{ fontSize: ".88rem", marginTop: 6 }}>📍 {store.address}</div>}
+              {store.phone && <div style={{ fontSize: ".88rem" }}>📞 {store.phone}</div>}
+            </div>
+            <div>
+              <h4>Quick links</h4>
+              <button type="button" className="sf-flink" onClick={() => go({ name: "home" })}>Home</button>
+              <button type="button" className="sf-flink" onClick={() => go({ name: "catalog" })}>All products</button>
+              <button type="button" className="sf-flink" onClick={() => go({ name: "contact" })}>Contact us</button>
+            </div>
+            <div>
+              <h4>Opening hours</h4>
+              <div style={{ whiteSpace: "pre-line", fontSize: ".88rem" }}>{store.opening_hours || "Please call the store to confirm timings."}</div>
+            </div>
+          </div>
+          <div className="sf-legal">Prescription medicines are supplied only against a valid prescription. Prices include applicable taxes. Payment is made to the store on delivery / pickup.</div>
         </div>
       </footer>
     </div>
@@ -187,8 +214,8 @@ function Shelf({ title, onAll, products, ...rest }: PageProps & { title: string;
 
 // ── home (three layouts) ────────────────────────────────────────────────────
 
-/** Moving banner carousel. Optional: with no banner images the owner gets a plain branded header instead. */
-function Hero({ store }: { store: StoreSettings }) {
+/** Top of the home page. Banner images -> moving carousel; none -> a branded header. (The owner can switch the whole banner off.) */
+function Hero({ store, go }: { store: StoreSettings; go: (r: Route) => void }) {
   const [i, setI] = useState(0);
   const [paused, setPaused] = useState(false);
   const n = store.banner_urls.length;
@@ -199,7 +226,16 @@ function Hero({ store }: { store: StoreSettings }) {
   }, [n, paused, store.banner_autoplay]);
   if (!n) {
     return (
-      <section className="sf-hero sf-hero-plain"><h1>{store.store_name}</h1>{store.tagline && <p>{store.tagline}</p>}</section>
+      <section className="sf-hero">
+        <h1>{store.store_name}</h1>
+        {store.tagline && <p>{store.tagline}</p>}
+        <div className="sf-hero-pills">
+          {store.delivery_enabled && <span>🚚 Home delivery</span>}
+          {store.pickup_enabled && <span>🏬 Store pickup</span>}
+          <span>💵 Pay on {store.delivery_enabled ? "delivery" : "pickup"}</span>
+        </div>
+        <div className="sf-hero-cta"><button type="button" className="sf-btn sf-btn-light" onClick={() => go({ name: "catalog" })}>Shop now →</button></div>
+      </section>
     );
   }
   const cur = i % n;
@@ -216,6 +252,33 @@ function Hero({ store }: { store: StoreSettings }) {
           {store.banner_autoplay && <button type="button" className="sf-pause" onClick={() => setPaused(!paused)} aria-label={paused ? "Play" : "Pause"}>{paused ? "▶" : "❚❚"}</button>}
         </div>
       </>}
+    </section>
+  );
+}
+
+/** "About the store": description, address, hours, contact. Shown when the owner filled something in and left it on. */
+function About({ store, api }: { store: StoreSettings; api: StoreApi }) {
+  const [err, setErr] = useState("");
+  if (!store.show_about || !(store.description || store.opening_hours || store.address)) return null;
+  async function wa() {
+    try { const r = await api.whatsappLink!({}); window.open(r.url, "_blank", "noopener"); } catch (e) { setErr(errorMessage(e)); }
+  }
+  return (
+    <section className="sf-section">
+      <div className="sf-aboutcard">
+        <div>
+          <h2>About {store.store_name}</h2>
+          {store.description ? <p style={{ whiteSpace: "pre-line", margin: 0 }}>{store.description}</p> : <p className="sf-muted">Visit us or order online for delivery / pickup.</p>}
+          {store.whatsapp_enabled && api.whatsappLink && <button type="button" className="sf-btn sf-btn-wa mt-3" onClick={wa}>💬 Chat on WhatsApp</button>}
+          {err && <div className="sf-error mt-2">{err}</div>}
+        </div>
+        <div className="sf-about-side">
+          {store.address && <div className="sf-about-row"><span>📍</span><span>{store.address}</span></div>}
+          {store.phone && <div className="sf-about-row"><span>📞</span><span>{store.phone}</span></div>}
+          {store.email && <div className="sf-about-row"><span>✉️</span><span>{store.email}</span></div>}
+          {store.opening_hours && <div className="sf-about-row"><span>🕒</span><span style={{ whiteSpace: "pre-line" }}>{store.opening_hours}</span></div>}
+        </div>
+      </div>
     </section>
   );
 }
@@ -282,7 +345,7 @@ function HomePage({ data, store, api, go, cart }: PageProps & { data: HomeData }
     store.layout === "offers_first" ? [offers, deals, trending, <CategoryTiles key="ct" data={data} go={go} />, ...rows]
     : store.layout === "category_first" ? [<CategoryTiles key="ct" data={data} go={go} big />, ...rows, trending, offers]
     : [<CategoryTiles key="ct" data={data} go={go} />, trending, allGrid, deals, offers];
-  return (<><Hero store={store} /><Trust store={store} />{sections}</>);
+  return (<>{store.show_banner && <><Hero store={store} go={go} /><Trust store={store} /></>}{sections}<About store={store} api={api} /></>);
 }
 
 // ── catalogue ───────────────────────────────────────────────────────────────
@@ -313,7 +376,7 @@ function ProductPageView({ id, store, api, go, cart }: PageProps & { id: number 
   const res = useQuery({ queryKey: ["sf", "product", id], queryFn: () => api.product!(id) });
   const [qty, setQty] = useState(1);
   const [waErr, setWaErr] = useState("");
-  if (res.isLoading) return <p className="sf-muted py-4">Loading…</p>;
+  if (res.isLoading) return <div className="sf-skel" style={{ height: 320, margin: "24px 0" }} />;
   if (res.isError || !res.data) return <div className="py-4"><div className="sf-error">{res.isError ? errorMessage(res.error) : "Product not found."}</div></div>;
   const p = res.data.product;
   const canBuy = p.availability !== "out_of_stock" && !p.enquiry_only;
@@ -323,22 +386,31 @@ function ProductPageView({ id, store, api, go, cart }: PageProps & { id: number 
   return (
     <section className="sf-section">
       <button type="button" className="sf-chip mb-3" onClick={() => go({ name: "catalog", category: p.category })}>← Back</button>
-      <div className="sf-card" style={{ maxWidth: 560 }}>
-        <Thumb p={p} big />
-        <h2 className="mb-0">{p.name}</h2>
-        <div className="sf-muted">{[p.brand, p.pack_size, p.category].filter(Boolean).join(" · ")}</div>
-        {p.offer_title && <span className="sf-badge align-self-start">{p.offer_title}</span>}
-        <div style={{ fontSize: "1.4rem" }}><Price p={p} /></div>
-        <Availability p={p} show />
-        {p.requires_prescription && <div className="sf-note">Prescription required. {p.enquiry_only ? "This medicine cannot be ordered online — please contact the store." : "You will need to show a valid prescription at delivery / pickup."}</div>}
-        {canBuy && (
-          <div className="d-flex gap-2 align-items-center">
-            <span className="sf-qty"><button type="button" onClick={() => setQty(Math.max(1, qty - 1))}>−</button><span>{qty}</span><button type="button" onClick={() => setQty(Math.min(p.max_qty, qty + 1))}>+</button></span>
-            <button type="button" className="sf-btn" onClick={() => { cart.add({ product_id: p.id, name: p.name }, qty); go({ name: "cart" }); }}>Add to cart</button>
+      <div className="sf-pdp">
+        <div className="sf-card" style={{ padding: 12 }}><Thumb p={p} big /></div>
+        <div className="sf-card">
+          <div className="sf-muted">{[p.brand, p.category].filter(Boolean).join(" · ")}</div>
+          <h1 className="sf-pdp-title">{p.name}</h1>
+          {p.pack_size && <div className="sf-muted">{p.pack_size}</div>}
+          {p.offer_title && <span className="sf-badge align-self-start">{p.offer_title}</span>}
+          <div className="sf-pdp-price"><Price p={p} /></div>
+          <div className="sf-muted">Inclusive of all taxes</div>
+          <Availability p={p} show />
+          {p.requires_prescription && <div className="sf-note">Prescription required. {p.enquiry_only ? "This medicine cannot be ordered online — please contact the store." : "You will need to show a valid prescription at delivery / pickup."}</div>}
+          {canBuy && (
+            <div className="d-flex gap-2 align-items-center mt-2">
+              <span className="sf-qty"><button type="button" onClick={() => setQty(Math.max(1, qty - 1))}>−</button><span>{qty}</span><button type="button" onClick={() => setQty(Math.min(p.max_qty, qty + 1))}>+</button></span>
+              <button type="button" className="sf-btn" onClick={() => { cart.add({ product_id: p.id, name: p.name }, qty); go({ name: "cart" }); }}>Add to cart</button>
+            </div>
+          )}
+          {store.whatsapp_enabled && api.whatsappLink && <button type="button" className="sf-btn sf-btn-wa align-self-start" onClick={enquire}>💬 Enquire on WhatsApp</button>}
+          {waErr && <div className="sf-error">{waErr}</div>}
+          <div className="sf-pdp-points">
+            {store.delivery_enabled && <div>🚚 Home delivery available</div>}
+            {store.pickup_enabled && <div>🏬 Store pickup available</div>}
+            <div>💵 Pay when you receive your order</div>
           </div>
-        )}
-        {store.whatsapp_enabled && api.whatsappLink && <button type="button" className="sf-btn sf-btn-wa" onClick={enquire}>Enquire on WhatsApp</button>}
-        {waErr && <div className="sf-error">{waErr}</div>}
+        </div>
       </div>
     </section>
   );

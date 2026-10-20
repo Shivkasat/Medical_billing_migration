@@ -345,3 +345,23 @@ def test_whatsapp_link_uses_store_number_and_server_prices(live):
     r = TestClient(app).post(pub("shop1", "/whatsapp-link"), json={"items": [{"product_id": s.product.id, "quantity": 2}]})
     assert r.status_code == 200 and r.json()["url"].startswith("https://wa.me/91")
     assert "Rs%2060.00" in r.json()["url"] or "60.00" in r.json()["url"]
+
+
+def test_banner_and_about_switches_are_published_settings(live):
+    s = live["shop1"]
+    st = TestClient(app).get(pub("shop1", "/home")).json()["store"]
+    assert st["show_banner"] is True and st["show_about"] is True               # defaults (also for sites saved before these existed)
+    assert s.owner.put(s.a("/config"), json={"show_banner": False, "show_about": False, "description": "Family pharmacy"}).status_code == 200
+    assert TestClient(app).get(pub("shop1", "/home")).json()["store"]["show_banner"] is True   # draft only until published
+    assert s.owner.post(s.a("/publish")).status_code == 200
+    st = TestClient(app).get(pub("shop1", "/home")).json()["store"]
+    assert st["show_banner"] is False and st["show_about"] is False
+    assert s.owner.put(s.a("/config"), json={"show_banner": "no"}).status_code == 400          # must be a real boolean
+
+
+def test_asset_bytes_are_served_as_bytes(live):
+    """PostgreSQL returns bytea as memoryview; the response must still be built from real bytes."""
+    s = live["shop1"]
+    aid = s.owner.post(s.a("/assets"), json={"kind": "logo", "data_base64": PNG}).json()["asset"]["id"]
+    r = s.owner.get(s.a(f"/assets/{aid}"))
+    assert r.status_code == 200 and r.content.startswith(b"\x89PNG")

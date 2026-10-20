@@ -18,7 +18,7 @@ const OrdersPane = lazy(() => import("./WebsiteOrdersPane"));
 export interface Settings {
   theme: StoreSettings["theme"]; layout: StoreSettings["layout"];
   store_name: string; tagline: string; description: string;
-  logo_asset_id: number | null; banner_asset_ids: number[]; banner_autoplay: boolean;
+  logo_asset_id: number | null; banner_asset_ids: number[]; banner_autoplay: boolean; show_banner: boolean; show_about: boolean;
   primary_color: string; accent_color: string;
   phone: string; whatsapp_number: string; email: string; address: string; opening_hours: string;
   delivery_enabled: boolean; pickup_enabled: boolean; whatsapp_enabled: boolean; offers_enabled: boolean;
@@ -76,7 +76,7 @@ export default function WebsitePane() {
       delivery_fee: form.delivery_fee, free_delivery_above: form.free_delivery_above, min_order_amount: form.min_order_amount,
       delivery_note: form.delivery_note, pickup_note: form.pickup_note, show_availability: form.show_availability,
       logo_url: form.logo_asset_id ? assetUrl.get(form.logo_asset_id) ?? null : null,
-      banner_autoplay: form.banner_autoplay,
+      banner_autoplay: form.banner_autoplay, show_banner: form.show_banner, show_about: form.show_about,
       banner_urls: form.banner_asset_ids.map((i) => assetUrl.get(i)).filter((u): u is string => !!u),
     };
   }, [form, assetUrl]);
@@ -168,19 +168,22 @@ function readBase64(file: File): Promise<string> {
 function DesignTab({ c, f, set, canEdit }: TabProps & { c: ConfigResponse }) {
   const toast = useToast();
   const qc = useQueryClient();
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState<"" | "logo" | "banner">("");
+  const logoUrl = f.logo_asset_id ? c.assets.find((a) => a.id === f.logo_asset_id)?.url ?? null : null;
   async function upload(kind: "logo" | "banner", file: File | undefined) {
     if (!file) return;
     if (kind === "logo" && file.size > 600 * 1024) return toast("Logo must be under 600 KB.", "error");
-    setBusy(true);
+    setBusy(kind);
     try {
       const data = kind === "banner" ? await shrinkImage(file, 1600, 0.85) : await readBase64(file);
       const r = await api.post<{ asset: { id: number } }>("/api/storefront/admin/assets", { kind, data_base64: data });
-      await qc.invalidateQueries({ queryKey: CONFIG_KEY });
+      // Put the new image into the form FIRST (this also marks the form "changed"). If the list were refreshed first, the parent's
+      // "sync form from server" effect would run while the form is still "unchanged" and overwrite the new logo with the old value.
       if (kind === "logo") set("logo_asset_id", r.asset.id);
       else if (f.banner_asset_ids.length < 5) set("banner_asset_ids", [...f.banner_asset_ids, r.asset.id]);
-      toast("Image uploaded. Remember to save.", "success");
-    } catch (e) { toast(errorMessage(e), "error"); } finally { setBusy(false); }
+      await qc.invalidateQueries({ queryKey: CONFIG_KEY });
+      toast("Image uploaded. Click “Save draft” to keep it.", "success");
+    } catch (e) { toast(errorMessage(e), "error"); } finally { setBusy(""); }
   }
   function pickTheme(id: string) {
     const t = c.themes[id];
@@ -205,23 +208,40 @@ function DesignTab({ c, f, set, canEdit }: TabProps & { c: ConfigResponse }) {
         <div className="col-6"><label className="form-label">Primary colour</label><input type="color" className="form-control form-control-color w-100" value={f.primary_color} disabled={!canEdit} onChange={(e) => set("primary_color", e.target.value)} /></div>
         <div className="col-6"><label className="form-label">Accent colour</label><input type="color" className="form-control form-control-color w-100" value={f.accent_color} disabled={!canEdit} onChange={(e) => set("accent_color", e.target.value)} /></div>
       </div>
-      <label className="form-label">Store logo (PNG, JPEG or WebP, max 600 KB)</label>
-      <div className="d-flex align-items-center gap-2 mb-3">
-        {f.logo_asset_id && c.assets.find((a) => a.id === f.logo_asset_id) && <img src={c.assets.find((a) => a.id === f.logo_asset_id)!.url} alt="" style={{ height: 40 }} />}
-        {canEdit && <input type="file" accept="image/png,image/jpeg,image/webp" className="form-control" disabled={busy} onChange={(e) => { void upload("logo", e.target.files?.[0]); e.target.value = ""; }} />}
-        {f.logo_asset_id && canEdit && <button type="button" className="btn btn-sm btn-outline-danger" onClick={() => set("logo_asset_id", null)}>Remove</button>}
+      <label className="form-label">Store logo <span className="text-muted small">(PNG, JPEG or WebP, max 600 KB)</span></label>
+      <div className="d-flex align-items-center gap-3 mb-3">
+        <div className="border rounded d-flex align-items-center justify-content-center bg-light" style={{ width: 64, height: 64, overflow: "hidden" }}>
+          {logoUrl ? <img src={logoUrl} alt="logo" style={{ maxWidth: "100%", maxHeight: "100%" }} /> : <span className="text-muted small">No logo</span>}
+        </div>
+        {canEdit && <>
+          <label className={`btn btn-outline-primary btn-sm mb-0${busy ? " disabled" : ""}`}>{busy === "logo" ? "Uploading…" : logoUrl ? "Change logo" : "Upload logo"}
+            <input type="file" accept="image/png,image/jpeg,image/webp" hidden disabled={!!busy} onChange={(e) => { void upload("logo", e.target.files?.[0]); e.target.value = ""; }} /></label>
+          {f.logo_asset_id && <button type="button" className="btn btn-sm btn-outline-danger" onClick={() => set("logo_asset_id", null)}>Remove</button>}
+        </>}
       </div>
-      <label className="form-label">Banner images (optional, up to 5 — wide pictures like 1600×500 look best)</label>
-      <div className="d-flex gap-2 flex-wrap mb-2">
-        {f.banner_asset_ids.map((id) => (
-          <div key={id} className="position-relative">
-            {c.assets.find((a) => a.id === id) && <img src={c.assets.find((a) => a.id === id)!.url} alt="" style={{ height: 56, borderRadius: 6 }} />}
-            {canEdit && <button type="button" className="btn btn-sm btn-danger position-absolute top-0 end-0 py-0 px-1" onClick={() => set("banner_asset_ids", f.banner_asset_ids.filter((x) => x !== id))}>×</button>}
-          </div>))}
+
+      <hr />
+      <div className="form-check form-switch mb-2">
+        <input className="form-check-input" type="checkbox" role="switch" id="sw-banner" checked={f.show_banner} disabled={!canEdit} onChange={(e) => set("show_banner", e.target.checked)} />
+        <label className="form-check-label fw-semibold" htmlFor="sw-banner">Show banner on the home page</label>
+        <div className="form-text mt-0">{f.show_banner ? "Your banner images (or a coloured header if you add none) appear at the top." : "Banner is OFF — customers see the products straight away."}</div>
       </div>
-      {f.banner_asset_ids.length > 1 && <div className="form-check form-switch mb-2"><input className="form-check-input" type="checkbox" role="switch" id="sw-autoplay" checked={f.banner_autoplay} disabled={!canEdit} onChange={(e) => set("banner_autoplay", e.target.checked)} /><label className="form-check-label" htmlFor="sw-autoplay">Slide automatically (moving banners)</label></div>}
-      {!f.banner_asset_ids.length && <div className="form-text mb-2">No banner? No problem — your store name and tagline show in a coloured header instead.</div>}
-      {canEdit && f.banner_asset_ids.length < 5 && <input type="file" accept="image/png,image/jpeg,image/webp" className="form-control" disabled={busy} onChange={(e) => { void upload("banner", e.target.files?.[0]); e.target.value = ""; }} />}
+      {f.show_banner && <>
+        <label className="form-label mb-1">Banner images <span className="text-muted small">(optional, up to 5, wide pictures like 1600×500)</span></label>
+        <div className="d-flex gap-2 flex-wrap mb-2">
+          {f.banner_asset_ids.map((id) => (
+            <div key={id} className="position-relative">
+              {c.assets.find((a) => a.id === id) ? <img src={c.assets.find((a) => a.id === id)!.url} alt="banner" style={{ height: 64, borderRadius: 8, border: "1px solid #dee2e6" }} /> : <div className="border rounded text-muted small p-3">image</div>}
+              {canEdit && <button type="button" className="btn btn-sm btn-danger position-absolute top-0 end-0 py-0 px-1" onClick={() => set("banner_asset_ids", f.banner_asset_ids.filter((x) => x !== id))}>×</button>}
+            </div>))}
+        </div>
+        {canEdit && f.banner_asset_ids.length < 5 && (
+          <label className={`btn btn-outline-primary btn-sm mb-2${busy ? " disabled" : ""}`}>{busy === "banner" ? "Uploading…" : "+ Add banner image"}
+            <input type="file" accept="image/png,image/jpeg,image/webp" hidden disabled={!!busy} onChange={(e) => { void upload("banner", e.target.files?.[0]); e.target.value = ""; }} /></label>
+        )}
+        {f.banner_asset_ids.length > 1 && <div className="form-check form-switch mb-1"><input className="form-check-input" type="checkbox" role="switch" id="sw-autoplay" checked={f.banner_autoplay} disabled={!canEdit} onChange={(e) => set("banner_autoplay", e.target.checked)} /><label className="form-check-label" htmlFor="sw-autoplay">Slide automatically (moving banners)</label></div>}
+        {!f.banner_asset_ids.length && <div className="form-text">No banner image? Your store name, tagline and a "Shop now" button show in a coloured header instead.</div>}
+      </>}
     </div>
   );
 }
@@ -231,7 +251,8 @@ function BusinessTab({ f, set, canEdit }: TabProps) {
     <div className="card card-body">
       <Input label="Store name" value={f.store_name} maxLength={120} disabled={!canEdit} onChange={(v) => set("store_name", v)} />
       <Input label="Tagline" value={f.tagline} maxLength={160} disabled={!canEdit} onChange={(v) => set("tagline", v)} />
-      <Input label="About the store" rows={4} value={f.description} maxLength={2000} disabled={!canEdit} onChange={(v) => set("description", v)} />
+      <Input label="About the store" rows={4} value={f.description} maxLength={2000} disabled={!canEdit} onChange={(v) => set("description", v)} hint="Shown in an “About us” section at the bottom of the home page, together with address, phone and opening hours." />
+      <Switch label="Show the “About us” section" checked={f.show_about} disabled={!canEdit} onChange={(v) => set("show_about", v)} />
       <Input label="Phone" value={f.phone} maxLength={20} disabled={!canEdit} onChange={(v) => set("phone", v)} />
       <Input label="WhatsApp number" value={f.whatsapp_number} disabled={!canEdit} onChange={(v) => set("whatsapp_number", v)} hint="Your store's own number. 10 digits, or with country code. Customers' WhatsApp opens with a message to this number." />
       <Input label="Email" value={f.email} maxLength={120} disabled={!canEdit} onChange={(v) => set("email", v)} />

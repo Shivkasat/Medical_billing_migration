@@ -21,7 +21,7 @@ _COLOR = re.compile(r"^#[0-9a-fA-F]{6}$")
 DEFAULTS: dict = {
     "theme": "modern_green", "layout": "product_grid",
     "store_name": "", "tagline": "", "description": "",
-    "logo_asset_id": None, "banner_asset_ids": [], "banner_autoplay": True,
+    "logo_asset_id": None, "banner_asset_ids": [], "banner_autoplay": True, "show_banner": True, "show_about": True,
     "primary_color": THEMES["modern_green"]["primary"], "accent_color": THEMES["modern_green"]["accent"],
     "phone": "", "whatsapp_number": "", "email": "", "address": "", "opening_hours": "",
     "delivery_enabled": True, "pickup_enabled": True, "whatsapp_enabled": True, "offers_enabled": True,
@@ -31,7 +31,7 @@ DEFAULTS: dict = {
 }
 _TEXT_LIMITS = {"store_name": 120, "tagline": 160, "description": 2000, "phone": 20, "email": 120, "address": 500,
                 "opening_hours": 600, "delivery_note": 300, "pickup_note": 300, "meta_title": 70, "meta_description": 170}
-_BOOLS = ("banner_autoplay", "delivery_enabled", "pickup_enabled", "whatsapp_enabled", "offers_enabled", "show_availability", "allow_rx_orders")
+_BOOLS = ("banner_autoplay", "show_banner", "show_about", "delivery_enabled", "pickup_enabled", "whatsapp_enabled", "offers_enabled", "show_availability", "allow_rx_orders")
 _MONEY = ("delivery_fee", "free_delivery_above", "min_order_amount")
 
 
@@ -137,7 +137,7 @@ def public_settings(s: dict, asset_url) -> dict:
         "theme": s["theme"], "layout": s["layout"], "store_name": s["store_name"], "tagline": s["tagline"],
         "description": s["description"], "primary_color": s["primary_color"], "accent_color": s["accent_color"],
         "logo_url": asset_url(s["logo_asset_id"]) if s["logo_asset_id"] else None,
-        "banner_urls": [asset_url(i) for i in s["banner_asset_ids"]], "banner_autoplay": s["banner_autoplay"],
+        "banner_urls": [asset_url(i) for i in s["banner_asset_ids"]], "banner_autoplay": s["banner_autoplay"], "show_banner": s["show_banner"], "show_about": s["show_about"],
         "phone": s["phone"], "email": s["email"], "address": s["address"], "opening_hours": s["opening_hours"],
         "whatsapp_enabled": bool(s["whatsapp_enabled"] and s["whatsapp_number"]),
         "delivery_enabled": s["delivery_enabled"], "pickup_enabled": s["pickup_enabled"],

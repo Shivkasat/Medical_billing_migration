@@ -523,7 +523,7 @@ def get_asset(aid: int, ctx: ClientContext = Depends(VIEW), db: Session = Depend
     a = db.query(StorefrontAsset).filter_by(id=aid, client_id=ctx.client.id).first()
     if not a:
         raise HTTPException(status_code=404, detail="Not found.")
-    return Response(content=a.data, media_type=a.content_type, headers={"Cache-Control": "private, max-age=300"})
+    return Response(content=bytes(a.data), media_type=a.content_type, headers={"Cache-Control": "private, max-age=300"})
 
 
 @router.delete("/assets/{aid:int}")

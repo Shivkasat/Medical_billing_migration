@@ -176,4 +176,4 @@ def asset(aid: int, request: Request, store: ResolvedStore = Depends(current_sto
     a = db.query(StorefrontAsset).filter_by(id=aid, client_id=store.client.id).first() if aid in allowed else None
     if not a:
         raise HTTPException(status_code=404, detail="Not found.")
-    return Response(content=a.data, media_type=a.content_type, headers={"Cache-Control": "public, max-age=3600"})
+    return Response(content=bytes(a.data), media_type=a.content_type, headers={"Cache-Control": "public, max-age=3600"})
