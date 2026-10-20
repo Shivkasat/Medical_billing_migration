@@ -86,6 +86,20 @@ class Settings:
     storefront_reserved_labels: tuple = ("www", "app", "api", "admin", "mail", "static", "assets", "superadmin", "sales", "login", "status")
     storefront_trust_forwarded_host: bool = False  # default: X-Forwarded-Host is IGNORED (spoofable). See core/storefront_host.py
     storefront_trusted_proxies: tuple = ("127.0.0.1", "::1")
+    # Email (Resend): invoice emails + payment reminders. The API key stays on the server (backend/.env), never in the browser / DB.
+    email_enabled: bool = False                   # master switch; false = every email endpoint answers "email is switched off"
+    resend_api_key: str = ""
+    email_from_address: str = ""                  # must be on a domain verified in Resend
+    email_from_name: str = ""
+    email_reply_to: str = ""
+    email_test_recipients: tuple = ()             # when set (or when APP_ENV != production) ONLY these addresses can receive mail
+    email_dry_run: bool = False                   # true = log + record as "skipped", call nothing at Resend
+    email_timeout_seconds: int = 15
+    email_send_interval_seconds: float = 0.6      # Resend allows ~2 requests / second per account
+    email_max_attempts: int = 4                   # transient failures retried with exponential backoff, then marked failed
+    email_bulk_confirm_threshold: int = 25        # a campaign to more customers than this needs an explicit confirmation
+    resend_webhook_secret: str = ""               # Resend -> Webhooks -> signing secret (whsec_...); blank = webhook rejected
+    public_base_url: str = ""                     # e.g. https://app.example.com ; used for the unsubscribe link in emails
 
 
 def _csv(name: str, default: tuple) -> tuple:
@@ -137,6 +151,19 @@ def _load() -> Settings:
         storefront_reserved_labels=_csv("STOREFRONT_RESERVED_LABELS", Settings.storefront_reserved_labels),
         storefront_trust_forwarded_host=os.environ.get("STOREFRONT_TRUST_FORWARDED_HOST", "").strip().lower() in ("1", "true", "yes"),
         storefront_trusted_proxies=_csv("STOREFRONT_TRUSTED_PROXIES", Settings.storefront_trusted_proxies),
+        email_enabled=os.environ.get("EMAIL_ENABLED", "").strip().lower() in ("1", "true", "yes"),
+        resend_api_key=os.environ.get("RESEND_API_KEY", "").strip(),
+        email_from_address=os.environ.get("EMAIL_FROM_ADDRESS", "").strip(),
+        email_from_name=os.environ.get("EMAIL_FROM_NAME", "").strip(),
+        email_reply_to=os.environ.get("EMAIL_REPLY_TO", "").strip(),
+        email_test_recipients=tuple(a.strip().lower() for a in os.environ.get("EMAIL_TEST_RECIPIENTS", "").split(",") if a.strip()),
+        email_dry_run=os.environ.get("EMAIL_DRY_RUN", "").strip().lower() in ("1", "true", "yes"),
+        email_timeout_seconds=int(os.environ.get("EMAIL_TIMEOUT_SECONDS", "15")),
+        email_send_interval_seconds=float(os.environ.get("EMAIL_SEND_INTERVAL_SECONDS", "0.6")),
+        email_max_attempts=int(os.environ.get("EMAIL_MAX_ATTEMPTS", "4")),
+        email_bulk_confirm_threshold=int(os.environ.get("EMAIL_BULK_CONFIRM_THRESHOLD", "25")),
+        resend_webhook_secret=os.environ.get("RESEND_WEBHOOK_SECRET", "").strip(),
+        public_base_url=os.environ.get("PUBLIC_BASE_URL", "").strip().rstrip("/"),
     )
 
 

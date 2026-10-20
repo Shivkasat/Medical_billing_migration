@@ -1,1 +1,2 @@
 web: cd backend && uvicorn app.main:app --host 0.0.0.0 --port $PORT --workers 4
+worker: cd backend && python -m app.worker

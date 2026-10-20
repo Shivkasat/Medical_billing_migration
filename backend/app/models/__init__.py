@@ -17,3 +17,6 @@ from app.models.storefront import (  # noqa: F401
     StorefrontConfig, StorefrontDomain, StorefrontAsset, StorefrontProduct, StorefrontOffer,
     StorefrontOrder, StorefrontOrderItem, StorefrontOrderEvent,
 )
+from app.models.notifications import (  # noqa: F401
+    CustomerContact, NotificationLog, ReminderSettings, ReminderRule, ReminderCampaign, ReminderRecipient,
+)

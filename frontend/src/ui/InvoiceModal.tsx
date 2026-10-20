@@ -5,6 +5,7 @@ import { api, errorMessage } from "../lib/api";
 import { fc, fmtDT, waPhone } from "../lib/format";
 import { useToastOnError } from "../lib/hooks";
 import type { InvoiceData, SaleItemRow } from "../lib/sales";
+import EmailInvoiceModal from "./EmailInvoiceModal";
 import Modal from "./Modal";
 import { useToast } from "./Toast";
 
@@ -30,6 +31,7 @@ export default function InvoiceModal({
   const [refunding, setRefunding] = useState(false);
   const toast = useToast();
   const [sending, setSending] = useState(false);
+  const [emailing, setEmailing] = useState(false);
 
   if (refunding && q.data) {
     return (
@@ -99,6 +101,11 @@ export default function InvoiceModal({
               {sending ? "Sending…" : "Send via bot"}
             </button>
           )}
+          {can("notifications.invoice_email") && (
+            <button type="button" className="btn btn-outline-primary" disabled={!d || (d.sale.grand_total ?? 0) <= 0} onClick={() => setEmailing(true)}>
+              Email
+            </button>
+          )}
           {can("billing.delete") && (
             <button type="button" className="btn btn-outline-danger" disabled={!d} onClick={() => setRefunding(true)}>
               Refund
@@ -110,6 +117,7 @@ export default function InvoiceModal({
         </div>
       }
     >
+      {emailing && d && <EmailInvoiceModal saleId={d.sale.id} hasPhone={!!d.sale.customer_phone} onClose={() => setEmailing(false)} />}
       <div className="modal-body">
         <div id="printArea">
           <div className="invoice-box p-3">{d ? <InvoiceBody d={d} /> : <div className="text-muted text-center py-3">{q.isError ? "Could not load the invoice." : "Loading…"}</div>}</div>

@@ -19,6 +19,7 @@ export const NAV_TABS: readonly NavTab[] = [
   { to: "/ledger", label: "Ledger", perms: ["customer.view"] },
   { to: "/purchases", label: "Purchases", perms: ["purchase.view"] },
   { to: "/reports", label: "Reports", perms: ["reports.daily", "reports.monthly", "reports.profit"] },
+  { to: "/reminders", label: "Reminders", perms: ["notifications.view"] },   // email invoices + payment reminders
   // Website builder + online orders (routers/storefront_admin.py). Own tab, before Config.
   { to: "/website", label: "Website", perms: ["settings.view"] },
   // Config = LAST tab (owner's wish). It replaces the old "Suppliers" tab: Manufacturers / Stockists (= suppliers) / Medicines / Customers / Doctors.

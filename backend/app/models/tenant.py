@@ -86,6 +86,7 @@ class Permission(Base):
             "Price_Editing":  ["edit"],
             "Export":         ["use"],
             "Import":         ["use"],
+            "Notifications":  ["view", "invoice_email", "send", "manage"],   # email invoices + payment reminders (own module: Billing labels stay as they were)
         }
         # Single query to fetch all existing codes — no per-row DB round-trips
         existing_codes = {code for (code,) in db.query(Permission.code).all()}

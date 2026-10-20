@@ -27,7 +27,7 @@ CSRF_HEADER = "X-CSRF-Token"
 UNSAFE_METHODS = ("POST", "PUT", "PATCH", "DELETE")
 # Server-to-server callbacks that can never carry a browser CSRF cookie. EXACT paths only; each one must authenticate
 # the caller itself (WhatsApp webhook: X-Hub-Signature-256 HMAC in routers/whatsapp.py).
-CSRF_EXEMPT_PATHS = ("/api/whatsapp/webhook",)
+CSRF_EXEMPT_PATHS = ("/api/whatsapp/webhook", "/api/email/webhook", "/api/email/unsubscribe")   # email webhook = Svix signature; unsubscribe = signed token in the form
 CSRF_ERROR = "Your session security token expired. Please refresh the page and try again."
 
 

@@ -64,6 +64,7 @@ from app.routers import settings as settings_router
 from app.routers import suppliers as suppliers_router
 from app.routers import superadmin as superadmin_router
 from app.routers import whatsapp as whatsapp_router
+from app.routers import notifications as notifications_router
 from app.routers import storefront_admin as storefront_admin_router
 from app.routers import storefront_public as storefront_public_router
 from app.routers import storefront_superadmin as storefront_superadmin_router
@@ -244,6 +245,7 @@ def create_app(frontend_dist: Optional[Path] = None) -> FastAPI:
     app.include_router(customer_records_router.router)   # D34 — /api/customers (POST / {id} / merged); old customers.py untouched
     app.include_router(doctors_router.router)   # D34 — /api/doctors
     app.include_router(whatsapp_router.router)   # WhatsApp enquiry bot — /api/whatsapp/* (webhook = Meta, signature-checked; settings = client portal)
+    app.include_router(notifications_router.router)   # Email invoices + payment reminders: /api/email/*, /api/reminders/*, /api/notifications/*
     app.include_router(storefront_admin_router.router)   # Website builder (owner) — /api/storefront/admin/*
     app.include_router(storefront_public_router.router)   # Website builder (public, hostname-resolved) — /api/storefront/public/*
     app.include_router(storefront_superadmin_router.router)   # Custom-domain activation — /api/superadmin/storefront/*

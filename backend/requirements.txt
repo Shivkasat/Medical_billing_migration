@@ -13,3 +13,6 @@ slowapi>=0.1.9                # rate limiting (port of Flask-Limiter)
 redis>=5.0                    # rate-limit storage in production (REDIS_URL)
 # WhatsApp bot: encrypts each shop's stored access token
 cryptography>=42
+# Email invoices + payment reminders
+reportlab>=4.0                # invoice PDF attached to the email
+tzdata>=2024.1                # IANA timezones on Windows (reminder send time / quiet hours)

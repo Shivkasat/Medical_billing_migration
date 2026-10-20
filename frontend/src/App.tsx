@@ -14,6 +14,7 @@ const LedgerPage = lazy(() => import("./pages/LedgerPage"));
 const SalesPage = lazy(() => import("./pages/SalesPage"));
 const ProductsPage = lazy(() => import("./pages/ProductsPage"));
 const PurchasesPage = lazy(() => import("./pages/PurchasesPage"));
+const ReminderPage = lazy(() => import("./pages/RemindersPage"));
 const ReportsPage = lazy(() => import("./pages/ReportsPage"));
 const StatusPage = lazy(() => import("./pages/StatusPage"));
 const SuperAdminApp = lazy(() => import("./superadmin/SuperAdminApp"));
@@ -30,6 +31,7 @@ const PAGES: Record<string, ReactNode> = {
   "/ledger": <LedgerPage />,
   "/purchases": <PurchasesPage />,
   "/reports": <ReportsPage />,
+  "/reminders": <ReminderPage />,
   "/website": <WebsitePane />,
   "/config": <ConfigPage />,
   "/employees": <EmployeesPage />,
