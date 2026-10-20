@@ -78,6 +78,20 @@ class Settings:
     whatsapp_dry_run: bool = False
     whatsapp_timeout_seconds: int = 10
     whatsapp_default_country_code: str = "91"     # prefixed to 10-digit customer numbers when a bill is sent on WhatsApp
+    # Website builder / storefront (multi-tenant public shops on <slug>.<base domain>). See STOREFRONT.md.
+    # Blank base domain = no subdomain storefronts (only verified custom domains resolve).
+    storefront_base_domain: str = ""              # dev: lvh.me   prod: shivkasat.com (no scheme, no port)
+    storefront_public_scheme: str = "http"        # used ONLY to build the link shown in the dashboard
+    storefront_public_port: str = ""              # dev: 5173 (Vite); blank in production
+    storefront_reserved_labels: tuple = ("www", "app", "api", "admin", "mail", "static", "assets", "superadmin", "sales", "login", "status")
+    storefront_trust_forwarded_host: bool = False  # default: X-Forwarded-Host is IGNORED (spoofable). See core/storefront_host.py
+    storefront_trusted_proxies: tuple = ("127.0.0.1", "::1")
+
+
+def _csv(name: str, default: tuple) -> tuple:
+    raw = os.environ.get(name, "")
+    items = tuple(x.strip().lower() for x in raw.split(",") if x.strip())
+    return items or default
 
 
 def _load() -> Settings:
@@ -87,6 +101,10 @@ def _load() -> Settings:
         env = "production"   # same fallback as the Flask config_by_name.get(...)
     testing = env == "testing"
     debug = env in ("development", "testing")
+    # Storefront base domain: explicit env wins; development / testing default to the free wildcard lvh.me; production has NO default.
+    base_domain = os.environ.get("STOREFRONT_BASE_DOMAIN", "").strip().lower().strip(".")
+    if not base_domain and debug:
+        base_domain = "lvh.me"
     return Settings(
         env=env,
         debug=debug,
@@ -113,6 +131,12 @@ def _load() -> Settings:
         whatsapp_dry_run=os.environ.get("WHATSAPP_DRY_RUN", "").strip().lower() in ("1", "true", "yes"),
         whatsapp_timeout_seconds=int(os.environ.get("WHATSAPP_TIMEOUT_SECONDS", "10")),
         whatsapp_default_country_code="".join(ch for ch in os.environ.get("WHATSAPP_DEFAULT_COUNTRY_CODE", "") if ch.isdigit()) or "91",
+        storefront_base_domain=base_domain,
+        storefront_public_scheme=os.environ.get("STOREFRONT_PUBLIC_SCHEME", "").strip().lower() or ("http" if debug else "https"),
+        storefront_public_port=os.environ.get("STOREFRONT_PUBLIC_PORT", "").strip() or ("5173" if debug and not testing else ""),
+        storefront_reserved_labels=_csv("STOREFRONT_RESERVED_LABELS", Settings.storefront_reserved_labels),
+        storefront_trust_forwarded_host=os.environ.get("STOREFRONT_TRUST_FORWARDED_HOST", "").strip().lower() in ("1", "true", "yes"),
+        storefront_trusted_proxies=_csv("STOREFRONT_TRUSTED_PROXIES", Settings.storefront_trusted_proxies),
     )
 
 

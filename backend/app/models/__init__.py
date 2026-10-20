@@ -13,3 +13,7 @@ from app.models.business import (  # noqa: F401
     ProductBatch, PurchaseReturn,
 )
 from app.models.whatsapp import WhatsAppConnection, WhatsAppMessage  # noqa: F401
+from app.models.storefront import (  # noqa: F401
+    StorefrontConfig, StorefrontDomain, StorefrontAsset, StorefrontProduct, StorefrontOffer,
+    StorefrontOrder, StorefrontOrderItem, StorefrontOrderEvent,
+)

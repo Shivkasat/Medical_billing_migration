@@ -13,7 +13,29 @@ const queryClient = new QueryClient({
   defaultOptions: { queries: { retry: false, refetchOnWindowFocus: false } },
 });
 
-ReactDOM.createRoot(document.getElementById("root")!).render(
+// Website builder: one shared frontend, two UIs. If the server says this hostname is a shop address (shop1.lvh.me,
+// a verified custom domain, ...) boot the customer storefront; otherwise the normal billing app. localhost / IPs skip the check.
+async function isStorefrontHost(): Promise<boolean> {
+  const h = window.location.hostname;
+  if (h === "localhost" || h === "127.0.0.1" || h === "[::1]" || /^\d+\.\d+\.\d+\.\d+$/.test(h)) return false;
+  try {
+    const res = await fetch("/api/storefront/public/host-kind", { credentials: "include" });
+    const data = await res.json();
+    return data?.kind === "storefront";
+  } catch {
+    return false;   // any problem = the normal app (never blocks the billing UI)
+  }
+}
+
+const rootEl = ReactDOM.createRoot(document.getElementById("root")!);
+
+void isStorefrontHost().then(async (storefront) => {
+  if (storefront) {
+    const { default: StorefrontApp } = await import("./storefront/StorefrontApp");
+    rootEl.render(<React.StrictMode><StorefrontApp /></React.StrictMode>);
+    return;
+  }
+  rootEl.render(
   <React.StrictMode>
     <QueryClientProvider client={queryClient}>
       <BrowserRouter>
@@ -25,4 +47,5 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
       </BrowserRouter>
     </QueryClientProvider>
   </React.StrictMode>,
-);
+  );
+});
