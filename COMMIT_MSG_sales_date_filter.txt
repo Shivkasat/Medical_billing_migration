@@ -1,0 +1,23 @@
+feat(sales): date filter on Sales History (opens on today's bills) + CSV follows the filter
+
+Sales History (frontend)
+- Opens on TODAY's bills by default (previously: every bill ever made)
+- New date dropdown: Today (default) / Yesterday / Last 7 days / This month / All time / Custom range
+- Custom range = From / To date pickers (open-ended allowed; picking From after To moves To along, so a reversed range cannot be sent)
+- Search box still works and now searches inside the chosen dates; "Show all dates" button on the empty state
+- Small summary next to the filter: number of bills + total of the shown bills
+- CSV button exports the same date range that is on screen
+
+Backend
+- GET /api/sales and GET /api/export/sales-csv take optional date_from, date_to (local days, inclusive, YYYY-MM-DD) and tz_offset (browser getTimezoneOffset, India = -330)
+- sale_date is stored in UTC, so the local day is converted to a UTC [start, end) range: a bill made at 00:30 IST counts for that IST day
+- No params = old behaviour (all bills), so nothing else that calls these endpoints changes
+- Bad date / reversed range / absurd offset = clean 400 {success:false, error}
+
+Files
+- backend/app/core/date_filter.py (new: sale_date_bounds, filter_sales_by_bounds)
+- backend/app/routers/sales.py, backend/app/routers/export.py (optional query params only)
+- backend/tests/test_client_sales_date_filter.py (new: IST day edges, open-ended ranges, search + tenant scope, 400s, CSV)
+- frontend/src/pages/SalesPage.tsx
+
+No migration, no new env vars, no new packages. Docs (PROJECT_DOCS / MIGRATION_TRACKER) intentionally not touched in this commit.

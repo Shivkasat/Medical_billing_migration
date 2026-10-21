@@ -3,7 +3,7 @@ Client billing core + sales read — Steps 4i / 4j (Flask routes.py L1229-L1413)
 
   GET  /api/billing/new-invoice-no   (login only — Flask has no permission decorator)
   POST /api/sales                    (billing.create)   row locks, FEFO draw-down, discount / GST / profit, split payments
-  GET  /api/sales?q=                 (login only)
+  GET  /api/sales?q=&date_from=&date_to=&tz_offset=   (login only; dates = local YYYY-MM-DD, inclusive — core/date_filter.py)
   GET  /api/sales/{sid}              (login only)
 
 Kept 1:1 with Flask (D25, default): no audit row for a sale (Flask never logged one — K17); duplicate product lines
@@ -12,6 +12,8 @@ Changed (D25, K4 fix): the shop's `clients` row is locked before the invoice num
 of one shop queue up instead of colliding on UNIQUE(client_id, invoice_no).
 """
 import json
+from datetime import date
+from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import or_
@@ -20,6 +22,7 @@ from sqlalchemy.orm import Session
 from app.core.batches import consume_batches_fefo
 from app.core.billing import _now, _sale, _sitem, _spay, generate_invoice_no, round2
 from app.core.body import lenient_json
+from app.core.date_filter import filter_sales_by_bounds, sale_date_bounds
 from app.core.deps import ClientContext, get_tenant, require_client, require_permission
 from app.core.shop import get_shop_info
 from app.core.tenancy import TenantScope
@@ -200,12 +203,17 @@ def create_sale(
 @router.get("/sales")
 def list_sales(
     q: str = "",
+    date_from: Optional[date] = None,   # local day, inclusive; omitted = no lower bound
+    date_to: Optional[date] = None,     # local day, inclusive; omitted = no upper bound
+    tz_offset: int = 0,                 # JS getTimezoneOffset() minutes (India = -330)
     ctx: ClientContext = Depends(require_client),
     t: TenantScope = Depends(get_tenant),
 ):
+    # Validated before the try block so a bad range is a clean 400, not the generic 500.
+    start, end = sale_date_bounds(date_from, date_to, tz_offset)
     try:
         q = q.strip()
-        query = t.query(Sale)
+        query = filter_sales_by_bounds(t.query(Sale), Sale, start, end)
         if q:
             like = f"%{q}%"
             query = query.filter(or_(
