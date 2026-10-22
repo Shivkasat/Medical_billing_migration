@@ -1408,3 +1408,10 @@ See the table at the top of this document (newest entry first).
 | A118 | PROJECT_DOCS vs tracker D34 / D35 | Customers + Doctors (migrations 0004 / 0005, `/api/doctors`, `/api/customers/merged`, Config pills) are documented | `PROJECT_DOCS.md` has no mention of D34 / D35 (grep: 0 hits); only the tracker does. Not written in this session (out of scope), flagged here. | tracker D34 / D35 |
 | A119 | `backend/app/config.py` default `gemini_model` | a model that exists on the user's key | The default `gemini-3.8-flash` comes from the Gemini API quick-start (web search, 2026-10-18); it was never tried with the user's key. If Google answers 404 the screen says to set `GEMINI_MODEL` in `backend/.env`. | `core/gemini_ocr.py` `call_gemini` |
 | A120 | `core/spa.py` / `main.py` CSP + `PROJECT_DOCS` §10.2 | CSP still allows `cdn.jsdelivr.net` + `wasm-unsafe-eval` for Tesseract OCR | The Tesseract OCR plan is replaced by the Gemini scan (D36), so those two CSP allowances are now unused. Left as they are (not tightened this session). | `backend/app/main.py` CSP |
+
+Sales History: date filter (default today) — GET /api/sales and /api/export/sales-csv accept date_from, date_to (local YYYY-MM-DD, inclusive) and tz_offset (JS getTimezoneOffset); core/date_filter.py.
+
+History tab (Sales history + Purchase history) with Edit: PUT /api/sales/{id} (billing.edit; core logic in routers/sale_edit.py) and PUT /api/purchases/bill (purchase.create; routers/purchase_edit.py).
+Sale edit corrects stock by the difference only (extra units FEFO, returned units to the line's batch), keeps invoice no/date and the price of products already on the bill; refund bills and bills with a refund cannot be edited.
+Purchase edit takes the old lines out of stock/batches then books the edited bill through add_purchase_bulk in one transaction; refused (409) when part of the stock is already sold or a purchase return exists.
+Billing screen: new "Save" button next to Generate (saves the bill without opening the invoice); in edit mode the same screen shows "Save Changes".

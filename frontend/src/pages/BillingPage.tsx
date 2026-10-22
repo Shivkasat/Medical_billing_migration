@@ -81,6 +81,8 @@ export default function BillingPage() {
   const [invoiceId, setInvoiceId] = useState<number | null>(null);
   const [draftsOpen, setDraftsOpen] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [editId, setEditId] = useState<number | null>(null);   // History -> Sales -> Edit: this same screen, filled with the saved bill
+  const [editInvoice, setEditInvoice] = useState("");
 
   // ── summary (legacy calcDiscount / updateBillSummary) ─────────────
   const subtotal = r2(items.reduce((s, i) => s + i.price * i.qty, 0));
@@ -108,8 +110,8 @@ export default function BillingPage() {
   function addToBill(p: Product, qty: number) {
     const ex = items.find((i) => i.product_id === p.id);
     if (ex) {
-      if (ex.qty + qty > p.stock_qty) {
-        toast(`Only ${p.stock_qty} available for ${p.name}.`, "warning");
+      if (ex.qty + qty > Math.max(ex.stock, p.stock_qty)) {
+        toast(`Only ${Math.max(ex.stock, p.stock_qty)} available for ${p.name}.`, "warning");
         return;
       }
       setItems(items.map((i) => (i === ex ? { ...i, qty: i.qty + qty } : i)));
@@ -197,7 +199,7 @@ export default function BillingPage() {
   }
 
   // ── generate bill ──────────────────────────────────────────────────
-  async function generate() {
+  async function generate(openInvoice = true) {
     if (!items.length) return toast("Add at least one product.", "error");
     let payment_splits: { mode: string; amount: number }[] = [];
     if (payMode === "Split") {
@@ -225,13 +227,81 @@ export default function BillingPage() {
         try { await api.put("/api/email/contacts", { phone: custPhone.trim(), email: em }); }
         catch (e) { toast(`Bill saved, but the email address was not saved: ${errorMessage(e)}`, "error"); }
       }
-      toast(`Bill ${d.invoice_no} generated!`, "success");
+      toast(openInvoice ? `Bill ${d.invoice_no} generated!` : `Bill ${d.invoice_no} saved.`, "success");
       resetBill();
       void queryClient.invalidateQueries({ queryKey: ["billing", "invoice-no"] });
       void queryClient.invalidateQueries({ queryKey: ["products"] });
       void queryClient.invalidateQueries({ queryKey: ["sales"] });
       void queryClient.invalidateQueries({ queryKey: ["customers"] });
-      setInvoiceId(d.sale_id);
+      if (openInvoice) setInvoiceId(d.sale_id);   // "Save" = same bill, without opening the invoice
+    } catch (e) {
+      toast(errorMessage(e), "error");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  // ── edit a saved bill (History -> Sales -> Edit) ───────────────────
+  async function loadForEdit(id: number) {
+    try {
+      const d = await api.get<InvoiceData>(`/api/sales/${id}`);
+      resetBill();
+      setEditId(id);
+      setEditInvoice(d.sale.invoice_no);
+      setItems(
+        d.items.filter((it) => it.product_id).map((it): BillItem => ({
+          product_id: it.product_id as number, name: it.product_name, imei: it.imei || "", barcode: it.barcode || "",
+          price: it.unit_price, gst_percent: it.item_gst_percent || 0, qty: it.quantity,
+          stock: (list.find((p) => p.id === it.product_id)?.stock_qty ?? 0) + it.quantity,   // this bill's own units are free to re-use
+        })),
+      );
+      setCustName(d.sale.customer_name || "");
+      setCustPhone(d.sale.customer_phone || "");
+      setDocName(d.sale.doctor_name || "");
+      setDocReg(d.sale.doctor_reg_no || "");
+      setGst(String(d.sale.gst_percent || 0));
+      setDiscountType(d.sale.discount_type || "amount");
+      setDiscount(String(d.sale.discount_value || 0));
+      const mode = d.sale.payment_mode || "Cash";
+      setPayMode(mode);
+      if (mode === "Split") setSplits(d.payments.filter((p) => p.note === "Split payment").map((p) => ({ key: splitKey.current++, mode: p.mode || "Cash", amount: String(p.amount) })));
+    } catch (e) {
+      toast(errorMessage(e), "error");
+    }
+  }
+
+  function leaveEdit() {
+    setEditId(null);
+    resetBill();
+    navigate("/history");
+  }
+
+  async function saveEdit() {
+    if (editId === null) return;
+    if (!items.length) return toast("Add at least one product.", "error");
+    let payment_splits: { mode: string; amount: number }[] = [];
+    if (payMode === "Split") {
+      payment_splits = splits.map((r) => ({ mode: r.mode, amount: parseFloat(r.amount) || 0 })).filter((r) => r.amount > 0);
+      if (!payment_splits.length) return toast("Add at least one split payment amount.", "error");
+    }
+    setBusy(true);
+    try {
+      const d = await api.put<{ invoice_no: string }>(`/api/sales/${editId}`, {
+        customer_name: custName.trim(), customer_phone: custPhone.trim(), doctor_name: docName.trim(), doctor_reg_no: docReg.trim(),
+        discount_type: discountType, discount_value: dv, gst_percent: gstPct, payment_mode: payMode, payment_splits, is_due: payMode === "Due",
+        items: items.map((i) => ({ product_id: i.product_id, quantity: i.qty })),
+      });
+      const em = custEmail.trim();
+      if (em && custPhone.trim() && canEmail) {
+        try { await api.put("/api/email/contacts", { phone: custPhone.trim(), email: em }); } catch { /* the bill itself is saved */ }
+      }
+      toast(`Bill ${d.invoice_no} updated.`, "success");
+      void queryClient.invalidateQueries({ queryKey: ["products"] });
+      void queryClient.invalidateQueries({ queryKey: ["sales"] });
+      void queryClient.invalidateQueries({ queryKey: ["customers"] });
+      setEditId(null);
+      resetBill();
+      navigate("/history");
     } catch (e) {
       toast(errorMessage(e), "error");
     } finally {
@@ -323,6 +393,16 @@ export default function BillingPage() {
     }
   }
 
+  // "Edit" from History -> Sales arrives as navigation state.
+  useEffect(() => {
+    const id = (location.state as { editSaleId?: number } | null)?.editSaleId;
+    if (id && products.data) {
+      navigate(location.pathname, { replace: true, state: null });
+      void loadForEdit(id);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [location.state, products.data]);
+
   // "Repeat" from the Sales / Ledger invoice arrives as navigation state.
   useEffect(() => {
     const id = (location.state as { repeatSaleId?: number } | null)?.repeatSaleId;
@@ -345,16 +425,20 @@ export default function BillingPage() {
           <div className="card-s p-3 mb-3">
             <div className="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
               <div>
-                <h6 className="fw-bold mb-0">New Bill</h6>
-                <span className="badge bg-secondary">{invoiceNo.data?.invoice_no ?? "INV-…"}</span>
+                <h6 className="fw-bold mb-0">{editId ? "Edit Bill" : "New Bill"}</h6>
+                <span className="badge bg-secondary">{editId ? editInvoice : invoiceNo.data?.invoice_no ?? "INV-…"}</span>
               </div>
               <div className="d-flex gap-2 flex-wrap">
+                {!editId && (
+                  <>
                 <button type="button" className="btn btn-sm btn-outline-secondary" onClick={() => void hold()}>
                   Hold
                 </button>
                 <button type="button" className="btn btn-sm btn-outline-purple" style={{ color: "#7c3aed", borderColor: "#7c3aed" }} onClick={() => setDraftsOpen(true)}>
                   Drafts{draftCount > 0 && <span className="draft-badge ms-1">{draftCount}</span>}
                 </button>
+                  </>
+                )}
                 <div className="form-check form-switch mb-0 d-flex align-items-center gap-1">
                   <input className="form-check-input" type="checkbox" id="tileMode" role="switch" checked={tile} onChange={(e) => setTile(e.target.checked)} />
                   <label className="form-check-label small fw-semibold" htmlFor="tileMode">
@@ -601,12 +685,28 @@ export default function BillingPage() {
             <hr className="my-1" />
             <div className="d-flex justify-content-between fs-5"><span>Grand Total</span><strong className="text-primary">{fc(grand)}</strong></div>
             <div className="d-grid gap-2 mt-3">
-              <button type="button" className="btn btn-success py-2" disabled={busy} onClick={() => void generate()}>
-                Generate Bill
-              </button>
-              <button type="button" className="btn btn-outline-secondary btn-sm" onClick={() => void repeatBill(lastSaleId)}>
-                Repeat Last Bill
-              </button>
+              {editId ? (
+                <>
+                  <button type="button" className="btn btn-success py-2" disabled={busy} onClick={() => void saveEdit()}>
+                    Save Changes
+                  </button>
+                  <button type="button" className="btn btn-outline-secondary btn-sm" disabled={busy} onClick={leaveEdit}>
+                    Cancel (don't change the bill)
+                  </button>
+                </>
+              ) : (
+                <>
+                  <button type="button" className="btn btn-success py-2" disabled={busy} onClick={() => void generate(true)}>
+                    Generate Bill
+                  </button>
+                  <button type="button" className="btn btn-outline-success py-2" disabled={busy} onClick={() => void generate(false)}>
+                    Save
+                  </button>
+                  <button type="button" className="btn btn-outline-secondary btn-sm" onClick={() => void repeatBill(lastSaleId)}>
+                    Repeat Last Bill
+                  </button>
+                </>
+              )}
             </div>
           </div>
         </div>

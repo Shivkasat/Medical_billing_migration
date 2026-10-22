@@ -37,6 +37,34 @@ interface Line {
   warn: string; // "" or why the scan was unsure about this row (cleared when the row is edited)
 }
 
+/** A saved purchase row as GET /api/purchases returns it (History -> Purchases -> Edit refills the grid from these). */
+export interface PurchaseRow {
+  id: number;
+  product_id: number | null;
+  product_name: string | null;
+  quantity: number;
+  purchase_cost: number | null;
+  supplier_id: number | null;
+  date: string | null;
+  batch_no: string | null;
+  expiry_date: string | null;
+  hsn_code?: string | null;
+  pack_size?: string | null;
+  mfg_code?: string | null;
+  free_qty?: number | null;
+  discount_percent?: number | null;
+  gst_percent?: number | null;
+  mrp?: number | null;
+  supplier_invoice_no?: string | null;
+}
+export interface PurchaseEdit {
+  ids: number[];
+  supplierId: number | null;
+  invoiceNo: string;
+  date: string;
+  rows: PurchaseRow[];
+}
+
 interface ExistingPurchase {
   supplier_id: number | null;
   supplier_invoice_no?: string | null;
@@ -79,22 +107,36 @@ export default function PurchaseBillForm({
   products,
   suppliers,
   purchases,
+  edit,
+  onDone,
 }: {
   products: readonly Product[];
   suppliers: readonly Supplier[];
   purchases: readonly ExistingPurchase[];
+  edit?: PurchaseEdit;   // set = editing a saved bill: grid pre-filled, Save sends PUT /api/purchases/bill
+  onDone?: () => void;
 }) {
   const toast = useToast();
   const queryClient = useQueryClient();
   const mfgs = useManufacturersAll(); // a failed / slow list just means no suggestions - the Mfg cell is still free text
 
-  const [supplierId, setSupplierId] = useState("");
-  const [invoiceNo, setInvoiceNo] = useState("");
-  const [date, setDate] = useState(todayStr());
+  const [supplierId, setSupplierId] = useState(edit?.supplierId ? String(edit.supplierId) : "");
+  const [invoiceNo, setInvoiceNo] = useState(edit?.invoiceNo ?? "");
+  const [date, setDate] = useState(edit?.date || todayStr());
   const [billDisc, setBillDisc] = useState("");
   const [printedTotal, setPrintedTotal] = useState("");
-  const [lines, setLines] = useState<Line[]>(() => blankLines(6));
+  const [lines, setLines] = useState<Line[]>(() =>
+    edit
+      ? [...edit.rows.map((r): Line => ({
+          ...blankLine(), text: r.product_name || "", productId: r.product_id, hsn: r.hsn_code || "", mrp: r.mrp != null ? String(r.mrp) : "",
+          pack: r.pack_size || "", mfg: r.mfg_code || "", batch: r.batch_no || "", exp: r.expiry_date || "", gst: r.gst_percent ? String(r.gst_percent) : "",
+          qty: String(r.quantity ?? ""), free: r.free_qty ? String(r.free_qty) : "", rate: r.purchase_cost != null ? String(r.purchase_cost) : "",
+          disc: r.discount_percent ? String(r.discount_percent) : "",
+        })), blankLine(), blankLine()]
+      : blankLines(6),
+  );
   const [saving, setSaving] = useState(false);
+  const send = <T,>(path: string, body: Record<string, unknown>) => (edit ? api.put<T>(path, body) : api.post<T>(path, body));
   const [scanning, setScanning] = useState(false);
   const [scanNotes, setScanNotes] = useState<string[]>([]); // shown above the grid after a scan
   const [scanned, setScanned] = useState(false); // rows came from a scan -> saved with source "bill_scan_gemini"
@@ -269,14 +311,15 @@ export default function PurchaseBillForm({
       if (!expOk(l.exp)) return void toast(`Row ${n}: Exp aise likho: 12/28 (MM/YY).`, "error");
     }
     const inv = invoiceNo.trim();
-    if (inv && purchases.some((p) => (p.supplier_invoice_no || "").toLowerCase() === inv.toLowerCase() && String(p.supplier_id ?? "") === supplierId)) {
+    if (!edit && inv && purchases.some((p) => (p.supplier_invoice_no || "").toLowerCase() === inv.toLowerCase() && String(p.supplier_id ?? "") === supplierId)) {
       if (!window.confirm(`Invoice "${inv}" is supplier ke saath pehle se save hai. Phir bhi save karein?`)) return;
     }
     if (printed && Math.abs(diff) > 1 && !window.confirm(`Bill ka total ${fc(printed)} hai par yahan ${fc(calc.rounded)} aaya (fark ${fc(Math.abs(diff))}). Phir bhi save karein?`)) return;
 
     setSaving(true);
     try {
-      const res = await api.post<{ message?: string; new_products?: number }>("/api/purchases/bulk", {
+      const res = await send<{ message?: string; new_products?: number }>(edit ? "/api/purchases/bill" : "/api/purchases/bulk", {
+        ...(edit ? { ids: edit.ids } : {}),
         supplier_id: supplierId || null,
         date: date || todayStr(),
         invoice_no: inv,
@@ -302,6 +345,11 @@ export default function PurchaseBillForm({
       });
       toast(res.message || "Bill saved & stock updated.");
       if (res.new_products) toast(`${res.new_products} naya product ban gaya (selling price Products mein set karo).`);
+      if (edit) {
+        await Promise.all([queryClient.invalidateQueries({ queryKey: ["products"] }), queryClient.invalidateQueries({ queryKey: ["purchases"] })]);
+        onDone?.();
+        return;
+      }
       setInvoiceNo("");
       setBillDisc("");
       setPrintedTotal("");
@@ -509,7 +557,7 @@ export default function PurchaseBillForm({
       </div>
 
       <button type="button" className="btn btn-brand w-100 mt-3" onClick={onSave} disabled={saving}>
-        Save Bill &amp; Update Stock
+        {edit ? "Save Changes" : "Save Bill & Update Stock"}
       </button>
     </div>
   );

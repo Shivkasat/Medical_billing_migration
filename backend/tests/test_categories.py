@@ -76,3 +76,23 @@ def test_contact_email_prefill_endpoint(db, two):
     assert o1.put("/api/email/contacts", json={"phone": "9876543210", "email": "a@b.com"}).status_code == 200
     assert o1.get("/api/email/contact?phone=9876543210").json()["email"] == "a@b.com"
     assert o2.get("/api/email/contact?phone=9876543210").json()["email"] == ""   # per shop
+
+
+def test_hidden_category_disappears_from_website_navigation(db, two):
+    (c1, o1), _ = two
+    p = _prod(db, c1.id, "Dettol", "First Aid")
+    q = _prod(db, c1.id, "ORS", "Hydration")
+    base = "/api/storefront/admin"
+    o1.get(f"{base}/config")
+    for pr in (p, q):
+        assert o1.put(f"{base}/products/{pr.id}", json={"is_listed": True}).status_code == 200
+    names = lambda: [c["name"] for c in o1.get(f"{base}/preview/home").json()["categories"]]
+    assert names() == ["First Aid", "Hydration"]
+    assert o1.put(f"{base}/categories/visibility", json={"name": "first aid", "show": False}).status_code == 200
+    assert names() == ["Hydration"]
+    assert [r["name"] for r in o1.get(f"{base}/preview/home").json()["category_rows"]] == ["Hydration"]
+    row = {r["name"]: r for r in o1.get(f"{base}/categories").json()["categories"]}["First Aid"]
+    assert row["show_on_website"] is False                                            # still listed in the owner's tab
+    assert o1.put(f"{base}/categories/visibility", json={"name": "Nope", "show": False}).status_code == 404
+    assert o1.put(f"{base}/categories/visibility", json={"name": "First Aid", "show": True}).status_code == 200
+    assert names() == ["First Aid", "Hydration"]

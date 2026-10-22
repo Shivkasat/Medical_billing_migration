@@ -549,13 +549,33 @@ def delete_asset(aid: int, request: Request, ctx: ClientContext = Depends(EDIT),
 def website_categories(ctx: ClientContext = Depends(VIEW), t: TenantScope = Depends(get_tenant)):
     """Every category (saved list + names already used by medicines) with the picture the website uses for its tile."""
     return {"success": True, "categories": [
-        {"id": c["id"], "name": c["name"], "count": c["count"], "image_url": views.asset_url_admin(c["image_asset_id"]) if c["image_asset_id"] else None}
+        {"id": c["id"], "name": c["name"], "count": c["count"], "show_on_website": c["show_on_website"],
+         "image_url": views.asset_url_admin(c["image_asset_id"]) if c["image_asset_id"] else None}
         for c in merged_categories(t)]}
 
 
 class CategoryImageIn(BaseModel):
     name: str = Field(min_length=1, max_length=120)
     data_base64: Optional[str] = Field(default=None, max_length=int(MAX_IMAGE_BYTES * 1.4))   # null = remove the picture
+
+
+class CategoryVisibilityIn(BaseModel):
+    name: str = Field(min_length=1, max_length=120)
+    show: bool
+
+
+@router.put("/categories/visibility")
+def set_category_visibility(body: CategoryVisibilityIn, request: Request, ctx: ClientContext = Depends(EDIT),
+                            t: TenantScope = Depends(get_tenant), db: Session = Depends(get_db)):
+    """Show / hide a category on the website (menu bar, round tiles, category shelves). Its medicines stay listed or unlisted as before."""
+    match = next((c for c in merged_categories(t) if c["name"].strip().lower() == body.name.strip().lower()), None)
+    if not match:
+        raise HTTPException(status_code=404, detail="Category not found.")
+    row = t.query(ProductCategory).filter_by(id=match["id"]).first() if match["id"] else t.create(ProductCategory, name=match["name"])
+    row.show_on_website = body.show
+    log_tenant_action(db, ctx, request, "website.category_visibility", f"Category '{row.name}' {'shown on' if body.show else 'hidden from'} website")
+    db.commit()
+    return {"success": True, "show_on_website": row.show_on_website}
 
 
 @router.put("/categories/image")

@@ -203,7 +203,9 @@ def categories(t: TenantScope, asset_url=default_asset_url) -> list[dict]:
     # picture chosen for the category itself (Website -> Categories) wins over the first product photo
     for c in t.query(ProductCategory).filter(ProductCategory.image_asset_id.isnot(None)).all():
         thumbs[c.name.strip().lower()] = c.image_asset_id
-    return [{"name": (name or "").strip(), "count": int(n), "image_url": asset_url(thumbs[k]) if k in thumbs else None} for k, name, n in rows]
+    hidden = {c.name.strip().lower() for c in t.query(ProductCategory).filter(ProductCategory.show_on_website.is_(False)).all()}   # owner switched "show on website" off
+    return [{"name": (name or "").strip(), "count": int(n), "image_url": asset_url(thumbs[k]) if k in thumbs else None}
+            for k, name, n in rows if k not in hidden]
 
 
 def home_sections(t: TenantScope, settings: dict, asset_url=default_asset_url) -> dict:

@@ -37,9 +37,9 @@ def merged(t: TenantScope) -> list[dict]:
     out = []
     for c in t.query(ProductCategory).all():
         disp, n = used.pop(c.name.strip().lower(), (None, 0))
-        out.append({"id": c.id, "name": c.name, "count": n, "image_asset_id": c.image_asset_id})
+        out.append({"id": c.id, "name": c.name, "count": n, "image_asset_id": c.image_asset_id, "show_on_website": bool(c.show_on_website)})
     for k, (disp, n) in used.items():
-        out.append({"id": None, "name": disp, "count": n, "image_asset_id": None})
+        out.append({"id": None, "name": disp, "count": n, "image_asset_id": None, "show_on_website": True})
     out.sort(key=lambda x: x["name"].lower())
     return out
 

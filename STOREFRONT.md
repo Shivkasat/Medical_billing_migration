@@ -112,3 +112,5 @@ Modified frontend: `src/main.tsx` (boots storefront when the server says the hos
 * **Website -> Categories** (new tab): every category (list + names already used by medicines) with a picture upload. The website's round category tile uses this picture first, then the first photo of a medicine in that category, then a coloured letter.
 * Migration `0010_product_categories` (one new table). Chain: 0006 -> 0007 -> 0008 -> 0009 -> 0010. Run `alembic upgrade head`.
 * **Billing**: optional Email field next to the customer. It is saved with the customer (by phone) and pre-filled next time. Invoice -> **Email** now sends straight away when an address is on file, and asks for one only when there is none.
+
+* **Hide a category from the website**: Website -> Categories has an *On website* checkbox per category. Unticked = removed from the website menu bar, round tiles and category shelves (its medicines are not changed; list/unlist them in the Products tab). Migration `0011_category_show_on_website` (chain ... -> 0010 -> 0011).
