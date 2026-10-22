@@ -1,37 +1,21 @@
-feat(website): multi-tenant website builder + public storefront (hostname-based, no online payment)
+feat(categories): category master list, searchable category dropdown, website category pictures, billing email
 
-Website builder (owner dashboard)
-- New top-nav tab "Website" (settings.view / settings.edit): Design, Store info, Selling & SEO, Products, Offers, Online orders, Publish
-- 3 themes (Modern Green default, Professional Blue, Minimal White), 3 homepage layouts (Product Grid default, Category First, Offers First)
-- Logo, optional banner carousel (on/off switch, 0-5 images, auto-slide), About-us section switch, colours, contact info, opening hours, SEO title/description
-- Responsive live preview (desktop / tablet / mobile) showing unsaved changes; draft vs published snapshot; save / publish / unpublish
-- Product listing is opt-in per medicine, Rx flag, product photos (shrunk in the browser), bulk list/unlist
-- Offers: percent or Rs-per-unit, products / categories / all, start-end dates, active flag; always re-validated on the server
+Categories
+- Config -> Categories (new pill): add / rename / delete; rename also updates medicines and website offers; delete blocked while medicines use it
+- New table product_categories (migration 0010); medicines keep category as plain text (products.category unchanged), so billing/reports are untouched
+- Category names already used by medicines show as "from medicines" with one-click "Add to list" (no data migration)
+- GET /api/categories (names, any logged-in user), POST/PUT/DELETE guarded by settings.edit (create also by inventory.add/edit)
 
-Public storefront (one shared app, tenant resolved from hostname)
-- shop1.lvh.me / shop2.lvh.me / shop3.lvh.me locally; <slug>.<STOREFRONT_BASE_DOMAIN> in production; unknown / draft / suspended / expired host -> same generic 404
-- X-Forwarded-Host ignored unless explicitly trusted; custom domains stay inactive until Super Admin activates them
-- Pharmacy-marketplace style UI: category tiles, scrolling shelves (trending / best offers / per category), discount ribbons, cart stepper, floating cart, product page, loading skeletons
-- Search, categories, product detail, cart, checkout without payment, delivery or pickup, order confirmation, secure tracking (order no. + HMAC token), customer cancel while "placed"
-- Prices, discounts, totals and stock are always computed on the backend; browser sends only product ids + quantities
-- Customers see price + In stock / Low stock / Out of stock only (no purchase price, no exact stock)
+Medicine forms
+- Config -> Medicines and Inventory add/edit: optional searchable Category dropdown (filter, "No category", "+ Add new")
 
-Orders and inventory
-- Order = stock RESERVATION (stock - expired batches - active web orders); nothing deducted at order time
-- Status machine: placed -> confirmed | rejected -> ready -> completed (only via "Create bill"), cancelled
-- "Create bill" reuses billing rules (client lock, FEFO draw-down, invoice numbering); routers/sales.py untouched; retries never deduct twice
-- Idempotency key per checkout, unique (client_id, order_number / idempotency_key), order events audit trail, per-order privacy on public tracking
-- WhatsApp enquiry / order-request via server-built wa.me link to the store's own number; OrderNotifier hook for future Business Platform; no payment code anywhere
+Website
+- Website -> Categories (new tab): every category with picture upload/change/remove
+- Storefront category tile image priority: category picture -> first product photo -> coloured letter
+- Category pictures are stored as asset kind "category", served only for the owning shop, not counted in the logo/banner limit
 
-Fixes
-- Product / logo / banner images returned HTTP 500 on PostgreSQL (bytea arrives as memoryview) -> serve bytes(...)
-- First logo upload was overwritten by the "sync form from server" effect -> set the form value before refreshing the list
+Billing / email
+- Billing: optional customer Email; saved to customer_contacts by phone; pre-filled from GET /api/email/contact?phone=
+- Invoice -> Email sends immediately when an address is on file; asks for one only when there is none
 
-Schema / config
-- Migrations: 0007_storefront (8 new tables), 0008_storefront_product_image (1 nullable column); chain 0006 -> 0007 -> 0008 -> 0009 (email)
-- New env: STOREFRONT_BASE_DOMAIN, STOREFRONT_PUBLIC_SCHEME, STOREFRONT_PUBLIC_PORT, STOREFRONT_TRUST_FORWARDED_HOST, STOREFRONT_TRUSTED_PROXIES (see .env.example)
-- vite.config.ts: host 127.0.0.1, allowedHosts .lvh.me, proxy changeOrigin=false (backend needs the original Host header)
-- tests/test_models.py expected-table list updated (whatsapp + storefront + email tables)
-
-Docs / tests / scripts: STOREFRONT.md, backend/tests/test_storefront.py,
-scripts/seed_storefront_demo.py (dev only), scripts/storefront_concurrency_check.py (PostgreSQL)
+Tests / docs: backend/tests/test_categories.py, STOREFRONT.md (section 8); tests/test_models.py table list + product_categories

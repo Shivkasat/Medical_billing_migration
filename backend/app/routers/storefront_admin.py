@@ -44,6 +44,8 @@ from app.core.storefront_settings import DEFAULTS, LAYOUTS, THEMES, normalize_wh
 from app.core.tenancy import TenantScope
 from app.database import get_db
 from app.models.business import Product
+from app.models.category import ProductCategory
+from app.routers.categories import merged as merged_categories
 from app.models.storefront import (
     StorefrontAsset, StorefrontConfig, StorefrontDomain, StorefrontOffer, StorefrontOrder, StorefrontProduct,
 )
@@ -134,7 +136,7 @@ def config_view(db: Session, cfg: StorefrontConfig) -> dict:
         "subdomain_preview": public_url(subdomain_hostname(cfg.slug)) if subdomain_hostname(cfg.slug) else None,
         "themes": {k: v for k, v in THEMES.items()}, "layouts": LAYOUTS,
         "assets": [{"id": a.id, "kind": a.kind, "url": views.asset_url_admin(a.id)}
-                   for a in db.query(StorefrontAsset).filter(StorefrontAsset.client_id == cfg.client_id, StorefrontAsset.kind != "product").order_by(StorefrontAsset.id).all()],
+                   for a in db.query(StorefrontAsset).filter(StorefrontAsset.client_id == cfg.client_id, StorefrontAsset.kind.notin_(("product", "category"))).order_by(StorefrontAsset.id).all()],
     }
 
 
@@ -467,7 +469,7 @@ def _decode_image(data_base64: str) -> tuple[bytes, str]:
 @router.post("/assets")
 def upload_asset(body: AssetIn, request: Request, ctx: ClientContext = Depends(EDIT), db: Session = Depends(get_db)):
     raw, ctype = _decode_image(body.data_base64)
-    if db.query(StorefrontAsset.id).filter(StorefrontAsset.client_id == ctx.client.id, StorefrontAsset.kind != "product").count() >= MAX_ASSETS:
+    if db.query(StorefrontAsset.id).filter(StorefrontAsset.client_id == ctx.client.id, StorefrontAsset.kind.notin_(("product", "category"))).count() >= MAX_ASSETS:
         raise HTTPException(status_code=400, detail="Image limit reached. Delete an unused image first.")
     a = StorefrontAsset(client_id=ctx.client.id, kind=body.kind, content_type=ctype, size_bytes=len(raw),
                         sha256=hashlib.sha256(raw).hexdigest(), data=raw)
@@ -529,7 +531,7 @@ def get_asset(aid: int, ctx: ClientContext = Depends(VIEW), db: Session = Depend
 @router.delete("/assets/{aid:int}")
 def delete_asset(aid: int, request: Request, ctx: ClientContext = Depends(EDIT), db: Session = Depends(get_db)):
     a = db.query(StorefrontAsset).filter_by(id=aid, client_id=ctx.client.id).first()
-    if not a or a.kind == "product":
+    if not a or a.kind in ("product", "category"):
         raise HTTPException(status_code=404, detail="Not found.")
     cfg = get_or_create_config(db, ctx)
     for doc in (parse(cfg.draft_settings), parse(cfg.published_settings)):
@@ -539,6 +541,47 @@ def delete_asset(aid: int, request: Request, ctx: ClientContext = Depends(EDIT),
     log_tenant_action(db, ctx, request, "website.asset_delete", f"Deleted image id={aid}")
     db.commit()
     return {"success": True}
+
+
+# ── category pictures (Website -> Categories) ───────────────────────────────
+
+@router.get("/categories")
+def website_categories(ctx: ClientContext = Depends(VIEW), t: TenantScope = Depends(get_tenant)):
+    """Every category (saved list + names already used by medicines) with the picture the website uses for its tile."""
+    return {"success": True, "categories": [
+        {"id": c["id"], "name": c["name"], "count": c["count"], "image_url": views.asset_url_admin(c["image_asset_id"]) if c["image_asset_id"] else None}
+        for c in merged_categories(t)]}
+
+
+class CategoryImageIn(BaseModel):
+    name: str = Field(min_length=1, max_length=120)
+    data_base64: Optional[str] = Field(default=None, max_length=int(MAX_IMAGE_BYTES * 1.4))   # null = remove the picture
+
+
+@router.put("/categories/image")
+def set_category_image(body: CategoryImageIn, request: Request, ctx: ClientContext = Depends(EDIT),
+                       t: TenantScope = Depends(get_tenant), db: Session = Depends(get_db)):
+    match = next((c for c in merged_categories(t) if c["name"].strip().lower() == body.name.strip().lower()), None)
+    if not match:
+        raise HTTPException(status_code=404, detail="Category not found.")
+    row = t.query(ProductCategory).filter_by(id=match["id"]).first() if match["id"] else t.create(ProductCategory, name=match["name"])
+    db.flush()
+    old = row.image_asset_id
+    if body.data_base64:
+        raw, ctype = _decode_image(body.data_base64)
+        a = StorefrontAsset(client_id=ctx.client.id, kind="category", content_type=ctype, size_bytes=len(raw),
+                            sha256=hashlib.sha256(raw).hexdigest(), data=raw)
+        db.add(a)
+        db.flush()
+        row.image_asset_id = a.id
+    else:
+        row.image_asset_id = None
+    db.flush()
+    if old:
+        db.query(StorefrontAsset).filter_by(id=old, client_id=ctx.client.id, kind="category").delete()
+    log_tenant_action(db, ctx, request, "website.category_image", f"Picture {'set' if body.data_base64 else 'removed'} for category '{row.name}'")
+    db.commit()
+    return {"success": True, "image_url": views.asset_url_admin(row.image_asset_id) if row.image_asset_id else None}
 
 
 # ── orders ──────────────────────────────────────────────────────────────────

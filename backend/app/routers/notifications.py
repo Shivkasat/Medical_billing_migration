@@ -169,6 +169,14 @@ def email_validate(request: Request, data: Any = Depends(lenient_json), ctx: Cli
     return result
 
 
+@router.get("/email/contact")
+def get_contact(phone: str = "", ctx: ClientContext = Depends(require_permission("notifications.invoice_email")), t: TenantScope = Depends(get_tenant)):
+    """Saved email of a customer (by phone) - used to pre-fill the Billing screen."""
+    phone = phone.strip()[:20]
+    c = t.query(CustomerContact).filter_by(phone=phone).first() if phone else None
+    return {"success": True, "email": (c.email if c and c.email else "")}
+
+
 @router.put("/email/contacts")
 def save_contact(request: Request, data: Any = Depends(lenient_json), ctx: ClientContext = Depends(require_permission("notifications.invoice_email")),
                  t: TenantScope = Depends(get_tenant), db: Session = Depends(get_db)):

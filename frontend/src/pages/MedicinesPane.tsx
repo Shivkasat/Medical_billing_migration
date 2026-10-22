@@ -7,6 +7,7 @@ import { useToastOnError } from "../lib/hooks";
 import { useManufacturersAll, useProductsAll, type Manufacturer, type Product } from "../lib/queries";
 import ConfirmDeleteModal from "../ui/ConfirmDeleteModal";
 import Field from "../ui/Field";
+import CategoryPicker from "../ui/CategoryPicker";
 import Modal from "../ui/Modal";
 import { useToast } from "../ui/Toast";
 import TypeAhead from "../ui/TypeAhead";
@@ -23,13 +24,14 @@ interface FormState {
   orig: Product | null;
   name: string;
   pack_size: string;
+  category: string;
   mfg_code: string;
   gst_percent: string;
   purchase_price: string;
   selling_price: string;
 }
 
-const EMPTY_FORM: FormState = { id: null, orig: null, name: "", pack_size: "", mfg_code: "", gst_percent: "", purchase_price: "", selling_price: "" };
+const EMPTY_FORM: FormState = { id: null, orig: null, name: "", pack_size: "", category: "", mfg_code: "", gst_percent: "", purchase_price: "", selling_price: "" };
 const LIMIT = 300;
 const str = (v: unknown): string => (v === null || v === undefined ? "" : String(v));
 const blankNum = (s: string): boolean => s.trim() === "";
@@ -68,6 +70,7 @@ export default function MedicinesPane() {
         orig: p,
         name: str(p.name),
         pack_size: str(p.pack_size),
+        category: str(p.category),
         mfg_code: str(p.mfg_code),
         gst_percent: str(p.gst_percent ?? 0),
         purchase_price: str(p.purchase_price ?? 0),
@@ -93,7 +96,7 @@ export default function MedicinesPane() {
     const payload = {
       name,
       brand: o?.brand ?? "",
-      category: o?.category ?? "",
+      category: form.category.trim(),
       imei: o?.imei ?? "",
       barcode: o?.barcode ?? "",
       warranty_months: o?.warranty_months ?? 0,
@@ -228,6 +231,10 @@ export default function MedicinesPane() {
           <div className="modal-body">
             <form onSubmit={(e) => e.preventDefault()}>
               <Field id="medName" label="Name *" wrap="mb-2" value={form.name} onChange={set("name")} />
+              <div className="mb-2">
+                <label className="form-label" htmlFor="medCategory">Category</label>
+                <CategoryPicker id="medCategory" value={form.category} onChange={(v) => setForm((f) => (f ? { ...f, category: v } : f))} />
+              </div>
               <div className="row g-2 mb-2">
                 <Field id="medPack" label="Pack" wrap="col-6" placeholder="e.g. 10x10" value={form.pack_size} onChange={set("pack_size")} />
                 <div className="col-6">

@@ -1,7 +1,7 @@
 """
 Client CSV export + backup — Step 4q (Flask routes.py L1579-L1658).
 
-  GET  /api/export/sales-csv   (export.use)      attachment sales_history.csv  (optional ?date_from=&date_to=&tz_offset= = same filter as Sales History)
+  GET  /api/export/sales-csv   (export.use)      attachment sales_history.csv
   GET  /api/backup/export      (backup.export)   attachment mobileshop-backup-<date>.json (version 3)
   POST /api/backup/import      (backup.import)
 
@@ -17,8 +17,6 @@ Changed vs Flask: **D20** the `backup.import` audit row is added before the comm
 import csv
 import io
 import json
-from datetime import date
-from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from sqlalchemy.orm import Session
@@ -28,7 +26,6 @@ from app.core.batches import _now
 from app.core.billing import _sale, _sitem, _spay
 from app.core.billing import _today
 from app.core.body import lenient_json
-from app.core.date_filter import filter_sales_by_bounds, sale_date_bounds
 from app.core.deps import ClientContext, get_tenant, require_permission
 from app.core.tenancy import TenantScope
 from app.database import get_db
@@ -45,15 +42,11 @@ _GENERIC = "Something went wrong. Please try again."
 
 @router.get("/export/sales-csv")
 def export_sales_csv(
-    date_from: Optional[date] = None,
-    date_to: Optional[date] = None,
-    tz_offset: int = 0,
     ctx: ClientContext = Depends(require_permission("export.use")),
     t: TenantScope = Depends(get_tenant),
 ):
-    start, end = sale_date_bounds(date_from, date_to, tz_offset)   # bad range = clean 400 (before the try)
     try:
-        rows = filter_sales_by_bounds(t.query(Sale), Sale, start, end).order_by(Sale.id.asc()).all()
+        rows = t.query(Sale).order_by(Sale.id.asc()).all()
         out = io.StringIO()
         w = csv.writer(out)
         w.writerow(["Invoice No", "Date", "Customer", "Phone", "Subtotal", "Discount",

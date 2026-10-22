@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { useAuth } from "../auth/AuthContext";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useLocation, useNavigate } from "react-router-dom";
 import { api, errorMessage } from "../lib/api";
@@ -61,6 +62,8 @@ export default function BillingPage() {
   const [items, setItems] = useState<BillItem[]>([]);
   const [custName, setCustName] = useState("");
   const [custPhone, setCustPhone] = useState("");
+  const [custEmail, setCustEmail] = useState("");   // optional: saved to the customer so "Email bill" sends without asking
+  const canEmail = useAuth().can("notifications.invoice_email");
   const [docName, setDocName] = useState("");   // D34 - optional doctor on the bill (not kept by Hold / drafts)
   const [docReg, setDocReg] = useState("");
   const [discount, setDiscount] = useState("0");
@@ -118,11 +121,22 @@ export default function BillingPage() {
   const addRef = useRef(addToBill);
   addRef.current = addToBill;
 
+  // Pre-fill the email already saved for this phone number.
+  useEffect(() => {
+    const ph = custPhone.trim();
+    if (!canEmail || ph.length < 8) return;
+    const h = window.setTimeout(() => {
+      api.get<{ email: string }>(`/api/email/contact?phone=${encodeURIComponent(ph)}`).then((r) => { if (r.email) setCustEmail((cur) => cur || r.email); }).catch(() => undefined);
+    }, 450);
+    return () => window.clearTimeout(h);
+  }, [custPhone, canEmail]);
+
   function resetBill() {
     setItems([]);
     setSplits([]);
     setCustName("");
     setCustPhone("");
+    setCustEmail("");
     setDocName("");
     setDocReg("");
     setDiscount("0");
@@ -206,6 +220,11 @@ export default function BillingPage() {
         items: items.map((i) => ({ product_id: i.product_id, quantity: i.qty })),
       });
       lastSaleId = d.sale_id;
+      const em = custEmail.trim();
+      if (em && custPhone.trim() && canEmail) {   // keep the address with the customer (by phone) for "Email bill" and reminders
+        try { await api.put("/api/email/contacts", { phone: custPhone.trim(), email: em }); }
+        catch (e) { toast(`Bill saved, but the email address was not saved: ${errorMessage(e)}`, "error"); }
+      }
       toast(`Bill ${d.invoice_no} generated!`, "success");
       resetBill();
       void queryClient.invalidateQueries({ queryKey: ["billing", "invoice-no"] });
@@ -385,6 +404,14 @@ export default function BillingPage() {
                 />
               </div>
             </div>
+
+            {canEmail && (
+              <div className="mb-3">
+                <label className="form-label" htmlFor="custEmail">Email <span className="text-muted small">(optional)</span></label>
+                <input id="custEmail" type="email" className="form-control" placeholder="customer@example.com" value={custEmail} onChange={(e) => setCustEmail(e.target.value)} />
+                {custEmail.trim() && !custPhone.trim() && <div className="form-text text-warning">Add the phone number too, so the email can be saved with the customer.</div>}
+              </div>
+            )}
 
             <div className="row g-2 mb-3">
               <div className="col-8">

@@ -79,6 +79,12 @@ export function useMergedCustomers() {
   return useQuery({ queryKey: mergedCustomersKey, queryFn: () => api.get<{ customers: Customer[] }>("/api/customers/merged") });
 }
 
+// Category master list (Config -> Categories). Feeds the searchable Category dropdown on medicine forms.
+export interface CategoryRow { id: number | null; name: string; count: number }
+export function useCategories() {
+  return useQuery({ queryKey: ["categories"], queryFn: () => api.get<{ categories: CategoryRow[] }>("/api/categories") });
+}
+
 export const suppliersAllKey = ["suppliers", "list", ""] as const;
 export const productsAllKey = ["products", "list", ""] as const;
 

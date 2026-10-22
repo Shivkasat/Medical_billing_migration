@@ -11,13 +11,15 @@ const MedicinesPane = lazy(() => import("./MedicinesPane"));
 const CustomersPane = lazy(() => import("./CustomersPane"));
 const DoctorsPane = lazy(() => import("./DoctorsPane"));
 const WhatsAppPane = lazy(() => import("./WhatsAppPane"));
+const CategoriesPane = lazy(() => import("./CategoriesPane"));
 
-type Pane = "manufacturers" | "stockists" | "medicines" | "customers" | "doctors" | "whatsapp";
+type Pane = "manufacturers" | "stockists" | "medicines" | "customers" | "doctors" | "categories" | "whatsapp";
 
 const PANES: readonly { id: Pane; label: string; perm: string }[] = [
   { id: "manufacturers", label: "Manufacturers", perm: "inventory.view" },
   { id: "stockists", label: "Stockists", perm: "supplier.view" },
   { id: "medicines", label: "Medicines", perm: "inventory.view" },
+  { id: "categories", label: "Categories", perm: "inventory.view" },   // category list for medicines + website pictures
   { id: "customers", label: "Customers", perm: "customer.view" },   // D34
   { id: "doctors", label: "Doctors", perm: "doctor.view" },   // D34
   { id: "whatsapp", label: "WhatsApp", perm: "settings.view" },   // WhatsApp enquiry bot (routers/whatsapp.py)
@@ -49,6 +51,7 @@ export default function ConfigPage() {
       {current.id === "medicines" && <MedicinesPane />}
       {current.id === "customers" && <CustomersPane />}
       {current.id === "doctors" && <DoctorsPane />}
+      {current.id === "categories" && <CategoriesPane />}
       {current.id === "whatsapp" && <WhatsAppPane />}
     </>
   );

@@ -12,6 +12,7 @@ import { useToast } from "../ui/Toast";
 // Config -> "Website": the website builder. API: routers/storefront_admin.py. View = settings.view, change = settings.edit.
 // Editing works on a DRAFT; nothing is public until Publish. The live preview shows unsaved form values (read-only, no ordering).
 const CatalogPane = lazy(() => import("./WebsiteCatalogPane"));
+const CategoriesTab = lazy(() => import("./WebsiteCategoriesPane"));
 const OffersPane = lazy(() => import("./WebsiteOffersPane"));
 const OrdersPane = lazy(() => import("./WebsiteOrdersPane"));
 
@@ -34,10 +35,10 @@ interface ConfigResponse {
   assets: { id: number; kind: string; url: string }[];
 }
 
-type Tab = "design" | "business" | "selling" | "products" | "offers" | "orders" | "publish";
+type Tab = "design" | "business" | "selling" | "products" | "categories" | "offers" | "orders" | "publish";
 const TABS: { id: Tab; label: string }[] = [
   { id: "design", label: "Design" }, { id: "business", label: "Store info" }, { id: "selling", label: "Selling & SEO" },
-  { id: "products", label: "Products" }, { id: "offers", label: "Offers" }, { id: "orders", label: "Online orders" }, { id: "publish", label: "Publish" },
+  { id: "products", label: "Products" }, { id: "categories", label: "Categories" }, { id: "offers", label: "Offers" }, { id: "orders", label: "Online orders" }, { id: "publish", label: "Publish" },
 ];
 const DEVICES = [{ id: "desktop", label: "Desktop", w: "100%" }, { id: "tablet", label: "Tablet", w: "768px" }, { id: "mobile", label: "Mobile", w: "390px" }] as const;
 
@@ -109,6 +110,7 @@ export default function WebsitePane() {
           {tab === "business" && <BusinessTab f={form} set={set} canEdit={canEdit} />}
           {tab === "selling" && <SellingTab f={form} set={set} canEdit={canEdit} />}
           {tab === "products" && <CatalogPane canEdit={canEdit} />}
+          {tab === "categories" && <CategoriesTab canEdit={canEdit} />}
           {tab === "offers" && <OffersPane canEdit={canEdit} />}
           {tab === "orders" && <OrdersPane />}
           {tab === "publish" && <PublishTab c={c} dirty={dirty} canEdit={canEdit} />}

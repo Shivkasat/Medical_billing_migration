@@ -7,6 +7,7 @@ import { useSuppliersAll, type Product } from "../lib/queries";
 import { useDebounced, useToastOnError } from "../lib/hooks";
 import ConfirmDeleteModal from "../ui/ConfirmDeleteModal";
 import Field from "../ui/Field";
+import CategoryPicker from "../ui/CategoryPicker";
 import Modal from "../ui/Modal";
 import { useToast } from "../ui/Toast";
 
@@ -285,7 +286,10 @@ export default function ProductsPage() {
               <div className="row g-3">
                 <Field id="productName" label="Name *" wrap="col-12 col-md-6" required value={form.name} onChange={set("name")} />
                 <Field id="productBrand" label="Brand" wrap="col-6 col-md-3" value={form.brand} onChange={set("brand")} />
-                <Field id="productCategory" label="Category" wrap="col-6 col-md-3" value={form.category} onChange={set("category")} />
+                <div className="col-6 col-md-3">
+                  <label className="form-label" htmlFor="productCategory">Category</label>
+                  <CategoryPicker id="productCategory" value={form.category} onChange={(v) => setForm((f) => (f ? { ...f, category: v } : f))} />
+                </div>
                 <Field id="productImei" label="IMEI" wrap="col-12 col-md-6" value={form.imei} onChange={set("imei")} />
                 <div className="col-12 col-md-6">
                   <label className="form-label" htmlFor="productBarcode">Barcode</label>

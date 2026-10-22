@@ -19,6 +19,7 @@ from sqlalchemy import func, or_
 
 from app.core.tenancy import TenantScope
 from app.models.business import Product, ProductBatch
+from app.models.category import ProductCategory
 from app.models.storefront import ACTIVE_ORDER_STATUSES, StorefrontOffer, StorefrontOrder, StorefrontOrderItem, StorefrontProduct
 
 MAX_QTY_PER_LINE = 50
@@ -199,6 +200,9 @@ def categories(t: TenantScope, asset_url=default_asset_url) -> list[dict]:
                           .filter(StorefrontProduct.is_listed.is_(True), StorefrontProduct.image_asset_id.isnot(None), Product.category.isnot(None))
                           .order_by(Product.id).all()):
         thumbs.setdefault((cat_name or "").strip().lower(), img)
+    # picture chosen for the category itself (Website -> Categories) wins over the first product photo
+    for c in t.query(ProductCategory).filter(ProductCategory.image_asset_id.isnot(None)).all():
+        thumbs[c.name.strip().lower()] = c.image_asset_id
     return [{"name": (name or "").strip(), "count": int(n), "image_url": asset_url(thumbs[k]) if k in thumbs else None} for k, name, n in rows]
 
 

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useAuth } from "../auth/AuthContext";
 import { api, errorMessage } from "../lib/api";
@@ -37,6 +37,16 @@ export default function EmailInvoiceModal({ saleId, hasPhone, onClose }: { saleI
   const address = to ?? ctx?.default_email ?? "";
   const canWa = can("billing.whatsapp_invoice") && hasPhone;
   const busy = email.state === "sending" || wa.state === "sending";
+  // The customer's email was entered at billing (or saved before): "Email" sends straight away, no extra step.
+  // With no address on file the form below asks for one, as before.
+  const autoSent = useRef(false);
+  useEffect(() => {
+    if (ctx && ctx.default_email_valid && !ctx.refund && !autoSent.current) {
+      autoSent.current = true;
+      void sendEmail();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ctx]);
 
   async function sendEmail() {
     setEmail({ state: "sending", message: "Sending…" });

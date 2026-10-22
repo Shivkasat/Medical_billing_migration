@@ -104,3 +104,11 @@ Modified frontend: `src/main.tsx` (boots storefront when the server says the hos
 * **Banner switch** (Website -> Design): *Show banner on the home page*. ON = carousel (or a branded header when no image was added). OFF = no banner and no trust strip: customers see categories and products straight away.
 * **About us section**: description, address, phone, email and opening hours in one card at the bottom of the home page; switch in Store info -> *Show the About us section* (hidden automatically when nothing is filled in).
 * New look: sticky blurred header with pill search, circular category tiles, lifted product cards, gradient offer cards, dark footer with quick links and hours, floating "View cart" button, loading skeletons, two-column product page. Three themes change colours, corner radius and shadows (Minimal White = square corners, black footer, uppercase headings).
+
+## 8. Categories (v4)
+
+* **Config -> Categories** (new pill): the shop's category list (add / rename / delete). Rename also updates every medicine and website offer that used the old name; delete is refused while medicines use it. Names that medicines already use show as "from medicines" with an *Add to list* button, so old data needs no migration.
+* **Medicine form (Config -> Medicines and Inventory form)**: Category is an optional **searchable dropdown** (type to filter, "No category" clears, "+ Add ..." creates a new one if you may). Stored as plain text in `products.category`, so billing, reports and the website are unchanged.
+* **Website -> Categories** (new tab): every category (list + names already used by medicines) with a picture upload. The website's round category tile uses this picture first, then the first photo of a medicine in that category, then a coloured letter.
+* Migration `0010_product_categories` (one new table). Chain: 0006 -> 0007 -> 0008 -> 0009 -> 0010. Run `alembic upgrade head`.
+* **Billing**: optional Email field next to the customer. It is saved with the customer (by phone) and pre-filled next time. Invoice -> **Email** now sends straight away when an address is on file, and asks for one only when there is none.

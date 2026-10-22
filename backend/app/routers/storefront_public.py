@@ -32,6 +32,7 @@ from app.core.storefront_settings import parse, public_settings, with_defaults
 from app.core.tenancy import TenantScope
 from app.database import get_db
 from app.models.business import Product
+from app.models.category import ProductCategory
 from app.models.storefront import StorefrontAsset, StorefrontOrder, StorefrontProduct
 
 router = APIRouter(prefix="/api/storefront/public", tags=["storefront-public"])
@@ -172,7 +173,8 @@ def asset(aid: int, request: Request, store: ResolvedStore = Depends(current_sto
     allowed = set(s["banner_asset_ids"]) | ({s["logo_asset_id"]} if s["logo_asset_id"] else set())
     if aid not in allowed:   # or the photo of a product this shop has listed
         listed_photo = db.query(StorefrontProduct.id).filter_by(client_id=store.client.id, image_asset_id=aid, is_listed=True).first()
-        allowed = {aid} if listed_photo else allowed
+        cat_photo = db.query(ProductCategory.id).filter_by(client_id=store.client.id, image_asset_id=aid).first()
+        allowed = {aid} if (listed_photo or cat_photo) else allowed
     a = db.query(StorefrontAsset).filter_by(id=aid, client_id=store.client.id).first() if aid in allowed else None
     if not a:
         raise HTTPException(status_code=404, detail="Not found.")
