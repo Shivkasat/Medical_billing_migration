@@ -12,7 +12,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import case, func
 from sqlalchemy.orm import Session
 
-from app.core.billing import _sale, _spay, round2
+from app.core.billing import _sale, _spay, round2, sale_paid
 from app.core.deps import ClientContext, get_tenant, require_client
 from app.core.tenancy import TenantScope
 from app.database import get_db
@@ -64,7 +64,7 @@ def customer_ledger(
         result = []
         for s in sales:
             pmts = t.query(SalePayment).filter_by(sale_id=s.id).order_by(SalePayment.id.asc()).all()
-            paid = round2(sum(p.amount for p in pmts))
+            paid = sale_paid(s, sum(p.amount for p in pmts))
             balance = round2((s.grand_total or 0) - paid) if (s.grand_total or 0) > 0 else 0
             d = _sale(s)
             d.update({"payments": [_spay(p) for p in pmts], "total_paid": paid, "balance": balance})

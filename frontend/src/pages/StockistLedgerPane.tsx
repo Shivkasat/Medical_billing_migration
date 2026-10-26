@@ -1,6 +1,8 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useAuth } from "../auth/AuthContext";
+import { useSort } from "../lib/useSort";
+import SortTh from "../ui/SortTh";
 import { api } from "../lib/api";
 import { fc, r2 } from "../lib/format";
 import { useDebounced, useToastOnError } from "../lib/hooks";
@@ -19,7 +21,9 @@ export default function StockistLedgerPane() {
   useToastOnError(list);
   const [open, setOpen] = useState<StockistRow | null>(null);
   const all = list.data?.stockists ?? [];
-  const rows = q ? all.filter((s) => s.agency_name.toLowerCase().includes(q) || (s.mobile || "").includes(q)) : all;
+  const found = q ? all.filter((s) => s.agency_name.toLowerCase().includes(q) || (s.mobile || "").includes(q)) : all;
+  const { sort, toggle, apply } = useSort<"bills" | "billed" | "paid" | "due">();
+  const rows = apply(found, (s, k) => (k === "bills" ? s.total_bills : k === "billed" ? s.total_amount : k === "paid" ? s.total_paid : s.total_due) || 0);
   const totalDue = r2(all.reduce((sum, s) => sum + (s.total_due || 0), 0));
 
   return (
@@ -46,10 +50,10 @@ export default function StockistLedgerPane() {
               <tr>
                 <th>Stockist</th>
                 <th>Mobile</th>
-                <th>Bills</th>
-                <th>Total Billed</th>
-                <th>Paid</th>
-                <th>Total Due</th>
+                <SortTh label="Bills" active={sort?.key === "bills"} dir={sort?.dir} onClick={() => toggle("bills")} />
+                <SortTh label="Total Billed" active={sort?.key === "billed"} dir={sort?.dir} onClick={() => toggle("billed")} />
+                <SortTh label="Paid" active={sort?.key === "paid"} dir={sort?.dir} onClick={() => toggle("paid")} />
+                <SortTh label="Total Due" active={sort?.key === "due"} dir={sort?.dir} onClick={() => toggle("due")} />
                 <th className="text-center">Actions</th>
               </tr>
             </thead>

@@ -15,7 +15,7 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.core.audit import log_tenant_action
-from app.core.billing import _now, _spay, round2
+from app.core.billing import _now, _spay, round2, sale_paid
 from app.core.body import lenient_json
 from app.core.deps import ClientContext, get_tenant, require_client, require_permission
 from app.core.tenancy import TenantScope
@@ -38,7 +38,7 @@ def get_sale_payments(
         if not sale:
             raise HTTPException(status_code=404, detail="Sale not found.")
         payments = t.query(SalePayment).filter_by(sale_id=sid).order_by(SalePayment.id.asc()).all()
-        paid = round2(sum(p.amount for p in payments))
+        paid = sale_paid(sale, sum(p.amount for p in payments))
         balance = round2((sale.grand_total or 0) - paid)
         return {"success": True, "payments": [_spay(p) for p in payments], "total_paid": paid, "balance": balance}
     except HTTPException:

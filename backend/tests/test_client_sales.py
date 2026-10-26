@@ -298,7 +298,8 @@ def test_no_splits_means_no_payment_rows_and_fully_paid(client, db, make_tenant)
     pid = _product(db, tenant.id, sell=100, gst=0)
     _login(client)
     body = client.get(f"/api/sales/{_bill(client, pid, 1).json()['sale_id']}").json()
-    assert body["sale"]["amount_paid"] == 100.0 and body["payments"] == [] and body["balance"] == 100.0
+    # no split rows, but paid in full: balance is 0 (it used to read 100.0 = "fully due" - fixed 2026-10-23, core.billing.sale_paid)
+    assert body["sale"]["amount_paid"] == 100.0 and body["payments"] == [] and body["total_paid"] == 100.0 and body["balance"] == 0
 
 
 # ── FEFO ─────────────────────────────────────────────────────────────────────

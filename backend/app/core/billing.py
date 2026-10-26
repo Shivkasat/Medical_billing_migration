@@ -22,6 +22,13 @@ def round2(n) -> float:
     return round(float(n or 0), 2)
 
 
+def sale_paid(sale, payment_rows_total) -> float:
+    """What a bill has been paid so far = the larger of its payment rows and `sales.amount_paid`.
+    A bill paid in full by ONE mode (Cash / UPI / Card) has amount_paid = grand_total but NO payment rows, so summing the rows alone
+    showed it as fully due in the Ledger / invoice (fixed 2026-10-23). Same rule as core/outstanding.py (reminders)."""
+    return round2(max(float(payment_rows_total or 0), float(getattr(sale, "amount_paid", 0) or 0)))
+
+
 def generate_invoice_no(t: TenantScope) -> str:
     """
     `INV-YYYYMMDD-NNNN`, per tenant, sequence restarts every day. Same algorithm as Flask: look at the newest sale
