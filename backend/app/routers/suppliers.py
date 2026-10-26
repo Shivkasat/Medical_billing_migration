@@ -24,6 +24,9 @@ supplier *creation*, so none is added here either (1:1) — see the tracker's op
 
 Kept 1:1 on purpose: `{id:int}` in the path (Flask `<int:sid>`) so a non-numeric id is a plain 404, not a 400.
 
+Added with the stockist ledger (2026-10-23): DELETE of a stockist that is still owed money on purchase bills (balance > 0) is refused with
+400 - deleting it would drop those bills out of the ledger. A stockist with no purchase bills / no dues deletes exactly as before.
+
 NOTE: no `from __future__ import annotations` — keeps FastAPI's dependency/annotation resolution simple.
 """
 from typing import Any
@@ -35,6 +38,7 @@ from sqlalchemy.orm import Session
 from app.core.audit import log_tenant_action
 from app.core.body import lenient_json
 from app.core.deps import ClientContext, get_tenant, require_client, require_permission
+from app.core.purchase_bills import supplier_due
 from app.core.tenancy import TenantScope
 from app.database import get_db
 from app.models.business import Supplier
@@ -141,6 +145,9 @@ def delete_supplier(
 ):
     s = t.query(Supplier).filter_by(id=sid).first()
     if s:   # Flask: an unknown / other shop's id is a silent no-op that still answers 200 (no audit row)
+        due = supplier_due(t, s.id)
+        if due > 0:
+            raise HTTPException(status_code=400, detail=f"This stockist still has Rs. {due} unpaid on purchase bills. Record the payments in Ledger first.")
         name = s.agency_name
         db.delete(s)
         log_tenant_action(db, ctx, request, "supplier.delete", f"Deleted supplier '{name}' (id={sid})")   # D20: before commit

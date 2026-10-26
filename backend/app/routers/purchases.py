@@ -37,11 +37,17 @@ expiry as ISO only, bulk also accepts `MM/YY`; a non-numeric `product_id` / `qua
 `purchase_cost` is accepted; a non-object body is treated as `{}` (Flask would 500) — the same harmless difference as
 settings / suppliers / products.
 
+Payment fields (2026-10-23, stockist ledger, core/purchase_bills.py): the bulk body may also carry `payment_mode` (Cash / UPI / Card /
+Bank Transfer / Cheque / Split / Due), `payment_splits` [{mode, amount}] and `bill_total` (the form's Net Payable). Then ONE
+`purchase_bills` header + its `purchase_payments` rows are created in the same transaction and every saved line gets `bill_id`
+(response adds `bill_id`). Without `payment_mode` nothing changes: lines only, no header. `GET /api/purchases` takes optional
+`date_from` / `date_to` (bill date, inclusive) and every row now carries `bill_id`.
+
 NOTE: no `from __future__ import annotations` — keeps FastAPI's dependency/annotation resolution simple.
 """
 from calendar import monthrange
 from datetime import date
-from typing import Any
+from typing import Any, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy import func
@@ -51,6 +57,7 @@ from app.core.audit import log_tenant_action
 from app.core.batches import get_or_create_batch
 from app.core.body import lenient_json
 from app.core.deps import ClientContext, get_tenant, require_client, require_permission
+from app.core.purchase_bills import create_bill, lines_total, parse_payment, pick_total, require_supplier
 from app.core.shop import LOW_STOCK_THRESHOLD
 from app.core.tenancy import TenantScope
 from app.database import get_db
@@ -90,6 +97,7 @@ def _purch(r: Purchase) -> dict:
         "gst_percent": r.gst_percent or 0,
         "mrp": r.mrp,
         "supplier_invoice_no": r.supplier_invoice_no,
+        "bill_id": r.bill_id,
     }
 
 
@@ -127,8 +135,20 @@ def _parse_bulk_expiry(expiry_raw: str):
 
 
 @router.get("")
-def list_purchases(ctx: ClientContext = Depends(require_client), t: TenantScope = Depends(get_tenant)):
-    rows = t.query(Purchase).order_by(Purchase.id.desc()).all()
+def list_purchases(
+    date_from: Optional[date] = None,   # bill date (`purchases.date`), inclusive; omitted = no lower bound
+    date_to: Optional[date] = None,     # bill date, inclusive; omitted = no upper bound
+    ctx: ClientContext = Depends(require_client),
+    t: TenantScope = Depends(get_tenant),
+):
+    if date_from and date_to and date_from > date_to:
+        raise HTTPException(status_code=400, detail="'From' date must not be after 'To' date.")
+    query = t.query(Purchase)
+    if date_from:
+        query = query.filter(Purchase.date >= date_from)
+    if date_to:
+        query = query.filter(Purchase.date <= date_to)
+    rows = query.order_by(Purchase.id.desc()).all()
     return {"success": True, "purchases": [_purch(r) for r in rows]}
 
 
@@ -219,20 +239,12 @@ def add_purchase(
     return {"success": True, "id": pur.id, "message": "Purchase saved & stock updated."}
 
 
-@router.post("/bulk")
-def add_purchase_bulk(
-    data: Any = Depends(lenient_json),
-    ctx: ClientContext = Depends(require_permission("purchase.create")),
-    t: TenantScope = Depends(get_tenant),
-    db: Session = Depends(get_db),
-):
+def book_bulk_lines(data: dict, t: TenantScope, db: Session):
     """
-    Save MULTIPLE purchase line items in one shot — powers the camera/OCR invoice-scan flow (Flask docstring).
-    Each item may carry an explicit product_id; otherwise an exact case-insensitive name match inside this shop is
-    tried; otherwise a new Product is created (selling price guess = cost * 1.2). One transaction: all or nothing.
-    No audit row (Flask never logged it — K17; kept 1:1, D23).
+    Validates and STAGES everything a Bill Entry save books - purchase rows, batches, stock, new products - and does NOT
+    commit (POST /api/purchases/bulk and PUT /api/purchases/bill each finish the transaction). Any 400 here leaves the
+    session uncommitted, so nothing is saved. Returns (saved, rows, supplier_id, purchase_date, invoice_no).
     """
-    data = _as_dict(data)
     items = data.get("items") or []
     if not isinstance(items, list) or not items:
         raise HTTPException(status_code=400, detail="No items to save.")
@@ -251,11 +263,14 @@ def add_purchase_bulk(
         purchase_date = date.fromisoformat(purchase_date_str)
     except ValueError:   # only ValueError, like Flask: a non-string truthy date (e.g. 5) is a TypeError -> 500
         raise HTTPException(status_code=400, detail="Invalid date.")
+    if data.get("payment_mode") and supplier_id:
+        require_supplier(t, supplier_id, needed=False)   # before any product is staged: a foreign / unknown id is a clean 400 (K24 stays for requests without payment fields)
 
     source = (data.get("source") or "").strip()  # e.g. "ocr_invoice_scan"
     # Optional: the wholesaler's own bill number, stored on every line of this bill (Bill Entry screen).
     invoice_no = str(data.get("invoice_no") or "").strip()[:60]
     saved = []
+    rows = []   # the staged Purchase objects, in order (the payment header needs them)
 
     for idx, raw in enumerate(items):
         if not isinstance(raw, dict):
@@ -379,6 +394,7 @@ def add_purchase_bulk(
             qty=quantity + free_qty, received_date=purchase_date,
         )
         pur.batch_id = batch.id
+        rows.append(pur)
 
         saved.append({
             "purchase_id": pur.id,
@@ -392,10 +408,46 @@ def add_purchase_bulk(
             "created_new_product": created_new,
         })
 
+    return saved, rows, supplier_id, purchase_date, invoice_no
+
+
+def attach_new_bill(data: dict, t: TenantScope, rows: list, supplier_id, purchase_date, invoice_no: str):
+    """If the request has a `payment_mode`: create the bill header + payments and link `rows` to it. Returns the bill or None."""
+    total = pick_total(lines_total(rows), data.get("bill_total"))
+    plan = parse_payment(data, total)
+    if plan is None:
+        return None
+    require_supplier(t, supplier_id, needed=plan.paid < total - 0.005)
+    bill = create_bill(t, supplier_id=supplier_id, invoice_no=invoice_no, bill_date=purchase_date, total=total, plan=plan)
+    for r in rows:
+        r.bill_id = bill.id
+    return bill
+
+
+@router.post("/bulk")
+def add_purchase_bulk(
+    data: Any = Depends(lenient_json),
+    ctx: ClientContext = Depends(require_permission("purchase.create")),
+    t: TenantScope = Depends(get_tenant),
+    db: Session = Depends(get_db),
+):
+    """
+    Save MULTIPLE purchase line items in one shot — powers the camera/OCR invoice-scan flow (Flask docstring).
+    Each item may carry an explicit product_id; otherwise an exact case-insensitive name match inside this shop is
+    tried; otherwise a new Product is created (selling price guess = cost * 1.2). One transaction: all or nothing.
+    No audit row (Flask never logged it — K17; kept 1:1, D23).
+    Optional payment fields (see the module docstring) also create the bill header + payments in the same transaction.
+    """
+    data = _as_dict(data)
+    saved, rows, supplier_id, purchase_date, invoice_no = book_bulk_lines(data, t, db)
+    bill = attach_new_bill(data, t, rows, supplier_id, purchase_date, invoice_no)
     db.commit()
-    return {
+    out = {
         "success": True,
         "saved": saved,
         "new_products": sum(1 for s in saved if s["created_new_product"]),
         "message": f"{len(saved)} item(s) saved & stock updated.",
     }
+    if bill is not None:
+        out["bill_id"] = bill.id
+    return out

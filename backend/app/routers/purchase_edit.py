@@ -6,6 +6,11 @@ In ONE transaction: the old lines are taken out of stock and out of their batche
 POST /api/purchases/bulk books a new one (that function is called as is, so batches / product fields / new-product rules are identical).
 Refused (409) when the old stock is no longer there - i.e. part of it was already sold or returned: use Purchase Return for that.
 Lock order (D25): clients -> products (ascending id) -> batches.
+
+Payment side (stockist ledger, core/purchase_bills.py): a bill that already has a header (`purchases.bill_id`) keeps it and ALL its
+payments - the edit only refreshes supplier / bill no / date / total and recomputes paid + status (payment fields in the body are
+ignored; payments are recorded from the Ledger / History). A bill WITHOUT a header (old bill) gets one only when the body carries
+`payment_mode` (same fields as POST /api/purchases/bulk), which is how an old bill is brought into the ledger.
 """
 from typing import Any
 
@@ -15,11 +20,12 @@ from sqlalchemy.orm import Session
 from app.core.audit import log_tenant_action
 from app.core.body import lenient_json
 from app.core.deps import ClientContext, get_tenant, require_permission
+from app.core.purchase_bills import lines_total, pick_total, refresh_bill, require_supplier
 from app.core.tenancy import TenantScope
 from app.database import get_db
-from app.models.business import Product, ProductBatch, Purchase, PurchaseReturn
+from app.models.business import Product, ProductBatch, Purchase, PurchaseBill, PurchaseReturn
 from app.models.platform import Client
-from app.routers.purchases import add_purchase_bulk
+from app.routers.purchases import attach_new_bill, book_bulk_lines
 
 router = APIRouter(prefix="/api/purchases", tags=["purchase-edit"])
 
@@ -46,6 +52,10 @@ def edit_purchase_bill(
         rows = t.query(Purchase).filter(Purchase.id.in_(ids)).order_by(Purchase.id.asc()).all()
         if len(rows) != len(ids):
             raise HTTPException(status_code=404, detail="Purchase bill not found.")
+        bill_ids = {r.bill_id for r in rows if r.bill_id}
+        if len(bill_ids) > 1:
+            raise HTTPException(status_code=400, detail="Invalid bill.")   # lines of two different bills sent as one
+        bill = t.query(PurchaseBill).filter_by(id=next(iter(bill_ids))).with_for_update().first() if bill_ids else None
         batch_ids = {r.batch_id for r in rows if r.batch_id}
         if batch_ids and t.query(PurchaseReturn).filter(PurchaseReturn.batch_id.in_(batch_ids)).first():
             raise HTTPException(status_code=409, detail="A purchase return exists for this bill's stock, so it cannot be edited.")
@@ -75,11 +85,31 @@ def edit_purchase_bill(
             db.delete(b)
         db.flush()
 
-        payload = {k: data.get(k) for k in ("supplier_id", "date", "invoice_no", "items")}
+        payload = {k: data.get(k) for k in ("supplier_id", "date", "invoice_no", "items", "payment_mode", "payment_splits", "bill_total")}
         payload["source"] = "bill_edit"
         log_tenant_action(db, ctx, request, "purchase.edit", f"Edited purchase bill ({label}), {len(rows)} line(s) re-booked")
-        res = add_purchase_bulk(data=payload, ctx=ctx, t=t, db=db)   # books the new lines and commits everything together
-        return {**res, "message": "Purchase bill updated & stock corrected."}
+        # Books the new lines exactly like POST /api/purchases/bulk (same function), then finishes the money side, then commits once.
+        saved, new_rows, supplier_id, purchase_date, invoice_no = book_bulk_lines(payload, t, db)
+        if bill is not None:
+            total = pick_total(lines_total(new_rows), payload.get("bill_total"))
+            require_supplier(t, supplier_id, needed=False)
+            bill.supplier_id = supplier_id
+            bill.invoice_no = invoice_no or None
+            bill.bill_date = purchase_date
+            bill.total = total
+            for r in new_rows:
+                r.bill_id = bill.id
+            refresh_bill(t, bill)   # payments stay; paid + status follow the new total
+            if bill.status != "paid":
+                require_supplier(t, supplier_id, needed=True)   # a bill that still owes money must stay in a stockist's ledger
+        else:
+            bill = attach_new_bill(payload, t, new_rows, supplier_id, purchase_date, invoice_no)
+        db.commit()
+        out = {"success": True, "saved": saved, "new_products": sum(1 for s in saved if s["created_new_product"]),
+               "message": "Purchase bill updated & stock corrected."}
+        if bill is not None:
+            out["bill_id"] = bill.id
+        return out
     except HTTPException:
         db.rollback()
         raise

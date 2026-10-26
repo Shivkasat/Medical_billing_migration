@@ -10,7 +10,7 @@ from app.models.tenant import (    # noqa: F401
 from app.models.business import (  # noqa: F401
     ShopSetting, Supplier, Manufacturer, Customer, Doctor, Product, Purchase,
     Sale, SaleItem, SalePayment, DraftBill,
-    ProductBatch, PurchaseReturn,
+    ProductBatch, PurchaseReturn, PurchaseBill, PurchasePayment,
 )
 from app.models.whatsapp import WhatsAppConnection, WhatsAppMessage  # noqa: F401
 from app.models.storefront import (  # noqa: F401

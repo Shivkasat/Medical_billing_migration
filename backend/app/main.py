@@ -66,6 +66,7 @@ from app.routers import superadmin as superadmin_router
 from app.routers import whatsapp as whatsapp_router
 from app.routers import categories as categories_router
 from app.routers import purchase_edit as purchase_edit_router
+from app.routers import purchase_bills as purchase_bills_router
 from app.routers import sale_edit as sale_edit_router
 from app.routers import notifications as notifications_router
 from app.routers import storefront_admin as storefront_admin_router
@@ -250,6 +251,7 @@ def create_app(frontend_dist: Optional[Path] = None) -> FastAPI:
     app.include_router(whatsapp_router.router)   # WhatsApp enquiry bot — /api/whatsapp/* (webhook = Meta, signature-checked; settings = client portal)
     app.include_router(sale_edit_router.router)   # Edit a saved bill — PUT /api/sales/{id}
     app.include_router(purchase_edit_router.router)   # Edit a purchase bill — PUT /api/purchases/bill
+    app.include_router(purchase_bills_router.router)   # Stockist ledger — /api/purchase-bills, /stockists, /{id}/payments
     app.include_router(categories_router.router)   # Category master list — /api/categories
     app.include_router(notifications_router.router)   # Email invoices + payment reminders: /api/email/*, /api/reminders/*, /api/notifications/*
     app.include_router(storefront_admin_router.router)   # Website builder (owner) — /api/storefront/admin/*

@@ -151,9 +151,52 @@ class Purchase(Base, TenantMixin):
     mrp               = Column(Float)   # printed MRP on the wholesaler's invoice
     supplier_invoice_no = Column(String(60))   # wholesaler's own bill number (e.g. "H2893"); same value on every line of one bill
 
+    # The bill header (money side) this line belongs to. NULL = a line saved before payment tracking existed, or by the
+    # single-item form: it has no header, so it is outside the stockist ledger (treated as paid).
+    bill_id           = Column(Integer, ForeignKey("purchase_bills.id", ondelete="SET NULL"), nullable=True, index=True)
+
     # Links this purchase line to the batch-tracking row it fed stock into
     # (nullable so old rows created before batch tracking existed stay valid).
     batch_id          = Column(Integer, ForeignKey("product_batches.id", ondelete="SET NULL"), nullable=True)
+
+
+class PurchaseBill(Base, TenantMixin):
+    """
+    Money side of ONE wholesaler (stockist) bill - the purchase twin of `sales` (migration 0012).
+
+    The stock side stays in `purchases` (one row per line; `purchases.bill_id` points here). A bill is created by Bill Entry
+    when it is saved with a payment mode (Cash / UPI / Card / Bank Transfer / Split / Due). `total` is the bill's Net Payable
+    (rupees, rounded); `amount_paid` = sum of `purchase_payments`; status paid | partial | due - same words as sales.
+    The Ledger -> Stockist tab adds these up per supplier.
+    """
+    __tablename__ = "purchase_bills"
+
+    id           = Column(Integer, primary_key=True)
+    supplier_id  = Column(Integer, ForeignKey("suppliers.id", ondelete="SET NULL"), nullable=True, index=True)
+    invoice_no   = Column(String(60))      # wholesaler's own bill number (same value as purchases.supplier_invoice_no)
+    bill_date    = Column(Date, default=date.today)
+    total        = Column(Float, default=0)
+    payment_mode = Column(String(20), default="Cash")   # what was chosen at Bill Entry: Cash | UPI | Card | Bank Transfer | Split | Due
+    amount_paid  = Column(Float, default=0)
+    status       = Column(String(20), default="paid")   # paid | partial | due
+    notes        = Column(Text)
+    created_at   = Column(DateTime(timezone=True), default=_now)
+
+    payments = relationship("PurchasePayment", back_populates="bill", cascade="all, delete-orphan")
+
+
+class PurchasePayment(Base, TenantMixin):
+    """One payment made to the stockist against a purchase bill (at Bill Entry, or later from the Ledger / History)."""
+    __tablename__ = "purchase_payments"
+
+    id      = Column(Integer, primary_key=True)
+    bill_id = Column(Integer, ForeignKey("purchase_bills.id", ondelete="CASCADE"), nullable=False, index=True)
+    amount  = Column(Float, nullable=False)
+    mode    = Column(String(20), default="Cash")
+    note    = Column(Text)
+    paid_at = Column(DateTime(timezone=True), default=_now)
+
+    bill = relationship("PurchaseBill", back_populates="payments")
 
 
 class ProductBatch(Base, TenantMixin):

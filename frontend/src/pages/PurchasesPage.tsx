@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "../auth/AuthContext";
 import { api, errorMessage } from "../lib/api";
-import { fc, isNearExpiry, todayStr } from "../lib/format";
+import { todayStr } from "../lib/format";
 import { useProductsAll, useSuppliersAll } from "../lib/queries";
 import { useToastOnError } from "../lib/hooks";
 import Field from "../ui/Field";
@@ -10,6 +10,8 @@ import ProductAutocomplete from "../ui/ProductAutocomplete";
 import PurchaseBillForm from "./PurchaseBillForm";
 import { useToast } from "../ui/Toast";
 
+// Purchase history is NOT on this tab any more (2026-10-23): it lives in History -> Purchase history (date filter, payment status, Edit, Pay).
+// The saved lines are still loaded here, only to warn about a duplicate supplier bill number in Bill Entry.
 // Port of the legacy Purchases tab, manual form only (templates/client/index.html): markup L394-L439,
 // JS loadPurchases L1900-L1923, save L1925-L1949. The legacy "Scan Invoice (OCR)" button (L401, Tesseract) is gone: scanning now
 // lives inside Bill Entry as "Scan Bill (Gemini)" (2026-10-18, backend POST /api/purchases/scan). Bill Entry (PurchaseBillForm.tsx, 2026-10-17) is the default form and
@@ -61,7 +63,6 @@ export default function PurchasesPage() {
   const [mode, setMode] = useState<"bill" | "single">("bill");
 
   const set = (k: keyof FormState) => (e: { target: { value: string } }) => setForm((f) => ({ ...f, [k]: e.target.value }));
-  const supplierName = (id: number | null) => suppliers.data?.suppliers.find((s) => s.id === id)?.agency_name;
 
   async function onSave() {
     const quantity = parseInt(form.qty) || 0;
@@ -163,62 +164,6 @@ export default function PurchasesPage() {
           </div>
         </div>
       )}
-      <div className="col-12">
-        <div className="card-s p-3">
-          <h6 className="fw-bold mb-3">Purchase History</h6>
-          <div className="table-responsive">
-            <table className="table table-hover align-middle mb-0">
-              <thead>
-                <tr>
-                  <th>Date</th>
-                  <th>Bill No</th>
-                  <th>Product</th>
-                  <th>Batch</th>
-                  <th>Expiry</th>
-                  <th>Supplier</th>
-                  <th>Qty</th>
-                  <th>Free</th>
-                  <th>Cost</th>
-                  <th>Disc %</th>
-                  <th>Total</th>
-                </tr>
-              </thead>
-              <tbody>
-                {rows?.map((ph) => (
-                  <tr key={ph.id}>
-                    <td>
-                      <small>{ph.date}</small>
-                    </td>
-                    <td>
-                      <small>{ph.supplier_invoice_no || "-"}</small>
-                    </td>
-                    <td className="fw-semibold">{ph.product_name}</td>
-                    <td>
-                      <small>{ph.batch_no || "-"}</small>
-                    </td>
-                    <td>
-                      {ph.expiry_date ? (
-                        <small className={isNearExpiry(ph.expiry_date) ? "text-danger fw-semibold" : "text-muted"}>{ph.expiry_date}</small>
-                      ) : (
-                        <small className="text-muted">-</small>
-                      )}
-                    </td>
-                    <td>
-                      <small>{supplierName(ph.supplier_id) ?? "-"}</small>
-                    </td>
-                    <td>{ph.quantity}</td>
-                    <td>{ph.free_qty || 0}</td>
-                    <td>{fc(ph.purchase_cost)}</td>
-                    <td>{ph.discount_percent || 0}</td>
-                    <td>{fc((ph.purchase_cost || 0) * (ph.quantity || 0) * (1 - (ph.discount_percent || 0) / 100))}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-          {rows && rows.length === 0 && <div className="text-muted text-center py-4">No purchases yet.</div>}
-        </div>
-      </div>
     </div>
   );
 }

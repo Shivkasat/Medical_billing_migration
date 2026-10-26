@@ -13,6 +13,8 @@ Kept 1:1 (including the sharp edges):
   * export has no `product_batches` / `purchase_returns` / `hsn_code` (Flask `_prod` omits the medical fields, same here);
   * a missing key in an import row = generic 500 (rollback); a non-object body = 500.
 Changed vs Flask: **D20** the `backup.import` audit row is added before the commit (Flask: after -> lost).
+Added 2026-10-23: the import wipe also clears `purchase_payments` + `purchase_bills` (the stockist ledger) - their purchase lines are wiped
+too, and bills must not be left behind without lines. They are not part of the export file and are not restored.
 """
 import csv
 import io
@@ -32,7 +34,7 @@ from app.core.date_filter import filter_sales_by_bounds, sale_date_bounds
 from app.core.deps import ClientContext, get_tenant, require_permission
 from app.core.tenancy import TenantScope
 from app.database import get_db
-from app.models.business import DraftBill, Product, Purchase, Sale, SaleItem, SalePayment, ShopSetting, Supplier
+from app.models.business import DraftBill, Product, Purchase, PurchaseBill, PurchasePayment, Sale, SaleItem, SalePayment, ShopSetting, Supplier
 from app.routers.drafts import _draft
 from app.routers.products import _prod
 from app.routers.purchases import _purch
@@ -109,7 +111,7 @@ def backup_import(
             raise HTTPException(status_code=400, detail="Invalid backup file.")
 
         cid = t.client_id
-        for model in (SaleItem, SalePayment, Sale, Purchase, DraftBill, Product, Supplier, ShopSetting):
+        for model in (SaleItem, SalePayment, Sale, PurchasePayment, Purchase, PurchaseBill, DraftBill, Product, Supplier, ShopSetting):
             t.query(model).delete()
         db.flush()
 

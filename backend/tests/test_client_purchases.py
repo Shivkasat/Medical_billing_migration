@@ -30,7 +30,7 @@ GENERIC_500 = {"success": False, "error": "Something went wrong. Please try agai
 PSHAPE = {
     "id", "product_id", "product_name", "quantity", "purchase_cost", "supplier_id", "date", "notes", "created_at",
     "batch_no", "expiry_date", "hsn_code", "pack_size", "mfg_code", "free_qty", "discount_percent", "gst_percent", "mrp",
-    "supplier_invoice_no",
+    "supplier_invoice_no", "bill_id",
 }
 
 

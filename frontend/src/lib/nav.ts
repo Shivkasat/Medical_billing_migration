@@ -16,7 +16,7 @@ export const NAV_TABS: readonly NavTab[] = [
   { to: "/inventory", label: "Inventory", perms: ["inventory.view"] },
   { to: "/billing", label: "Billing", perms: ["billing.create", "billing.view"] },
   { to: "/history", label: "History", perms: ["billing.view", "purchase.view"] },   // Sales history + Purchase history, each with Edit
-  { to: "/ledger", label: "Ledger", perms: ["customer.view"] },
+  { to: "/ledger", label: "Ledger", perms: ["customer.view", "supplier.view"] },   // Customer + Stockist panes
   { to: "/purchases", label: "Purchases", perms: ["purchase.view"] },
   { to: "/reports", label: "Reports", perms: ["reports.daily", "reports.monthly", "reports.profit"] },
   { to: "/reminders", label: "Reminders", perms: ["notifications.view"] },   // email invoices + payment reminders

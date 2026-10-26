@@ -3,10 +3,12 @@ import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "../auth/AuthContext";
 import { api } from "../lib/api";
-import { fc, fmtDT, r2, todayStr } from "../lib/format";
+import { dateParams, useDateFilter } from "../lib/dateFilter";
+import { fc, fmtDT, r2 } from "../lib/format";
 import { useDebounced, useToastOnError } from "../lib/hooks";
 import { saleBalance, type SaleRow } from "../lib/sales";
 import InvoiceModal from "../ui/InvoiceModal";
+import DateFilterControls from "../ui/DateFilterControls";
 import PaymentModal from "../ui/PaymentModal";
 
 // Port of the legacy Sales tab (templates/client/index.html: markup L336-L354, JS loadSales L1725-L1760): search
@@ -14,58 +16,13 @@ import PaymentModal from "../ui/PaymentModal";
 // Record Payment for rows that still owe money. CSV link = GET /api/export/sales-csv (Step 4q).
 // Date filter: opens on TODAY's bills; presets + custom range. Dates are local days; the browser time-zone offset goes
 // along so the server turns them into the right UTC range (backend core/date_filter.py).
-type Preset = "today" | "yesterday" | "7d" | "month" | "all" | "custom";
-const PRESETS: { key: Preset; label: string }[] = [
-  { key: "today", label: "Today" },
-  { key: "yesterday", label: "Yesterday" },
-  { key: "7d", label: "Last 7 days" },
-  { key: "month", label: "This month" },
-  { key: "all", label: "All time" },
-  { key: "custom", label: "Custom range" },
-];
-
-const ymd = (d: Date): string => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-const daysAgo = (n: number): string => {
-  const d = new Date();
-  d.setDate(d.getDate() - n);
-  return ymd(d);
-};
-
-/** Local-day range ("" = open end) for a preset; recomputed on every render so a page left open past midnight rolls over. */
-function rangeFor(p: Preset, from: string, to: string): { from: string; to: string } {
-  switch (p) {
-    case "today":
-      return { from: todayStr(), to: todayStr() };
-    case "yesterday":
-      return { from: daysAgo(1), to: daysAgo(1) };
-    case "7d":
-      return { from: daysAgo(6), to: todayStr() };
-    case "month":
-      return { from: todayStr().slice(0, 8) + "01", to: todayStr() };
-    case "custom":
-      return { from, to };
-    default:
-      return { from: "", to: "" };
-  }
-}
-
-function dateParams(r: { from: string; to: string }): URLSearchParams {
-  const p = new URLSearchParams();
-  if (r.from) p.set("date_from", r.from);
-  if (r.to) p.set("date_to", r.to);
-  if (r.from || r.to) p.set("tz_offset", String(new Date().getTimezoneOffset()));
-  return p;
-}
-
 export default function SalesPage() {
   const navigate = useNavigate();
   const canEditBill = useAuth().can("billing.edit");
   const [search, setSearch] = useState("");
   const q = useDebounced(search.trim());
-  const [preset, setPreset] = useState<Preset>("today");
-  const [customFrom, setCustomFrom] = useState("");
-  const [customTo, setCustomTo] = useState("");
-  const range = rangeFor(preset, customFrom, customTo);
+  const df = useDateFilter("today");
+  const { preset, setPreset, range } = df;
   const dp = dateParams(range);
   const listParams = new URLSearchParams(dp);
   if (q) listParams.set("q", q);
@@ -80,23 +37,6 @@ export default function SalesPage() {
   const rows = sales.data?.sales ?? [];
   const total = r2(rows.reduce((sum, s) => sum + (s.grand_total || 0), 0));
   const filtered = preset !== "all" || q !== "";
-
-  const pickPreset = (p: Preset) => {
-    setPreset(p);
-    if (p === "custom" && !customFrom && !customTo) {
-      setCustomFrom(todayStr());
-      setCustomTo(todayStr());
-    }
-  };
-  // Keep from <= to: moving one end past the other drags the other end along (the server rejects a reversed range).
-  const changeFrom = (v: string) => {
-    setCustomFrom(v);
-    if (v && customTo && v > customTo) setCustomTo(v);
-  };
-  const changeTo = (v: string) => {
-    setCustomTo(v);
-    if (v && customFrom && v < customFrom) setCustomFrom(v);
-  };
 
   return (
     <>
@@ -115,25 +55,7 @@ export default function SalesPage() {
           </div>
         </div>
         <div className="row g-2 align-items-center mt-1">
-          <div className="col-12 col-sm-4 col-md-3">
-            <select className="form-select" aria-label="Date filter" value={preset} onChange={(e) => pickPreset(e.target.value as Preset)}>
-              {PRESETS.map((p) => (
-                <option key={p.key} value={p.key}>
-                  {p.label}
-                </option>
-              ))}
-            </select>
-          </div>
-          {preset === "custom" && (
-            <>
-              <div className="col-6 col-sm-4 col-md-3">
-                <input type="date" className="form-control" aria-label="From date" value={customFrom} max={todayStr()} onChange={(e) => changeFrom(e.target.value)} />
-              </div>
-              <div className="col-6 col-sm-4 col-md-3">
-                <input type="date" className="form-control" aria-label="To date" value={customTo} max={todayStr()} onChange={(e) => changeTo(e.target.value)} />
-              </div>
-            </>
-          )}
+          <DateFilterControls f={df} />
           {sales.isSuccess && (
             <div className="col text-muted small text-md-end">
               {rows.length} {rows.length === 1 ? "bill" : "bills"} · {fc(total)}

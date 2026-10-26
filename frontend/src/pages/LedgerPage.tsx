@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
+import { useAuth } from "../auth/AuthContext";
 import { api } from "../lib/api";
 import { fc, fmtDT, r2 } from "../lib/format";
 import { useDebounced, useToastOnError } from "../lib/hooks";
@@ -9,12 +10,43 @@ import type { Customer, LedgerEntry } from "../lib/sales";
 import InvoiceModal from "../ui/InvoiceModal";
 import Modal from "../ui/Modal";
 import PaymentModal from "../ui/PaymentModal";
+import StockistLedgerPane from "./StockistLedgerPane";
 
 // Port of the legacy Ledger tab (templates/client/index.html: markup L356-L373, #ledgerDetailModal L730-L738,
 // JS loadCustomers L1788-L1816, openLedger L1818-L1839). Search filters the loaded list in the browser (legacy did too).
 // Difference: the filter is case-insensitive for the typed text (legacy lower-cased the stored name but not the typed text,
 // so typing capitals never matched).
+// Ledger tab = two panes: Customer (first) and Stockist (second, pages/StockistLedgerPane.tsx).
 export default function LedgerPage() {
+  const { can } = useAuth();
+  const showCustomers = can("customer.view");
+  const showStockists = can("supplier.view");
+  const [tab, setTab] = useState<"customer" | "stockist">(showCustomers ? "customer" : "stockist");
+  return (
+    <>
+      <ul className="nav nav-pills mb-3">
+        {showCustomers && (
+          <li className="nav-item">
+            <button type="button" className={`nav-link${tab === "customer" ? " active" : ""}`} onClick={() => setTab("customer")}>
+              Customer
+            </button>
+          </li>
+        )}
+        {showStockists && (
+          <li className="nav-item">
+            <button type="button" className={`nav-link${tab === "stockist" ? " active" : ""}`} onClick={() => setTab("stockist")}>
+              Stockist
+            </button>
+          </li>
+        )}
+      </ul>
+      {tab === "customer" && showCustomers && <CustomerLedgerPane />}
+      {tab === "stockist" && showStockists && <StockistLedgerPane />}
+    </>
+  );
+}
+
+function CustomerLedgerPane() {
   const navigate = useNavigate();
   const [search, setSearch] = useState("");
   const q = useDebounced(search.trim().toLowerCase());

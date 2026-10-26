@@ -3,6 +3,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { api, errorMessage } from "../lib/api";
 import { matchSupplier, normName, scanBillPhoto, type ScanBill } from "../lib/billScan";
 import { fc, r2, todayStr } from "../lib/format";
+import { FULL_PAY_MODES, type PurchaseBillRow } from "../lib/purchaseBills";
 import { useManufacturersAll, type Manufacturer, type Product, type Supplier } from "../lib/queries";
 import { useToast } from "../ui/Toast";
 import TypeAhead from "../ui/TypeAhead";
@@ -16,6 +17,10 @@ import TypeAhead from "../ui/TypeAhead";
 // Config F-b: Item and Mfg are type-aheads (ui/TypeAhead.tsx: prefix match on name / barcode and on manufacturer code / name,
 // fixed-position list). Picking a medicine fills the EMPTY pack / mfg / GST / rate cells (batch stays empty). Manufacturer codes
 // are matched case-insensitively and SAVED upper-case (the manufacturers table keeps codes upper-case).
+// Payment (2026-10-23, stockist ledger): same Payment Mode box as Billing - Cash / UPI / Card / Bank Transfer / Cheque (whole bill paid), Split
+// Payment (amounts per mode, "Remaining" shown) or Due / Credit (nothing paid). Sent as payment_mode / payment_splits / bill_total; the server
+// creates the bill header + payments, and Ledger -> Stockist adds them up. Editing a bill that already has a header shows its payments
+// read-only (new payments go through Record Payment in Ledger / History); editing an OLD bill (no header) can start tracking it.
 // Scan Bill (2026-10-18): a photo of the bill goes to POST /api/purchases/scan (Gemini, key stays on the server); the answer FILLS
 // this same grid + header (nothing is saved). Rows the backend is unsure about get a red "warn" note until the row is edited.
 
@@ -56,6 +61,7 @@ export interface PurchaseRow {
   gst_percent?: number | null;
   mrp?: number | null;
   supplier_invoice_no?: string | null;
+  bill_id?: number | null;
 }
 export interface PurchaseEdit {
   ids: number[];
@@ -63,6 +69,13 @@ export interface PurchaseEdit {
   invoiceNo: string;
   date: string;
   rows: PurchaseRow[];
+  bill?: PurchaseBillRow | null;   // the saved bill header (null / missing = an old bill without payment record)
+}
+
+interface SplitRow {
+  key: number;
+  mode: string;
+  amount: string;
 }
 
 interface ExistingPurchase {
@@ -135,6 +148,10 @@ export default function PurchaseBillForm({
         })), blankLine(), blankLine()]
       : blankLines(6),
   );
+  const hasHeader = !!edit?.bill;
+  const [payMode, setPayMode] = useState<string>(edit && !hasHeader ? "" : "Cash");   // "" = do not track (old bill being edited)
+  const [splits, setSplits] = useState<SplitRow[]>([]);
+  const splitKey = useRef(1);
   const [saving, setSaving] = useState(false);
   const send = <T,>(path: string, body: Record<string, unknown>) => (edit ? api.put<T>(path, body) : api.post<T>(path, body));
   const [scanning, setScanning] = useState(false);
@@ -294,6 +311,10 @@ export default function PurchaseBillForm({
     return { items, lineDisc, cashDisc, taxable, gst, net, rounded: Math.round(net), count, qty, free };
   }, [lines, billDiscPct]);
 
+  const splitSum = r2(splits.reduce((sum, r) => sum + num(r.amount), 0));
+  const payable = calc.rounded;
+  const paidNow = hasHeader ? edit!.bill!.amount_paid : payMode === "" || payMode === "Due" ? 0 : payMode === "Split" ? splitSum : payable;
+  const balance = Math.max(r2(payable - paidNow), 0);
   const printed = num(printedTotal);
   const diff = printed ? r2(calc.rounded - printed) : 0;
 
@@ -316,6 +337,17 @@ export default function PurchaseBillForm({
     }
     if (printed && Math.abs(diff) > 1 && !window.confirm(`Bill ka total ${fc(printed)} hai par yahan ${fc(calc.rounded)} aaya (fark ${fc(Math.abs(diff))}). Phir bhi save karein?`)) return;
 
+    let paySplits: { mode: string; amount: number }[] = [];
+    if (!hasHeader && payMode === "Split") {
+      paySplits = splits.map((r) => ({ mode: r.mode, amount: num(r.amount) })).filter((r) => r.amount > 0);
+      if (!paySplits.length) return void toast("Split payment ka kam se kam ek amount daalo.", "error");
+      if (splitSum > payable + 0.01) return void toast(`Split amount (${fc(splitSum)}) bill total (${fc(payable)}) se zyada hai.`, "error");
+    }
+    if (!hasHeader && payMode !== "" && !supplierId && (payMode === "Due" || (payMode === "Split" && splitSum < payable - 0.005))) {
+      return void toast("Due / adhoora payment ke liye Supplier (stockist) chuno, tabhi ledger mein dikhega.", "error");
+    }
+    if (hasHeader && balance > 0 && !supplierId) return void toast("Is bill ka paisa baaki hai — Supplier (stockist) chuno.", "error");
+
     setSaving(true);
     try {
       const res = await send<{ message?: string; new_products?: number }>(edit ? "/api/purchases/bill" : "/api/purchases/bulk", {
@@ -324,6 +356,7 @@ export default function PurchaseBillForm({
         date: date || todayStr(),
         invoice_no: inv,
         source: scanned ? "bill_scan_gemini" : "bill_entry",
+        ...(!hasHeader && payMode !== "" ? { payment_mode: payMode, payment_splits: paySplits, bill_total: payable } : { bill_total: payable }),
         items: used.map(({ l }) => {
           const eff = 100 - ((100 - Math.min(Math.max(num(l.disc), 0), 100)) * (100 - billDiscPct)) / 100;
           return {
@@ -346,11 +379,13 @@ export default function PurchaseBillForm({
       toast(res.message || "Bill saved & stock updated.");
       if (res.new_products) toast(`${res.new_products} naya product ban gaya (selling price Products mein set karo).`);
       if (edit) {
-        await Promise.all([queryClient.invalidateQueries({ queryKey: ["products"] }), queryClient.invalidateQueries({ queryKey: ["purchases"] })]);
+        await Promise.all([queryClient.invalidateQueries({ queryKey: ["products"] }), queryClient.invalidateQueries({ queryKey: ["purchases"] }), queryClient.invalidateQueries({ queryKey: ["purchase-bills"] })]);
         onDone?.();
         return;
       }
       setInvoiceNo("");
+      setPayMode("Cash");
+      setSplits([]);
       setBillDisc("");
       setPrintedTotal("");
       setLines(blankLines(6));
@@ -359,6 +394,7 @@ export default function PurchaseBillForm({
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ["products"] }),
         queryClient.invalidateQueries({ queryKey: ["purchases"] }),
+        queryClient.invalidateQueries({ queryKey: ["purchase-bills"] }),
       ]);
     } catch (err) {
       toast(errorMessage(err), "error"); // all-or-nothing: on an error nothing was saved, the rows stay as typed
@@ -546,6 +582,8 @@ export default function PurchaseBillForm({
             <tr><td>Taxable</td><td className="text-end">{fc(calc.taxable)}</td></tr>
             <tr><td>GST</td><td className="text-end">{fc(calc.gst)}</td></tr>
             <tr className="fw-bold"><td>Net Payable (rounded)</td><td className="text-end">{fc(calc.rounded)}</td></tr>
+            <tr><td>Paid</td><td className="text-end">{fc(paidNow)}</td></tr>
+            <tr className="fw-bold"><td>Balance (baki)</td><td className={`text-end ${balance > 0 ? "balance-due" : "balance-clear"}`}>{balance > 0 ? fc(balance) : "—"}</td></tr>
             {printed > 0 && (
               <tr className={Math.abs(diff) <= 1 ? "text-success" : "text-danger"}>
                 <td>Bill se match</td>
@@ -554,6 +592,52 @@ export default function PurchaseBillForm({
             )}
           </tbody>
         </table>
+      </div>
+
+      <div className="border rounded p-2 mt-3" style={{ maxWidth: 520 }}>
+        {hasHeader ? (
+          <div className="small">
+            <strong>Payment</strong>: {edit!.bill!.payment_mode} · paid {fc(edit!.bill!.amount_paid)} · status {edit!.bill!.status}.
+            <div className="text-muted">Naya payment Ledger → Stockist (ya History → Pay) se record karo. Total badalne par balance apne aap badal jaata hai.</div>
+          </div>
+        ) : (
+          <>
+            <label className="form-label mb-1" htmlFor="billPayMode">Payment Mode</label>
+            <select
+              id="billPayMode"
+              className="form-select"
+              value={payMode}
+              onChange={(e) => {
+                setPayMode(e.target.value);
+                if (e.target.value === "Split" && splits.length === 0) setSplits([{ key: splitKey.current++, mode: "Cash", amount: "" }]);
+              }}
+            >
+              {edit && <option value="">Payment track mat karo (purana bill)</option>}
+              {FULL_PAY_MODES.map((m) => <option key={m} value={m}>{m}</option>)}
+              <option value="Split">Split Payment</option>
+              <option value="Due">Due / Credit</option>
+            </select>
+            {payMode === "Split" && (
+              <div className="mt-2">
+                <label className="form-label">Split Amounts</label>
+                {splits.map((r) => (
+                  <div key={r.key} className="split-row">
+                    <select className="form-select form-select-sm" value={r.mode} onChange={(e) => setSplits(splits.map((x) => (x.key === r.key ? { ...x, mode: e.target.value } : x)))}>
+                      {FULL_PAY_MODES.map((m) => <option key={m}>{m}</option>)}
+                    </select>
+                    <input type="number" min="0" step="0.01" className="form-control form-control-sm" placeholder="₹ Amount" value={r.amount} onChange={(e) => setSplits(splits.map((x) => (x.key === r.key ? { ...x, amount: e.target.value } : x)))} />
+                    <button type="button" className="btn btn-sm text-danger border-0 p-0" aria-label="Remove" onClick={() => setSplits(splits.filter((x) => x.key !== r.key))}>✕</button>
+                  </div>
+                ))}
+                <button type="button" className="btn btn-sm btn-outline-secondary mt-1" onClick={() => setSplits([...splits, { key: splitKey.current++, mode: "Cash", amount: "" }])}>+ Add Payment</button>
+                <div className="mt-1 small text-muted">
+                  Remaining: <strong style={{ color: payable - splitSum <= 0.005 ? "#16a34a" : "#dc2626" }}>{fc(Math.max(r2(payable - splitSum), 0))}</strong>
+                </div>
+              </div>
+            )}
+            {payMode === "Due" && <div className="alert alert-warning p-2 small mt-2 mb-0">Bill <strong>unpaid</strong> save hoga. Paisa dene par Ledger → Stockist se payment record karo.</div>}
+          </>
+        )}
       </div>
 
       <button type="button" className="btn btn-brand w-100 mt-3" onClick={onSave} disabled={saving}>
