@@ -3,25 +3,30 @@ Client reports router — Step 4g (expiring stock, Flask routes.py L1092) + Step
 
   GET /api/reports/daily-sales      (reports.daily)
   GET /api/reports/monthly-sales    (reports.monthly)   Flask used Postgres-only `to_char`; SQLite (tests) uses `strftime` — same 'YYYY-MM'
-  GET /api/reports/profit           (reports.profit)
+  GET /api/reports/profit           (reports.profit)   date range + KPIs + chart series + paginated product table (core/profit_report.py)
+  GET /api/reports/profit/export    (reports.profit)   same product table, all matching rows, CSV
   GET /api/reports/low-stock        (login only)
   GET /api/reports/stock-valuation  (login only)
 
 All sale aggregates include refund rows (negative), exactly like Flask.
 """
+import csv
+import io
 from datetime import date, timedelta
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Response
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
+from app.core import profit_report
 from app.core.batches import _batch
 from app.core.billing import round2
+from app.core.date_filter import sale_date_bounds
 from app.core.deps import ClientContext, get_tenant, require_client, require_permission
 from app.core.shop import LOW_STOCK_THRESHOLD
 from app.core.tenancy import TenantScope
 from app.database import get_db
-from app.models.business import Product, ProductBatch, Sale, SaleItem
+from app.models.business import Product, ProductBatch, Sale
 from app.routers.products import _prod
 
 router = APIRouter(prefix="/api/reports", tags=["reports"])
@@ -175,40 +180,79 @@ def monthly_sales(
         raise HTTPException(status_code=500, detail=_GENERIC)
 
 
+def _profit_args(date_from: str, date_to: str, compare_from: str, compare_to: str, sort: str,
+                 product_filter: str, page: int, page_size: int):
+    """Parse + validate the query string BEFORE any try/except, so a bad request is a clean 400 (never a generic 500)."""
+    d1, d2 = profit_report.parse_day(date_from, "From date"), profit_report.parse_day(date_to, "To date")
+    c1, c2 = profit_report.parse_day(compare_from, "Compare from"), profit_report.parse_day(compare_to, "Compare to")
+    page, page_size = profit_report.validate_options(sort, product_filter, page, page_size)
+    return d1, d2, c1, c2, page, page_size
+
+
 @router.get("/profit")
-def profit_report(
+def profit_report_endpoint(
+    date_from: str = "",          # local day, inclusive; blank = no lower bound (both blank = All time)
+    date_to: str = "",
+    tz_offset: int = 0,           # JS getTimezoneOffset() minutes (India = -330), same as Sales History
+    compare_from: str = "",       # optional previous period (needs a dated current period)
+    compare_to: str = "",
+    q: str = "",                  # product table only: search / sort / filter / page never change the KPIs or charts
+    sort: str = "profit_desc",
+    product_filter: str = "all",  # all | loss | profit
+    category: str = "",
+    page: int = 1,
+    page_size: int = profit_report.DEFAULT_PAGE_SIZE,
     ctx: ClientContext = Depends(require_permission("reports.profit")),
     t: TenantScope = Depends(get_tenant),
     db: Session = Depends(get_db),
 ):
+    d1, d2, c1, c2, page, page_size = _profit_args(date_from, date_to, compare_from, compare_to, sort, product_filter, page, page_size)
     try:
-        cid = t.client_id
-        agg = db.query(
-            func.coalesce(func.sum(Sale.subtotal - Sale.discount), 0).label("revenue"),
-            func.coalesce(func.sum(Sale.profit), 0).label("profit"),
-        ).filter(Sale.client_id == cid).one()
-
-        rows = (
-            db.query(
-                SaleItem.product_name,
-                func.sum(SaleItem.quantity).label("total_qty"),
-                func.sum(SaleItem.total_price).label("revenue"),
-                func.sum(SaleItem.purchase_price * SaleItem.quantity).label("cost"),
-            )
-            .filter(SaleItem.client_id == cid)
-            .group_by(SaleItem.product_name)
-            .order_by(func.sum(SaleItem.total_price).desc()).all()
+        return profit_report.build_report(
+            db, t.client_id, date_from=d1, date_to=d2, tz_offset=tz_offset, compare_from=c1, compare_to=c2,
+            q=q, sort=sort, product_filter=product_filter, category=category, page=page, page_size=page_size,
         )
-        report = [{"product_name": r.product_name, "total_qty": r.total_qty,
-                   "revenue": round2(r.revenue), "cost": round2(r.cost),
-                   "profit": round2(r.revenue - r.cost)} for r in rows]
-        return {
-            "success": True,
-            "total_revenue": round2(agg.revenue),
-            "total_cost": round2(agg.revenue - agg.profit),
-            "total_profit": round2(agg.profit),
-            "report": report,
-        }
+    except HTTPException:
+        raise
+    except Exception:
+        raise HTTPException(status_code=500, detail=_GENERIC)
+
+
+def _csv_safe(v):
+    """Spreadsheet formula guard: a product name starting with = + - @ would run as a formula in Excel."""
+    return "'" + v if isinstance(v, str) and v[:1] in ("=", "+", "-", "@") else v
+
+
+@router.get("/profit/export")
+def profit_export(
+    date_from: str = "",
+    date_to: str = "",
+    tz_offset: int = 0,
+    q: str = "",
+    sort: str = "profit_desc",
+    product_filter: str = "all",
+    category: str = "",
+    ctx: ClientContext = Depends(require_permission("reports.profit")),
+    t: TenantScope = Depends(get_tenant),
+    db: Session = Depends(get_db),
+):
+    """The product-wise table for the chosen period + table filters, ALL matching rows (not just the visible page), as CSV."""
+    d1, d2, _, _, _, _ = _profit_args(date_from, date_to, "", "", sort, product_filter, 1, 1)
+    start, end = sale_date_bounds(d1, d2, tz_offset)
+    try:
+        data = profit_report.product_page(db, t.client_id, start, end, q=q, sort=sort, product_filter=product_filter,
+                                          category=category, page=1, page_size=1, paginate=False)
+        out = io.StringIO()
+        out.write("\ufeff")        # BOM so Excel reads UTF-8 names correctly
+        w = csv.writer(out)
+        w.writerow(["Product", "Category", "Quantity Sold", "Net Revenue", "COGS", "Gross Profit", "Gross Margin %", "Profit per Unit"])
+        for r in data["rows"]:
+            w.writerow([_csv_safe(r["product_name"]), _csv_safe(r["category"] or ""), r["total_qty"], r["revenue"], r["cost"],
+                        r["profit"], "" if r["margin_pct"] is None else r["margin_pct"],
+                        "" if r["profit_per_unit"] is None else r["profit_per_unit"]])
+        tag = f"{d1 or 'start'}_{d2 or 'today'}"
+        return Response(out.getvalue(), media_type="text/csv; charset=utf-8",
+                        headers={"Content-Disposition": f"attachment; filename=profit_by_product_{tag}.csv"})
     except Exception:
         raise HTTPException(status_code=500, detail=_GENERIC)
 

@@ -2,7 +2,8 @@ import { useState } from "react";
 import { useAuth } from "../auth/AuthContext";
 import { useLocation } from "react-router-dom";
 import ExpiryPane from "./ExpiryPane";
-import { DailyPane, LowStockPane, MonthlyPane, ProfitPane, ValuationPane } from "./SalesReportPanes";
+import { DailyPane, LowStockPane, MonthlyPane, ValuationPane } from "./SalesReportPanes";
+import { ProfitPane } from "./ProfitPane";
 
 // Port of the legacy Reports tab (templates/client/index.html): pills L141-L148 (perms as legacy).
 // Step 8g: Expiry pill (+ Supplier Returns) now lives in ExpiryPane.tsx (shop-chosen window, supplier-wise return list).

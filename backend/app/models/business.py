@@ -5,7 +5,7 @@ These are the PostgreSQL ORM equivalents of the original SQLite tables.
 """
 from datetime import datetime, timezone, date
 
-from sqlalchemy import Column, Date, DateTime, Float, ForeignKey, Integer, String, Text, UniqueConstraint
+from sqlalchemy import Column, Date, DateTime, Float, ForeignKey, Index, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import relationship
 
 from app.database import Base
@@ -305,14 +305,17 @@ class Sale(Base, TenantMixin):
     items    = relationship("SaleItem",    back_populates="sale", cascade="all, delete-orphan")
     payments = relationship("SalePayment", back_populates="sale", cascade="all, delete-orphan")
 
-    __table_args__ = (UniqueConstraint("client_id", "invoice_no", name="uq_invoice_per_client"),)
+    __table_args__ = (
+        UniqueConstraint("client_id", "invoice_no", name="uq_invoice_per_client"),
+        Index("ix_sales_client_id_sale_date", "client_id", "sale_date"),   # migration 0013: date-range reports
+    )
 
 
 class SaleItem(Base, TenantMixin):
     __tablename__ = "sale_items"
 
     id               = Column(Integer, primary_key=True)
-    sale_id          = Column(Integer, ForeignKey("sales.id", ondelete="CASCADE"), nullable=False)
+    sale_id          = Column(Integer, ForeignKey("sales.id", ondelete="CASCADE"), nullable=False, index=True)
     product_id       = Column(Integer, ForeignKey("products.id", ondelete="SET NULL"), nullable=True)
     product_name     = Column(String(200), nullable=False)
     imei             = Column(String(50))

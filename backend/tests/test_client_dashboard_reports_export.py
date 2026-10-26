@@ -130,9 +130,10 @@ def test_reports_are_per_shop(client, db, make_tenant):
 
 
 def test_profit_report(client, db, make_tenant):
+    # #20: product revenue is NET of the bill discount (pro-rata), so product rows add up to the bill totals.
     tenant, _ = make_tenant()
     tid = tenant.id
-    sid = _s(db, tid, "1", datetime(2026, 10, 12, 9, 0), 180.0, 80.0, subtotal=200.0, discount=20.0)
+    sid = _s(db, tid, "1", datetime(2026, 10, 12, 9, 0), 285.0, 104.0, subtotal=305.0, discount=20.0)
     db.add_all([
         SaleItem(client_id=tid, sale_id=sid, product_name="A", quantity=2, unit_price=100.0, purchase_price=60.0, total_price=200.0),
         SaleItem(client_id=tid, sale_id=sid, product_name="B", quantity=1, unit_price=5.0, purchase_price=1.0, total_price=5.0),
@@ -141,11 +142,12 @@ def test_profit_report(client, db, make_tenant):
     db.commit()
     _login(client)
     d = client.get("/api/reports/profit").json()
-    assert (d["total_revenue"], d["total_cost"], d["total_profit"]) == (180.0, 100.0, 80.0)
-    assert d["report"] == [
-        {"product_name": "A", "total_qty": 3, "revenue": 300.0, "cost": 180.0, "profit": 120.0},
-        {"product_name": "B", "total_qty": 1, "revenue": 5.0, "cost": 1.0, "profit": 4.0},
-    ]
+    assert (d["total_revenue"], d["total_cost"], d["total_profit"]) == (285.0, 181.0, 104.0)
+    rows = {r["product_name"]: r for r in d["report"]}
+    assert [r["product_name"] for r in d["report"]] == ["A", "B"]           # default sort = highest profit
+    assert (rows["A"]["total_qty"], rows["A"]["revenue"], rows["A"]["cost"], rows["A"]["profit"]) == (3, 280.33, 180.0, 100.33)
+    assert (rows["B"]["total_qty"], rows["B"]["revenue"], rows["B"]["cost"], rows["B"]["profit"]) == (1, 4.67, 1.0, 3.67)
+    assert round(rows["A"]["profit"] + rows["B"]["profit"], 2) == d["total_profit"]
 
 
 def test_low_stock_and_valuation(client, db, make_tenant):

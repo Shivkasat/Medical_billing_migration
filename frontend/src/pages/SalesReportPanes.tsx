@@ -75,66 +75,6 @@ export function MonthlyPane() {
   return <AggTable rows={rows} label="Month" name="Monthly Sales" />;
 }
 
-export function ProfitPane() {
-  const q = useQuery({
-    queryKey: ["reports", "profit"],
-    queryFn: () =>
-      api.get<{
-        total_revenue: number;
-        total_cost: number;
-        total_profit: number;
-        report: { product_name: string; total_qty: number; revenue: number; cost: number; profit: number }[];
-      }>("/api/reports/profit"),
-  });
-  useToastOnError(q);
-  const d = q.data;
-  return (
-    <>
-      <div className="row g-2 mb-3">
-        {[
-          ["Revenue", d?.total_revenue, ""],
-          ["Cost", d?.total_cost, ""],
-          ["Net Profit", d?.total_profit, "text-success"],
-        ].map(([label, v, cls]) => (
-          <div key={String(label)} className="col-4">
-            <div className="card-s p-3 text-center">
-              <div className="text-muted small">{label}</div>
-              <h5 className={String(cls)}>{fc(v)}</h5>
-            </div>
-          </div>
-        ))}
-      </div>
-      <div className="card-s p-3">
-        <div className="table-responsive">
-          <table className="table table-hover mb-0">
-            <thead>
-              <tr>
-                <th>Product</th>
-                <th>Qty</th>
-                <th>Revenue</th>
-                <th>Cost</th>
-                <th>Profit</th>
-              </tr>
-            </thead>
-            <tbody>
-              {d?.report.map((r) => (
-                <tr key={r.product_name}>
-                  <td>{r.product_name}</td>
-                  <td>{r.total_qty}</td>
-                  <td>{fc(r.revenue)}</td>
-                  <td>{fc(r.cost)}</td>
-                  <td className="text-success fw-semibold">{fc(r.profit)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-        <Empty show={!!d && d.report.length === 0}>No sales data.</Empty>
-      </div>
-    </>
-  );
-}
-
 interface ProductRow {
   id: number;
   name: string;
