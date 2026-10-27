@@ -3,17 +3,18 @@ OWNER / STAFF API of the website builder - client portal session. The shop is AL
 (TenantScope via core/deps.py); no endpoint accepts a client id.
 
   GET  /api/storefront/admin/config                 draft settings + status + domains + theme list (creates the draft site on first use)
-  PUT  /api/storefront/admin/config                 save draft (partial update)                       settings.edit
-  POST /api/storefront/admin/publish | /unpublish                                                     settings.edit
-  PUT  /api/storefront/admin/subdomain              claim / change the web address (slug)             settings.edit
+  PUT  /api/storefront/admin/config                 save draft (partial update)                       website.edit
+  POST /api/storefront/admin/publish | /unpublish                                                     website.edit
+  PUT  /api/storefront/admin/subdomain              claim / change the web address (slug)             website.edit
   POST /api/storefront/admin/custom-domain          request a custom domain (inactive until the platform verifies it)
   DELETE /api/storefront/admin/custom-domain/{id}
   GET  /api/storefront/admin/preview/home | /preview/products      what the DRAFT looks like (live preview data)
   GET/PUT /api/storefront/admin/products[...] + POST /products/bulk                                   which medicines are on the website
   GET/POST/PUT/DELETE /api/storefront/admin/offers
   POST /api/storefront/admin/assets, GET/DELETE /assets/{id}                                          logo / banner images
-  GET  /api/storefront/admin/orders, /orders/{id}                                                     billing.view
-  POST /api/storefront/admin/orders/{id}/status | /convert                                            billing.create
+  GET  /api/storefront/admin/orders, /orders/{id}                                                     website.orders_view
+  POST /api/storefront/admin/orders/{id}/status                                                       website.orders_manage
+  POST /api/storefront/admin/orders/{id}/convert                                                      website.orders_manage + billing.create
 NOTE: no `from __future__ import annotations` (FastAPI / pydantic resolution).
 """
 import base64
@@ -52,10 +53,11 @@ from app.models.storefront import (
 
 router = APIRouter(prefix="/api/storefront/admin", tags=["storefront-admin"])
 
-VIEW = require_permission("settings.view")
-EDIT = require_permission("settings.edit")
-ORDERS_VIEW = require_permission("billing.view")
-ORDERS_ACT = require_permission("billing.create")
+VIEW = require_permission("website.view")
+EDIT = require_permission("website.edit")
+ORDERS_VIEW = require_permission("website.orders_view")
+ORDERS_ACT = require_permission("website.orders_manage")
+CREATE_BILL = require_permission("billing.create")   # converting an order to a bill creates a sale
 
 
 # ── config bootstrap ────────────────────────────────────────────────────────
@@ -669,6 +671,7 @@ class ConvertIn(BaseModel):
 
 @router.post("/orders/{oid:int}/convert")
 def convert_order(oid: int, body: ConvertIn, request: Request, ctx: ClientContext = Depends(ORDERS_ACT),
+                  _bill: ClientContext = Depends(CREATE_BILL),
                   t: TenantScope = Depends(get_tenant), db: Session = Depends(get_db)):
     if not t.query(StorefrontOrder).filter_by(id=oid).first():
         raise HTTPException(status_code=404, detail="Order not found.")

@@ -453,3 +453,63 @@ def test_audit_rows_in_support_mode_name_the_real_actor(client, db, make_tenant)
     assert client.post("/api/roles", json={"name": "Via Support"}).status_code == 200
     row = db.query(AuditLog).filter_by(action="role.create").one()
     assert row.user_label == f"{owner.name} (via Support Mode — Super Admin 'root')"
+
+
+# ── catalog audit: retired / stale permission rows ───────────────────────────
+
+def test_grid_never_shows_a_stale_retired_row(client, db, shop):
+    c, _ = shop
+    db.add(Permission(code="barcode.use", module="Barcode", label="Use"))
+    db.commit()
+    r_ = _role(db, c.id, "Cash", ["billing.view"])
+    mods = client.get(f"/api/roles/{r_.id}/permissions").json()["modules"]
+    flat = {p["code"] for m in mods for p in m["permissions"]}
+    assert "barcode.use" not in flat and "Barcode" not in {m["module"] for m in mods}
+
+
+def test_save_cannot_grant_a_retired_code(client, db, shop):
+    c, _ = shop
+    db.add(Permission(code="barcode.use", module="Barcode", label="Use"))
+    db.commit()
+    r_ = _role(db, c.id, "Cash")
+    body = {"permission_codes": ["billing.view", "barcode.use"]}
+    assert client.put(f"/api/roles/{r_.id}/permissions", json=body).status_code == 200
+    assert _codes(db, r_.id) == ["billing.view"]
+
+
+def test_saving_a_whole_module_stores_exactly_its_child_codes(client, db, shop):
+    c, _ = shop
+    r_ = _role(db, c.id, "Stock")
+    inv = ["inventory.view", "inventory.add", "inventory.edit", "inventory.delete"]
+    assert client.put(f"/api/roles/{r_.id}/permissions", json={"permission_codes": inv}).status_code == 200
+    assert _codes(db, r_.id) == sorted(inv)   # no wildcard / module row, and no other module touched
+    mods = client.get(f"/api/roles/{r_.id}/permissions").json()["modules"]
+    checked = {p["code"] for m in mods for p in m["permissions"] if p["checked"]}
+    assert checked == set(inv)   # reopening reconstructs the same selection
+
+
+# ── Website / WhatsApp have their own permission modules ─────────────────────
+
+def test_settings_permission_no_longer_opens_website_or_whatsapp(client, db, shop):
+    c, _ = shop
+    _staff(db, c, ["settings.view", "settings.edit", "billing.view", "billing.create"])
+    client.get("/api/auth/logout")
+    _login(client, "emp", EMP_PW)
+    r = client.get("/api/storefront/admin/config")
+    assert r.status_code == 403 and r.json()["error"] == "Missing permission: website.view"
+    r = client.get("/api/storefront/admin/orders")
+    assert r.status_code == 403 and r.json()["error"] == "Missing permission: website.orders_view"
+    r = client.post("/api/storefront/admin/orders/1/status", json={"status": "confirmed"})
+    assert r.status_code == 403 and r.json()["error"] == "Missing permission: website.orders_manage"
+    r = client.get("/api/whatsapp/settings")
+    assert r.status_code == 403 and r.json()["error"] == "Missing permission: whatsapp.view"
+
+
+def test_whatsapp_view_does_not_allow_edit(client, db, shop):
+    c, _ = shop
+    _staff(db, c, ["whatsapp.view"])
+    client.get("/api/auth/logout")
+    _login(client, "emp", EMP_PW)
+    assert client.get("/api/whatsapp/settings").status_code == 200
+    r = client.delete("/api/whatsapp/settings")
+    assert r.status_code == 403 and r.json()["error"] == "Missing permission: whatsapp.edit"

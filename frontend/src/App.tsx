@@ -1,6 +1,6 @@
 import { lazy, Suspense, type ReactNode } from "react";
 import { Navigate, Route, Routes } from "react-router-dom";
-import { GuestOnly, RequireAuth, RequirePerm } from "./auth/guards";
+import { GuestOnly, RequireAuth, RequireOwner, RequirePerm } from "./auth/guards";
 import AppLayout from "./layout/AppLayout";
 import { NAV_BUTTONS, NAV_TABS } from "./lib/nav";
 import LoginPage from "./pages/LoginPage";
@@ -66,7 +66,11 @@ export default function App() {
             {/* The old Suppliers tab lives in Config now (Stockists pill); keep the old address working. */}
             <Route path="suppliers" element={<Navigate to="/config?tab=stockists" replace />} />
             {NAV_BUTTONS.map((b) => (
-              <Route key={b.to} path={b.to.slice(1)} element={guarded(b.to, b.perms)} />
+              <Route
+                key={b.to}
+                path={b.to.slice(1)}
+                element={b.ownerOnly ? <RequireOwner>{screen(b.to)}</RequireOwner> : guarded(b.to, b.perms)}
+              />
             ))}
           </Route>
         </Route>

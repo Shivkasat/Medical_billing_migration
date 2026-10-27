@@ -46,7 +46,7 @@ export const CONFIG_KEY = ["website", "config"];
 
 export default function WebsitePane() {
   const { can } = useAuth();
-  const canEdit = can("settings.edit");
+  const canEdit = can("website.edit");
   const toast = useToast();
   const qc = useQueryClient();
   const cfg = useQuery({ queryKey: CONFIG_KEY, queryFn: () => api.get<ConfigResponse>("/api/storefront/admin/config") });
@@ -101,7 +101,7 @@ export default function WebsitePane() {
         </div>
       </div>
       <ul className="nav nav-tabs mb-3 flex-wrap">
-        {TABS.map((t) => <li className="nav-item" key={t.id}><button type="button" className={`nav-link${tab === t.id ? " active" : ""}`} onClick={() => setTab(t.id)}>{t.label}</button></li>)}
+        {TABS.filter((t) => t.id !== "orders" || can("website.orders_view")).map((t) => <li className="nav-item" key={t.id}><button type="button" className={`nav-link${tab === t.id ? " active" : ""}`} onClick={() => setTab(t.id)}>{t.label}</button></li>)}
       </ul>
 
       <div className="row g-3">

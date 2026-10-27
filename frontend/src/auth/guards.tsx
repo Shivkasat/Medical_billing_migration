@@ -54,6 +54,13 @@ export function GuestOnly({ children }: { children: ReactNode }) {
   return <>{children}</>;
 }
 
+/** Screens whose backend checks TenantUser.is_owner (not a permission code): only the shop owner gets in. UX only. */
+export function RequireOwner({ children }: { children: ReactNode }) {
+  const { user } = useAuth();
+  if (!user?.is_owner) return <div className="alert alert-warning">Access Denied</div>;
+  return <>{children}</>;
+}
+
 /** Legacy data-perm="a b": the screen needs ANY of the listed permission codes. */
 export function RequirePerm({ anyOf, children }: { anyOf: readonly string[]; children: ReactNode }) {
   const { canAny } = useAuth();

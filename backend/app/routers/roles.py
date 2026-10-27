@@ -50,7 +50,7 @@ from app.core.body import lenient_json
 from app.core.deps import ClientContext, get_tenant, require_permission
 from app.core.tenancy import TenantScope
 from app.database import get_db
-from app.models.tenant import Permission, Role, RolePermission, TenantUser
+from app.models.tenant import Permission, Role, RolePermission, TenantUser, catalog_codes
 
 router = APIRouter(prefix="/api/roles", tags=["roles"])
 
@@ -202,7 +202,9 @@ def get_role_permissions(
 
     checked = {rp.permission.code for rp in role.permissions}
     modules: list[dict] = []
-    for p in db.query(Permission).order_by(Permission.module, Permission.label).all():
+    # Only supported permissions are shown (a stale row from an older release can never appear in the editor).
+    supported = Permission.code.in_(catalog_codes())
+    for p in db.query(Permission).filter(supported).order_by(Permission.module, Permission.label).all():
         if not modules or modules[-1]["module"] != p.module:
             modules.append({"module": p.module, "permissions": []})
         modules[-1]["permissions"].append({"code": p.code, "label": p.label, "checked": p.code in checked})
@@ -228,13 +230,13 @@ def save_role_permissions(
     wanted = set(codes)
 
     existing = {rp.permission.code: rp for rp in role.permissions}
-    catalog = {p.code: p for p in db.query(Permission).all()}
+    catalog = {p.code: p for p in db.query(Permission).filter(Permission.code.in_(catalog_codes())).all()}
 
     for code, rp in list(existing.items()):
         if code not in wanted:
             db.delete(rp)
     for code in wanted:
-        if code not in existing and code in catalog:   # unknown codes are ignored, like Flask
+        if code not in existing and code in catalog:   # unknown / retired codes are ignored, like Flask
             db.add(RolePermission(role_id=role.id, permission_id=catalog[code].id))
 
     log_tenant_action(db, ctx, request, "role.permissions_updated", f"Updated permissions for role '{role.name}'")

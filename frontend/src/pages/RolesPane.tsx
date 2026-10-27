@@ -1,8 +1,9 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "../auth/AuthContext";
 import { api, errorMessage } from "../lib/api";
 import { useToastOnError } from "../lib/hooks";
+import { setModuleChecked, summarizeModule } from "../lib/permissionModules";
 import { useRoles, type Role } from "../lib/queries";
 import ConfirmDeleteModal from "../ui/ConfirmDeleteModal";
 import Field from "../ui/Field";
@@ -23,6 +24,66 @@ interface GridModule {
 interface Grid {
   role: { id: number; name: string };
   modules: GridModule[];
+}
+
+// One card of the permission grid: header checkbox ("Select all", tri-state, derived from the children) + child checkboxes.
+function ModuleCard({
+  module,
+  checked,
+  onToggleCode,
+  onToggleModule,
+}: {
+  module: GridModule;
+  checked: ReadonlySet<string>;
+  onToggleCode: (code: string, on: boolean) => void;
+  onToggleModule: (codes: string[], on: boolean) => void;
+}) {
+  const codes = module.permissions.map((p) => p.code);
+  const { state, selected, total } = summarizeModule(codes, checked);
+  const parentRef = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (parentRef.current) parentRef.current.indeterminate = state === "some"; // not an HTML attribute — DOM property only
+  }, [state]);
+  const parentId = `perm-module-${module.module.replace(/\s+/g, "-")}`;
+
+  return (
+    <div className="card-s perm-module p-3 h-100">
+      <div className="d-flex align-items-center justify-content-between gap-2 mb-2">
+        <h6 className="fw-bold mb-0">{module.module}</h6>
+        <span className="text-muted small">
+          {selected} of {total} selected
+        </span>
+      </div>
+      <div className="form-check perm-check mb-2 pb-2 border-bottom">
+        <input
+          ref={parentRef}
+          className="form-check-input"
+          type="checkbox"
+          id={parentId}
+          checked={state === "all"}
+          aria-checked={state === "some" ? "mixed" : state === "all"}
+          onChange={(e) => onToggleModule(codes, e.target.checked)}
+        />
+        <label className="form-check-label fw-semibold" htmlFor={parentId}>
+          Select all
+        </label>
+      </div>
+      {module.permissions.map((p) => (
+        <div className="form-check perm-check" key={p.code}>
+          <input
+            className="form-check-input"
+            type="checkbox"
+            id={`perm-${p.code}`}
+            checked={checked.has(p.code)}
+            onChange={(e) => onToggleCode(p.code, e.target.checked)}
+          />
+          <label className="form-check-label" htmlFor={`perm-${p.code}`}>
+            {p.label}
+          </label>
+        </div>
+      ))}
+    </div>
+  );
 }
 
 export default function RolesPane() {
@@ -116,6 +177,10 @@ export default function RolesPane() {
       else next.delete(code);
       return { ...g, checked: next };
     });
+  }
+
+  function toggleModule(codes: string[], on: boolean) {
+    setGrid((g) => (g ? { ...g, checked: setModuleChecked(g.checked, codes, on) } : g));
   }
 
   return (
@@ -241,23 +306,7 @@ export default function RolesPane() {
             <div className="row g-3">
               {grid.data.modules.map((m) => (
                 <div className="col-md-6 col-lg-4" key={m.module}>
-                  <div className="card-s perm-module p-3 h-100">
-                    <h6 className="fw-bold mb-2">{m.module}</h6>
-                    {m.permissions.map((p) => (
-                      <div className="form-check perm-check" key={p.code}>
-                        <input
-                          className="form-check-input"
-                          type="checkbox"
-                          id={`perm-${p.code}`}
-                          checked={grid.checked.has(p.code)}
-                          onChange={(e) => toggleCode(p.code, e.target.checked)}
-                        />
-                        <label className="form-check-label" htmlFor={`perm-${p.code}`}>
-                          {p.label}
-                        </label>
-                      </div>
-                    ))}
-                  </div>
+                  <ModuleCard module={m} checked={grid.checked} onToggleCode={toggleCode} onToggleModule={toggleModule} />
                 </div>
               ))}
             </div>

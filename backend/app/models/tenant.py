@@ -22,6 +22,75 @@ class TenantMixin:
         return Column(Integer, ForeignKey("clients.id"), nullable=False, index=True)
 
 
+# ── Permission catalog (single source of truth) ───────────────────────────────
+# Code = module.lower() + "." + action. Only capabilities that the backend actually enforces (or, for billing.print,
+# that the UI gates) belong here. Audited against routers/ + frontend/src (see PERMISSION_AUDIT.md).
+PERMISSION_CATALOG: dict[str, list[str]] = {
+    "Billing":        ["view", "create", "edit", "delete", "print", "whatsapp_invoice"],
+    "Inventory":      ["view", "add", "edit", "delete"],
+    "Purchase":       ["view", "create", "return"],
+    "Supplier":       ["view", "create", "edit", "delete"],
+    "Customer":       ["view", "create", "edit", "delete"],
+    "Doctor":         ["view", "create", "edit", "delete"],
+    "Reports":        ["daily", "monthly", "profit", "expiry"],
+    "Settings":       ["view", "edit"],
+    "Backup":         ["export", "import"],
+    "User_Management": ["view", "create", "edit", "delete"],
+    "Export":         ["use"],
+    "Notifications":  ["view", "invoice_email", "send", "manage"],   # email invoices + payment reminders (shown as "Reminders")
+    "Website":        ["view", "edit", "orders_view", "orders_manage"],   # storefront builder + online orders
+    "WhatsApp":       ["view", "edit"],                                    # WhatsApp enquiry bot connection (Config > WhatsApp)
+}
+
+# Role-editor wording. Codes never change; only the module card title / checkbox text shown to the owner.
+MODULE_DISPLAY: dict[str, str] = {"Notifications": "Reminders"}
+LABEL_OVERRIDES: dict[str, str] = {
+    "notifications.view": "View Reminders",
+    "notifications.invoice_email": "Email Invoices",
+    "notifications.send": "Send Reminders",
+    "notifications.manage": "Manage Reminder Settings & Automation",
+    "website.view": "View Website Settings",
+    "website.edit": "Edit Website",
+    "website.orders_view": "View Online Orders",
+    "website.orders_manage": "Manage Online Orders",
+    "whatsapp.view": "View WhatsApp Settings",
+    "whatsapp.edit": "Edit WhatsApp Settings",
+}
+# When one of these codes is created for the first time, every role that holds the old code gets it too, so nobody
+# loses access that the old code gave them (website / WhatsApp used to be settings.*, online orders used billing.*).
+COPY_GRANTS_FROM: dict[str, str] = {
+    "website.view": "settings.view",
+    "website.edit": "settings.edit",
+    "website.orders_view": "billing.view",
+    "website.orders_manage": "billing.create",
+    "whatsapp.view": "settings.view",
+    "whatsapp.edit": "settings.edit",
+}
+
+
+def _display(module: str, code: str, action: str) -> tuple[str, str]:
+    return (MODULE_DISPLAY.get(module, module.replace("_", " ")),
+            LABEL_OVERRIDES.get(code, action.replace("_", " ").title()))
+
+# Seeded by older releases (mobile-shop era) but never checked by any route, page or test, and with no matching feature
+# (repair / warranty modules do not exist; GST, discount, price and barcode are plain fields / shared lookups covered by
+# billing.* and inventory.*; expenses are not tracked; there is no import route besides backup.import).
+# seed_defaults() and migration 0016 delete these rows (and any role_permissions pointing at them).
+RETIRED_PERMISSION_CODES: tuple[str, ...] = (
+    "reports.expense",
+    "repair_module.view", "repair_module.create", "repair_module.edit",
+    "warranty_module.view", "warranty_module.create", "warranty_module.edit",
+    "barcode.use", "barcode.generate",
+    "gst.edit", "discount.apply", "price_editing.edit",
+    "import.use",
+)
+
+
+def catalog_codes() -> set[str]:
+    """Every permission code the application supports."""
+    return {f"{m.lower()}.{a}" for m, actions in PERMISSION_CATALOG.items() for a in actions}
+
+
 # ── Dynamic RBAC ────────────────────────────────────────────────────────────
 
 class Role(Base, TenantMixin):
@@ -63,47 +132,42 @@ class Permission(Base):
     @staticmethod
     def seed_defaults(db: Session):
         """
-        Idempotent seed of the permission catalog.
-        Uses a single bulk query instead of N per-permission queries.
+        Idempotent sync of the permission catalog (PERMISSION_CATALOG):
+          * inserts codes that are missing (one bulk query, no per-row round-trips);
+          * deletes RETIRED_PERMISSION_CODES together with their role_permissions rows (they are enforced nowhere, so no
+            access changes); every other row and every other role assignment is left untouched.
         FastAPI port: takes the SQLAlchemy Session explicitly (no Flask-SQLAlchemy `db.session`).
         """
-        catalog = {
-            "Billing":        ["view", "create", "edit", "delete", "print", "whatsapp_invoice"],
-            "Inventory":      ["view", "add", "edit", "delete"],
-            "Purchase":       ["view", "create", "return"],
-            "Supplier":       ["view", "create", "edit", "delete"],
-            "Customer":       ["view", "create", "edit", "delete"],
-            "Doctor":         ["view", "create", "edit", "delete"],
-            "Reports":        ["daily", "monthly", "profit", "expense", "expiry"],
-            "Settings":       ["view", "edit"],
-            "Backup":         ["export", "import"],
-            "User_Management":["view", "create", "edit", "delete"],
-            "Repair_Module":  ["view", "create", "edit"],
-            "Warranty_Module":["view", "create", "edit"],
-            "Barcode":        ["use", "generate"],
-            "GST":            ["edit"],
-            "Discount":       ["apply"],
-            "Price_Editing":  ["edit"],
-            "Export":         ["use"],
-            "Import":         ["use"],
-            "Notifications":  ["view", "invoice_email", "send", "manage"],   # email invoices + payment reminders (own module: Billing labels stay as they were)
-        }
-        # Single query to fetch all existing codes — no per-row DB round-trips
-        existing_codes = {code for (code,) in db.query(Permission.code).all()}
+        existing = {p.code: p for p in db.query(Permission).all()}
 
         new_perms = []
-        for module, actions in catalog.items():
+        changed = False
+        for module, actions in PERMISSION_CATALOG.items():
             for action in actions:
                 code = f"{module.lower()}.{action}"
-                if code not in existing_codes:
-                    new_perms.append(Permission(
-                        code=code,
-                        module=module.replace("_", " "),
-                        label=action.replace("_", " ").title(),
-                    ))
-
+                shown_module, shown_label = _display(module, code, action)
+                row = existing.get(code)
+                if row is None:
+                    new_perms.append(Permission(code=code, module=shown_module, label=shown_label))
+                elif code in LABEL_OVERRIDES and (row.module, row.label) != (shown_module, shown_label):
+                    row.module, row.label = shown_module, shown_label   # re-word only the codes we manage
+                    changed = True
         if new_perms:
             db.add_all(new_perms)
+            db.flush()
+            for p in new_perms:   # keep existing access when a code is split out of settings.* / billing.*
+                src = existing.get(COPY_GRANTS_FROM.get(p.code, ""))
+                if src is None:
+                    continue
+                role_ids = [rid for (rid,) in db.query(RolePermission.role_id).filter(RolePermission.permission_id == src.id).all()]
+                db.add_all(RolePermission(role_id=rid, permission_id=p.id) for rid in role_ids)
+
+        retired_ids = [pid for (pid,) in db.query(Permission.id).filter(Permission.code.in_(RETIRED_PERMISSION_CODES)).all()]
+        if retired_ids:
+            db.query(RolePermission).filter(RolePermission.permission_id.in_(retired_ids)).delete(synchronize_session=False)
+            db.query(Permission).filter(Permission.id.in_(retired_ids)).delete(synchronize_session=False)
+
+        if new_perms or retired_ids or changed:
             db.commit()
 
 

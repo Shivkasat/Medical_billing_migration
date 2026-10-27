@@ -84,9 +84,11 @@ export default function InvoiceModal({
           <button type="button" className="btn btn-secondary" onClick={onClose}>
             Close
           </button>
-          <button type="button" className="btn btn-brand" disabled={!d} onClick={() => window.print()}>
-            Print
-          </button>
+          {can("billing.print") && (
+            <button type="button" className="btn btn-brand" disabled={!d} onClick={() => window.print()}>
+              Print
+            </button>
+          )}
           <button type="button" className="btn btn-success" disabled={!d} onClick={() => d && whatsapp(d)}>
             WhatsApp
           </button>

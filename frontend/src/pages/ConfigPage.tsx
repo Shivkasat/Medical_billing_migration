@@ -22,7 +22,7 @@ const PANES: readonly { id: Pane; label: string; perm: string }[] = [
   { id: "categories", label: "Categories", perm: "inventory.view" },   // category list for medicines + website pictures
   { id: "customers", label: "Customers", perm: "customer.view" },   // D34
   { id: "doctors", label: "Doctors", perm: "doctor.view" },   // D34
-  { id: "whatsapp", label: "WhatsApp", perm: "settings.view" },   // WhatsApp enquiry bot (routers/whatsapp.py)
+  { id: "whatsapp", label: "WhatsApp", perm: "whatsapp.view" },   // WhatsApp enquiry bot (routers/whatsapp.py)
 ];
 
 export default function ConfigPage() {

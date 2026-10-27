@@ -85,7 +85,7 @@ function Shell() {
             <span className="text-white-50 small me-2 d-none d-md-inline">
               {user?.name} · {user?.role_name}
             </span>
-            {NAV_BUTTONS.filter((b) => canAny(b.perms)).map((b) => (
+            {NAV_BUTTONS.filter((b) => (b.ownerOnly ? !!user?.is_owner : canAny(b.perms))).map((b) => (
               <NavLink key={b.to} to={b.to} className="btn btn-sm btn-outline-light me-1" title={b.label}>
                 {b.label}
               </NavLink>

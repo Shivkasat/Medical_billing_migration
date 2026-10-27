@@ -18,26 +18,28 @@ export const NAV_TABS: readonly NavTab[] = [
   { to: "/history", label: "History", perms: ["billing.view", "purchase.view"] },   // Sales history + Purchase history, each with Edit
   { to: "/ledger", label: "Ledger", perms: ["customer.view", "supplier.view"] },   // Customer + Stockist panes
   { to: "/purchases", label: "Purchases", perms: ["purchase.view"] },
-  { to: "/reports", label: "Reports", perms: ["reports.daily", "reports.monthly", "reports.profit"] },
+  { to: "/reports", label: "Reports", perms: ["reports.daily", "reports.monthly", "reports.profit", "reports.expiry", "inventory.view"] },   // = every pill of ReportsPage
   { to: "/reminders", label: "Reminders", perms: ["notifications.view"] },   // email invoices + payment reminders
   // Website builder + online orders (routers/storefront_admin.py). Own tab, before Config.
-  { to: "/website", label: "Website", perms: ["settings.view"] },
+  { to: "/website", label: "Website", perms: ["website.view"] },
   // Config = LAST tab (owner's wish). It replaces the old "Suppliers" tab: Manufacturers / Stockists (= suppliers) / Medicines / Customers / Doctors.
-  { to: "/config", label: "Config", perms: ["inventory.view", "supplier.view", "customer.view", "doctor.view", "settings.view"] },
+  { to: "/config", label: "Config", perms: ["inventory.view", "supplier.view", "customer.view", "doctor.view", "whatsapp.view"] },
 ];
 
 export interface NavButton {
   to: string;
   label: string;
   perms: readonly string[];
+  /** Backend checks TenantUser.is_owner (not a permission code), so only the shop owner is shown this button. */
+  ownerOnly?: boolean;
 }
 
 // Legacy: Employees & Roles + Audit Logs are separate Flask pages (/employees, /audit-logs).
 export const NAV_BUTTONS: readonly NavButton[] = [
   { to: "/employees", label: "Employees & Roles", perms: ["user_management.view"] },
-  { to: "/audit-logs", label: "Audit Logs", perms: ["user_management.view"] },
-  // D37: branches (+ stock transfers). No role has this code, so only the Owner (wildcard "*") sees it; the backend is owner-only too.
-  { to: "/branches", label: "Branches", perms: ["branches.manage"] },
+  { to: "/audit-logs", label: "Audit Logs", perms: [], ownerOnly: true },   // routers/audit_logs.py: owner only
+  // D37: branches (+ stock transfers). Owner only on the backend (routers/branches.py require_owner); not a permission code.
+  { to: "/branches", label: "Branches", perms: [], ownerOnly: true },
 ];
 
 // Legacy: Settings is a modal (#settingsModal, opened by the navbar gear button, data-perm="settings.view") — Step 8c.

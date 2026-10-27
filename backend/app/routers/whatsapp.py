@@ -5,10 +5,10 @@ WhatsApp enquiry bot router.
   POST /api/whatsapp/webhook      incoming messages. NOT a browser endpoint: no session, no CSRF (core/csrf.py skips this exact
                                   path), no per-IP rate limit (Meta posts from its own IPs). Its protection is the
                                   X-Hub-Signature-256 HMAC, checked on the raw body BEFORE anything else happens.
-  GET  /api/whatsapp/settings     this shop's connection (token never returned)             settings.view
-  PUT  /api/whatsapp/settings     connect / change number, token, switches                  settings.edit
-  DELETE /api/whatsapp/settings   disconnect (deletes the stored token)                     settings.edit
-  GET  /api/whatsapp/activity     last messages the bot saw / sent for this shop            settings.view
+  GET  /api/whatsapp/settings     this shop's connection (token never returned)             whatsapp.view
+  PUT  /api/whatsapp/settings     connect / change number, token, switches                  whatsapp.edit
+  DELETE /api/whatsapp/settings   disconnect (deletes the stored token)                     whatsapp.edit
+  GET  /api/whatsapp/activity     last messages the bot saw / sent for this shop            whatsapp.view
   POST /api/whatsapp/send-invoice/{sale_id}   send a bill to the customer on WhatsApp       billing.whatsapp_invoice
 
 The POST answers 200 at once and does the work in a background task: Meta retries slow / failed deliveries, and a retry
@@ -94,7 +94,7 @@ def _view(conn) -> dict:
 
 
 @router.get("/settings")
-def get_whatsapp_settings(ctx: ClientContext = Depends(require_permission("settings.view")), t: TenantScope = Depends(get_tenant)):
+def get_whatsapp_settings(ctx: ClientContext = Depends(require_permission("whatsapp.view")), t: TenantScope = Depends(get_tenant)):
     conn = t.query(WhatsAppConnection).first()
     return {
         "success": True, "connection": _view(conn),
@@ -117,7 +117,7 @@ def _flag(data: dict, key: str, current: bool) -> bool:
 def save_whatsapp_settings(
     request: Request,
     data: Any = Depends(lenient_json),
-    ctx: ClientContext = Depends(require_permission("settings.edit")),
+    ctx: ClientContext = Depends(require_permission("whatsapp.edit")),
     t: TenantScope = Depends(get_tenant),
     db: Session = Depends(get_db),
 ):
@@ -183,7 +183,7 @@ def save_whatsapp_settings(
 @router.delete("/settings")
 def disconnect_whatsapp(
     request: Request,
-    ctx: ClientContext = Depends(require_permission("settings.edit")),
+    ctx: ClientContext = Depends(require_permission("whatsapp.edit")),
     t: TenantScope = Depends(get_tenant),
     db: Session = Depends(get_db),
 ):
@@ -199,7 +199,7 @@ def disconnect_whatsapp(
 @router.get("/activity")
 def whatsapp_activity(
     limit: int = 30,
-    ctx: ClientContext = Depends(require_permission("settings.view")),
+    ctx: ClientContext = Depends(require_permission("whatsapp.view")),
     t: TenantScope = Depends(get_tenant),
 ):
     limit = max(1, min(limit, 100))

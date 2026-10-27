@@ -40,7 +40,7 @@ export default function WhatsAppPane() {
   const { can } = useAuth();
   const toast = useToast();
   const queryClient = useQueryClient();
-  const canEdit = can("settings.edit");
+  const canEdit = can("whatsapp.edit");
 
   const settings = useQuery({ queryKey: ["whatsapp", "settings"], queryFn: () => api.get<SettingsResponse>("/api/whatsapp/settings") });
   const activity = useQuery({

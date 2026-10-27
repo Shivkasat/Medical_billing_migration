@@ -21,7 +21,8 @@ const NEXT_LABEL: Record<string, string> = { confirmed: "Confirm", rejected: "Re
 
 export default function WebsiteOrdersPane() {
   const { can } = useAuth();
-  const canAct = can("billing.create");
+  const canAct = can("website.orders_manage");
+  const canConvert = canAct && can("billing.create");   // converting makes a bill
   const toast = useToast();
   const qc = useQueryClient();
   const [status, setStatus] = useState("open");
@@ -104,7 +105,7 @@ export default function WebsiteOrdersPane() {
             {canAct && o.allowed_next.length > 0 && <div className="d-flex gap-2 flex-wrap mb-2">
               {o.allowed_next.map((n) => <button key={n} type="button" className={`btn btn-sm btn-${n === "confirmed" ? "success" : n === "ready" ? "primary" : "outline-danger"}`} disabled={setSt.isPending} onClick={() => act(n)}>{NEXT_LABEL[n] ?? n}</button>)}
             </div>}
-            {canAct && o.can_convert && (
+            {canConvert && o.can_convert && (
               <div className="border rounded p-2 mb-2">
                 <strong className="small">Create bill (deducts stock through normal billing)</strong>
                 <div className="d-flex gap-2 flex-wrap mt-1 align-items-center">
