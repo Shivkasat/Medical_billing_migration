@@ -55,6 +55,9 @@ from sqlalchemy.orm import Session
 
 from app.core.audit import log_tenant_action
 from app.core.batches import get_or_create_batch
+from app.core.branches import Scope, active_branch, branch_scope, ensure_default_branch
+from app.core import branch_stock as bs
+from app.models.branch import Branch
 from app.core.body import lenient_json
 from app.core.deps import ClientContext, get_tenant, require_client, require_permission
 from app.core.purchase_bills import create_bill, lines_total, parse_payment, pick_total, require_supplier
@@ -140,10 +143,12 @@ def list_purchases(
     date_to: Optional[date] = None,     # bill date, inclusive; omitted = no upper bound
     ctx: ClientContext = Depends(require_client),
     t: TenantScope = Depends(get_tenant),
+    scope: Scope = Depends(branch_scope),   # D39: the chosen branch (staff: only theirs; owner: all or one)
 ):
     if date_from and date_to and date_from > date_to:
         raise HTTPException(status_code=400, detail="'From' date must not be after 'To' date.")
     query = t.query(Purchase)
+    query = scope.apply(query, Purchase.branch_id)
     if date_from:
         query = query.filter(Purchase.date >= date_from)
     if date_to:
@@ -159,6 +164,7 @@ def add_purchase(
     ctx: ClientContext = Depends(require_permission("purchase.create")),
     t: TenantScope = Depends(get_tenant),
     db: Session = Depends(get_db),
+    branch: Branch = Depends(active_branch),   # D38: stock lands in the caller's active branch
 ):
     data = _as_dict(data)
     # int() / float() below are NOT wrapped: Flask's blanket `except Exception` turned a bad value into a generic 500
@@ -212,6 +218,7 @@ def add_purchase(
         hsn_code=hsn_code or None,
         gst_percent=gst_percent,
         mrp=mrp,
+        branch_id=branch.id,
     )
 
     batch = get_or_create_batch(
@@ -219,11 +226,11 @@ def add_purchase(
         batch_no=batch_no, expiry_date=expiry_date, mrp=mrp,
         purchase_price=purchase_cost, gst_percent=gst_percent,
         hsn_code=hsn_code or prod.hsn_code, supplier_id=supplier_id,
-        qty=quantity, received_date=date.fromisoformat(purchase_date),
+        qty=quantity, received_date=date.fromisoformat(purchase_date), branch_id=branch.id,
     )
     pur.batch_id = batch.id
 
-    prod.stock_qty += quantity
+    bs.change(db, t.client_id, prod, branch.id, quantity)
     if batch_no:
         prod.latest_batch_no = batch_no
     if expiry_date:
@@ -239,12 +246,13 @@ def add_purchase(
     return {"success": True, "id": pur.id, "message": "Purchase saved & stock updated."}
 
 
-def book_bulk_lines(data: dict, t: TenantScope, db: Session):
+def book_bulk_lines(data: dict, t: TenantScope, db: Session, branch_id: Optional[int] = None):
     """
     Validates and STAGES everything a Bill Entry save books - purchase rows, batches, stock, new products - and does NOT
     commit (POST /api/purchases/bulk and PUT /api/purchases/bill each finish the transaction). Any 400 here leaves the
     session uncommitted, so nothing is saved. Returns (saved, rows, supplier_id, purchase_date, invoice_no).
     """
+    branch_id = branch_id or ensure_default_branch(db, t.client_id).id   # D38
     items = data.get("items") or []
     if not isinstance(items, list) or not items:
         raise HTTPException(status_code=400, detail="No items to save.")
@@ -370,9 +378,10 @@ def book_bulk_lines(data: dict, t: TenantScope, db: Session):
             gst_percent=item_gst_percent,
             mrp=mrp,
             supplier_invoice_no=invoice_no or None,
+            branch_id=branch_id,
         )
-        # Billed quantity AND free quantity both add to physical stock.
-        prod.stock_qty += quantity + free_qty
+        # Billed quantity AND free quantity both add to physical stock (of this branch, and of the shop total).
+        bs.change(db, t.client_id, prod, branch_id, quantity + free_qty)
         if cost:
             prod.purchase_price = cost  # keep latest cost as reference price
         if hsn_code:
@@ -391,7 +400,7 @@ def book_bulk_lines(data: dict, t: TenantScope, db: Session):
             batch_no=batch_no, expiry_date=expiry_date, mrp=mrp,
             purchase_price=cost, gst_percent=item_gst_percent,
             hsn_code=hsn_code or prod.hsn_code, supplier_id=supplier_id,
-            qty=quantity + free_qty, received_date=purchase_date,
+            qty=quantity + free_qty, received_date=purchase_date, branch_id=branch_id,
         )
         pur.batch_id = batch.id
         rows.append(pur)
@@ -411,14 +420,14 @@ def book_bulk_lines(data: dict, t: TenantScope, db: Session):
     return saved, rows, supplier_id, purchase_date, invoice_no
 
 
-def attach_new_bill(data: dict, t: TenantScope, rows: list, supplier_id, purchase_date, invoice_no: str):
+def attach_new_bill(data: dict, t: TenantScope, rows: list, supplier_id, purchase_date, invoice_no: str, branch_id=None):
     """If the request has a `payment_mode`: create the bill header + payments and link `rows` to it. Returns the bill or None."""
     total = pick_total(lines_total(rows), data.get("bill_total"))
     plan = parse_payment(data, total)
     if plan is None:
         return None
     require_supplier(t, supplier_id, needed=plan.paid < total - 0.005)
-    bill = create_bill(t, supplier_id=supplier_id, invoice_no=invoice_no, bill_date=purchase_date, total=total, plan=plan)
+    bill = create_bill(t, supplier_id=supplier_id, invoice_no=invoice_no, bill_date=purchase_date, total=total, plan=plan, branch_id=branch_id)
     for r in rows:
         r.bill_id = bill.id
     return bill
@@ -430,6 +439,7 @@ def add_purchase_bulk(
     ctx: ClientContext = Depends(require_permission("purchase.create")),
     t: TenantScope = Depends(get_tenant),
     db: Session = Depends(get_db),
+    branch: Branch = Depends(active_branch),   # D38
 ):
     """
     Save MULTIPLE purchase line items in one shot — powers the camera/OCR invoice-scan flow (Flask docstring).
@@ -439,8 +449,8 @@ def add_purchase_bulk(
     Optional payment fields (see the module docstring) also create the bill header + payments in the same transaction.
     """
     data = _as_dict(data)
-    saved, rows, supplier_id, purchase_date, invoice_no = book_bulk_lines(data, t, db)
-    bill = attach_new_bill(data, t, rows, supplier_id, purchase_date, invoice_no)
+    saved, rows, supplier_id, purchase_date, invoice_no = book_bulk_lines(data, t, db, branch.id)
+    bill = attach_new_bill(data, t, rows, supplier_id, purchase_date, invoice_no, branch.id)
     db.commit()
     out = {
         "success": True,

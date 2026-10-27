@@ -365,3 +365,53 @@ def test_asset_bytes_are_served_as_bytes(live):
     aid = s.owner.post(s.a("/assets"), json={"kind": "logo", "data_base64": PNG}).json()["asset"]["id"]
     r = s.owner.get(s.a(f"/assets/{aid}"))
     assert r.status_code == 200 and r.content.startswith(b"\x89PNG")
+
+
+# D38 ── one shared website, several branches: the customer picks a branch, availability is that branch's only
+
+def _second_branch(db, s):
+    from app.models.platform import Client
+    db.get(Client, s.client.id).max_branches = 3
+    db.commit()
+    r = s.owner.post("/api/branches", json={"name": "Civil Lines", "code": "CIV", "address": "5 Civil Lines"})
+    assert r.status_code == 200, r.text
+    return r.json()["id"]
+
+
+def test_branch_list_is_public_and_per_store(live, db):
+    s1, s2, c = live["shop1"], live["shop2"], TestClient(app)
+    civil = _second_branch(db, s1)
+    j = c.get(pub("shop1", "/branches")).json()
+    assert [b["name"] for b in j["branches"]] == ["Main Store", "Civil Lines"] and j["default_branch_id"] != civil
+    assert set(j["branches"][1]) == {"id", "name", "address", "phone"}      # nothing else is exposed
+    assert [b["name"] for b in c.get(pub("shop2", "/branches")).json()["branches"]] == ["Main Store"]
+
+
+def test_availability_reservation_and_order_follow_the_chosen_branch(live, db):
+    s, c = live["shop1"], TestClient(app)
+    civil = _second_branch(db, s)
+    main = db.query(__import__("app.models.branch", fromlist=["Branch"]).Branch).filter_by(client_id=s.client.id, is_default=True).one().id
+    qty = lambda b: c.get(pub("shop1", f"/products?branch={b}")).json()["products"][0]["max_qty"]
+    assert qty(main) == 10 and qty(civil) == 0                                  # all 10 units are in Main
+    assert s.owner.post("/api/stock-transfers", json={"from_branch_id": main, "to_branch_id": civil, "product_id": s.product.id, "quantity": 4}).status_code == 200
+    assert qty(main) == 6 and qty(civil) == 4 and c.get(pub("shop1", "/products")).json()["products"][0]["max_qty"] == 6   # no ?branch = default branch
+    r = c.post(pub("shop1", "/orders"), json=order_body(s, qty=5, branch_id=civil))
+    assert r.status_code == 409 and "Only 4" in r.json()["error"]
+    r = c.post(pub("shop1", "/orders"), json=order_body(s, qty=3, branch_id=civil))
+    assert r.status_code == 200, r.text
+    assert db.query(StorefrontOrder).one().branch_id == civil
+    assert qty(civil) == 1 and qty(main) == 6                                    # the reservation hit Civil only
+    tracked = c.post(pub("shop1", "/orders/track"), json={"order_number": r.json()["order_number"], "token": r.json()["token"]}).json()["order"]
+    assert tracked["branch"]["name"] == "Civil Lines"
+
+
+def test_foreign_or_inactive_branch_is_a_plain_404(live, db):
+    s1, s2, c = live["shop1"], live["shop2"], TestClient(app)
+    other = db.query(__import__("app.models.branch", fromlist=["Branch"]).Branch).filter_by(client_id=s2.client.id).one().id
+    assert c.get(pub("shop1", f"/products?branch={other}")).status_code == 404
+    assert c.get(pub("shop1", "/home?branch=999999")).status_code == 404
+    assert c.post(pub("shop1", "/orders"), json=order_body(s1, branch_id=other)).status_code == 404
+    civil = _second_branch(db, s1)
+    s1.owner.post(f"/api/branches/{civil}/deactivate")
+    assert c.get(pub("shop1", f"/products?branch={civil}")).status_code == 404
+    assert db.query(StorefrontOrder).count() == 0

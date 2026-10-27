@@ -75,13 +75,14 @@ def _change_pct(cur: float, prev: float) -> Optional[float]:
 
 # ── KPIs ────────────────────────────────────────────────────────────────────
 
-def _scoped_sales(db: Session, cid: int, start, end):
-    return filter_sales_by_bounds(db.query(Sale).filter(Sale.client_id == cid), Sale, start, end)
+def _scoped_sales(db: Session, cid: int, start, end, scope=None):
+    q = filter_sales_by_bounds(db.query(Sale).filter(Sale.client_id == cid), Sale, start, end)
+    return scope.apply(q, Sale.branch_id) if scope is not None else q   # D39: one branch / the owner's all-branches view
 
 
-def kpis(db: Session, cid: int, start, end) -> dict:
+def kpis(db: Session, cid: int, start, end, scope=None) -> dict:
     sub = func.coalesce(Sale.subtotal, 0)
-    row = _scoped_sales(db, cid, start, end).with_entities(
+    row = _scoped_sales(db, cid, start, end, scope).with_entities(
         func.coalesce(func.sum(case((sub >= 0, 1), else_=0)), 0).label("bills"),
         func.coalesce(func.sum(case((sub < 0, 1), else_=0)), 0).label("refunds"),
         func.coalesce(func.sum(sub - func.coalesce(Sale.discount, 0)), 0).label("revenue"),
@@ -156,12 +157,12 @@ def _expected_keys(date_from: date, date_to: date, gran: str):
     return keys
 
 
-def timeseries(db: Session, cid: int, start, end, tz_offset: int, date_from, date_to) -> dict:
+def timeseries(db: Session, cid: int, start, end, tz_offset: int, date_from, date_to, scope=None) -> dict:
     gran = granularity(date_from, date_to)
     expr = _local_bucket(db, -tz_offset, gran == "hour")
     sub = func.coalesce(Sale.subtotal, 0)
     rows = (
-        _scoped_sales(db, cid, start, end)
+        _scoped_sales(db, cid, start, end, scope)
         .with_entities(
             expr.label("b"),
             func.sum(sub - func.coalesce(Sale.discount, 0)).label("revenue"),
@@ -197,7 +198,7 @@ def timeseries(db: Session, cid: int, start, end, tz_offset: int, date_from, dat
 
 # ── products ────────────────────────────────────────────────────────────────
 
-def _product_agg(db: Session, cid: int, start, end):
+def _product_agg(db: Session, cid: int, start, end, scope=None):
     """Per-product aggregate subquery for the period (refund rows signed -1, bill discount shared pro-rata)."""
     sign = case((Sale.subtotal < 0, -1), else_=1)
     share = case(
@@ -218,6 +219,8 @@ def _product_agg(db: Session, cid: int, start, end):
         .filter(SaleItem.client_id == cid, Sale.client_id == cid)
     )
     q = filter_sales_by_bounds(q, Sale, start, end)
+    if scope is not None:
+        q = scope.apply(q, Sale.branch_id)
     q = q.group_by(SaleItem.product_name)
     return q.subquery()
 
@@ -238,8 +241,8 @@ def _row(r) -> dict:
 
 
 def product_page(db: Session, cid: int, start, end, *, q: str, sort: str, product_filter: str,
-                 category: str, page: int, page_size: int, paginate: bool = True) -> dict:
-    agg = _product_agg(db, cid, start, end)
+                 category: str, page: int, page_size: int, paginate: bool = True, scope=None) -> dict:
+    agg = _product_agg(db, cid, start, end, scope)
     profit = agg.c.revenue - agg.c.cost
     margin = case((agg.c.revenue > 0, profit / agg.c.revenue), else_=None)
     query = db.query(agg).filter(or_(agg.c.qty != 0, agg.c.revenue != 0, agg.c.cost != 0))
@@ -264,9 +267,9 @@ def product_page(db: Session, cid: int, start, end, *, q: str, sort: str, produc
     return {"total": total, "rows": [_row(r) for r in query.all()]}
 
 
-def insights(db: Session, cid: int, start, end) -> dict:
+def insights(db: Session, cid: int, start, end, scope=None) -> dict:
     """From the whole period (never the search / filter / page), top-1 and short lists straight from the same aggregate."""
-    agg = _product_agg(db, cid, start, end)
+    agg = _product_agg(db, cid, start, end, scope)
     profit = agg.c.revenue - agg.c.cost
     live = or_(agg.c.qty != 0, agg.c.revenue != 0, agg.c.cost != 0)
 
@@ -298,7 +301,7 @@ def categories(db: Session, cid: int) -> list:
 
 def build_report(db: Session, cid: int, *, date_from: Optional[date], date_to: Optional[date], tz_offset: int,
                  compare_from: Optional[date], compare_to: Optional[date], q: str, sort: str, product_filter: str,
-                 category: str, page: int, page_size: int) -> dict:
+                 category: str, page: int, page_size: int, scope=None) -> dict:
     start, end = sale_date_bounds(date_from, date_to, tz_offset)
     cmp_bounds = None
     if compare_from or compare_to:
@@ -308,18 +311,18 @@ def build_report(db: Session, cid: int, *, date_from: Optional[date], date_to: O
             raise HTTPException(status_code=400, detail="Comparison needs a dated period (not All time).")
         cmp_bounds = sale_date_bounds(compare_from, compare_to, tz_offset)
 
-    cur = kpis(db, cid, start, end)
+    cur = kpis(db, cid, start, end, scope)
     prods = product_page(db, cid, start, end, q=q, sort=sort, product_filter=product_filter, category=category,
-                         page=page, page_size=page_size)
+                         page=page, page_size=page_size, scope=scope)
     out = {
         "success": True,
         "period": {"from": date_from.isoformat() if date_from else None, "to": date_to.isoformat() if date_to else None,
                    "all_time": not (date_from or date_to)},
         "kpis": cur,
-        "series": timeseries(db, cid, start, end, tz_offset, date_from, date_to),
+        "series": timeseries(db, cid, start, end, tz_offset, date_from, date_to, scope),
         "products": {"total": prods["total"], "page": page, "page_size": page_size,
                      "pages": max(1, -(-prods["total"] // page_size)), "rows": prods["rows"]},
-        "insights": insights(db, cid, start, end),
+        "insights": insights(db, cid, start, end, scope),
         "categories": categories(db, cid),
         "comparison": None,
         # legacy keys (the old endpoint's shape) so nothing that read them breaks
@@ -327,6 +330,6 @@ def build_report(db: Session, cid: int, *, date_from: Optional[date], date_to: O
         "report": prods["rows"],
     }
     if cmp_bounds:
-        out["comparison"] = comparison(cur, kpis(db, cid, cmp_bounds[0], cmp_bounds[1]))
+        out["comparison"] = comparison(cur, kpis(db, cid, cmp_bounds[0], cmp_bounds[1], scope))
         out["comparison"]["period"] = {"from": compare_from.isoformat(), "to": compare_to.isoformat()}
     return out

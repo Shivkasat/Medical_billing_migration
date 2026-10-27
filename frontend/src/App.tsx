@@ -6,6 +6,7 @@ import { NAV_BUTTONS, NAV_TABS } from "./lib/nav";
 import LoginPage from "./pages/LoginPage";
 import Placeholder from "./pages/Placeholder";
 const AuditLogsPage = lazy(() => import("./pages/AuditLogsPage"));
+const BranchesPage = lazy(() => import("./pages/BranchesPage"));
 const BillingPage = lazy(() => import("./pages/BillingPage"));
 const ConfigPage = lazy(() => import("./pages/ConfigPage"));
 const DashboardPage = lazy(() => import("./pages/DashboardPage"));
@@ -38,6 +39,7 @@ const PAGES: Record<string, ReactNode> = {
   "/config": <ConfigPage />,
   "/employees": <EmployeesPage />,
   "/audit-logs": <AuditLogsPage />,
+  "/branches": <BranchesPage />,
 };
 
 function screen(path: string): ReactNode {

@@ -19,7 +19,9 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy.orm import Session
 
 from app.core.audit import log_tenant_action
-from app.core.batches import consume_batches_fefo
+from app.core.batches import _in_branch, consume_batches_fefo
+from app.core.branches import assert_branch_access, ensure_default_branch
+from app.core import branch_stock as bs
 from app.core.billing import round2
 from app.core.body import lenient_json
 from app.core.deps import ClientContext, get_tenant, require_permission
@@ -77,6 +79,8 @@ def edit_sale(
             raise HTTPException(status_code=409, detail="Refund bills cannot be edited.")
         if "Refunded" in (sale.notes or ""):
             raise HTTPException(status_code=409, detail="This bill already has a refund, so it cannot be edited.")
+        assert_branch_access(db, ctx, sale.branch_id)
+        sb = sale.branch_id or ensure_default_branch(db, t.client_id).id   # D38: stock moves in the branch that made the bill
         old_grand = sale.grand_total or 0
 
         old_lines = t.query(SaleItem).filter_by(sale_id=sid).order_by(SaleItem.id.asc()).all()
@@ -100,10 +104,11 @@ def edit_sale(
             if delta == 0:
                 continue
             if delta > 0:
-                if prod.stock_qty < delta:
-                    raise HTTPException(status_code=400, detail=f"Insufficient stock for '{prod.name}'. Available: {prod.stock_qty}")
-                consumed = consume_batches_fefo(t, prod, delta)
-                prod.stock_qty -= delta
+                avail = bs.available(db, t.client_id, prod, sb)
+                if avail < delta:
+                    raise HTTPException(status_code=400, detail=f"Insufficient stock for '{prod.name}'. Available: {avail}")
+                consumed = consume_batches_fefo(t, prod, delta, sb)
+                bs.change(db, t.client_id, prod, sb, -delta)
                 if lines:
                     lines[0].quantity += delta
                 else:
@@ -119,11 +124,11 @@ def edit_sale(
                         break
                     take = min(ln.quantity, give_back)
                     if ln.batch_no:   # D13: back to the batch this line was drawn from
-                        b = t.query(ProductBatch).filter_by(product_id=pid, batch_no=ln.batch_no).with_for_update().first()
+                        b = t.query(ProductBatch).filter_by(product_id=pid, batch_no=ln.batch_no).filter(_in_branch(t, sb)).with_for_update().first()
                         if b:
                             b.qty_remaining = (b.qty_remaining or 0) + take
                     ln.quantity -= take
-                    prod.stock_qty += take
+                    bs.change(db, t.client_id, prod, sb, take)
                     give_back -= take
                     if ln.quantity == 0:
                         db.delete(ln)

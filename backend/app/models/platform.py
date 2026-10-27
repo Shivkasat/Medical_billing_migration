@@ -71,6 +71,7 @@ class SubscriptionPlan(Base):
     barcode_module      = Column(Boolean, default=True)
     multi_user          = Column(Boolean, default=False)
     is_active           = Column(Boolean, default=True)
+    max_branches        = Column(Integer, nullable=False, default=1, server_default="1")   # migration 0014
 
     clients = relationship("Client", back_populates="plan")
 
@@ -105,6 +106,9 @@ class Client(Base):
     # Bumped by Super Admin "Force Logout" — any client session whose login
     # happened before this timestamp is rejected on the next request.
     force_logout_after = Column(DateTime(timezone=True), nullable=True)
+
+    # Per-client override of plan.max_branches set by the Super Admin (NULL = follow the plan). Migration 0014.
+    max_branches = Column(Integer, nullable=True)
 
     users = relationship("TenantUser", back_populates="client", cascade="all, delete-orphan")
 

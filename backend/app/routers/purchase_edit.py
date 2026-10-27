@@ -25,6 +25,8 @@ from app.core.tenancy import TenantScope
 from app.database import get_db
 from app.models.business import Product, ProductBatch, Purchase, PurchaseBill, PurchaseReturn
 from app.models.platform import Client
+from app.core import branch_stock as bs
+from app.core.branches import assert_branch_access, ensure_default_branch
 from app.routers.purchases import attach_new_bill, book_bulk_lines
 
 router = APIRouter(prefix="/api/purchases", tags=["purchase-edit"])
@@ -52,6 +54,8 @@ def edit_purchase_bill(
         rows = t.query(Purchase).filter(Purchase.id.in_(ids)).order_by(Purchase.id.asc()).all()
         if len(rows) != len(ids):
             raise HTTPException(status_code=404, detail="Purchase bill not found.")
+        assert_branch_access(db, ctx, rows[0].branch_id)
+        sb = rows[0].branch_id or ensure_default_branch(db, t.client_id).id   # D38: the bill's branch (re-booked there too)
         bill_ids = {r.bill_id for r in rows if r.bill_id}
         if len(bill_ids) > 1:
             raise HTTPException(status_code=400, detail="Invalid bill.")   # lines of two different bills sent as one
@@ -66,12 +70,12 @@ def edit_purchase_bill(
             total = (r.quantity or 0) + (r.free_qty or 0)
             prod = locked.get(r.product_id) if r.product_id else None
             batch = t.query(ProductBatch).filter_by(id=r.batch_id).with_for_update().first() if r.batch_id else None
-            if (prod and prod.stock_qty < total) or (batch and (batch.qty_remaining or 0) < total):
+            if (prod and bs.available(db, t.client_id, prod, sb) < total) or (batch and (batch.qty_remaining or 0) < total):
                 raise HTTPException(status_code=409, detail=(
                     f"'{r.product_name}': some of the {total} units of this bill are already sold, so the bill cannot be edited. "
                     "Use Purchase Return for the sold part."))
             if prod:
-                prod.stock_qty -= total
+                bs.change(db, t.client_id, prod, sb, -total)
             if batch:
                 batch.qty_received = max(0, (batch.qty_received or 0) - total)
                 batch.qty_remaining = (batch.qty_remaining or 0) - total
@@ -89,7 +93,7 @@ def edit_purchase_bill(
         payload["source"] = "bill_edit"
         log_tenant_action(db, ctx, request, "purchase.edit", f"Edited purchase bill ({label}), {len(rows)} line(s) re-booked")
         # Books the new lines exactly like POST /api/purchases/bulk (same function), then finishes the money side, then commits once.
-        saved, new_rows, supplier_id, purchase_date, invoice_no = book_bulk_lines(payload, t, db)
+        saved, new_rows, supplier_id, purchase_date, invoice_no = book_bulk_lines(payload, t, db, sb)
         if bill is not None:
             total = pick_total(lines_total(new_rows), payload.get("bill_total"))
             require_supplier(t, supplier_id, needed=False)
@@ -103,7 +107,7 @@ def edit_purchase_bill(
             if bill.status != "paid":
                 require_supplier(t, supplier_id, needed=True)   # a bill that still owes money must stay in a stockist's ledger
         else:
-            bill = attach_new_bill(payload, t, new_rows, supplier_id, purchase_date, invoice_no)
+            bill = attach_new_bill(payload, t, new_rows, supplier_id, purchase_date, invoice_no, sb)
         db.commit()
         out = {"success": True, "saved": saved, "new_products": sum(1 for s in saved if s["created_new_product"]),
                "message": "Purchase bill updated & stock corrected."}

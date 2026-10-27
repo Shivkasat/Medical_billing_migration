@@ -13,13 +13,16 @@ All sale aggregates include refund rows (negative), exactly like Flask.
 import csv
 import io
 from datetime import date, timedelta
+from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Response
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.core import profit_report
+from app.core import branch_stock as bs
 from app.core.batches import _batch
+from app.core.branches import Scope, branch_scope
 from app.core.billing import round2
 from app.core.date_filter import sale_date_bounds
 from app.core.deps import ClientContext, get_tenant, require_client, require_permission
@@ -51,6 +54,7 @@ def expiring_stock_report(
     include_expired: str = "1",
     ctx: ClientContext = Depends(require_permission("reports.expiry")),
     t: TenantScope = Depends(get_tenant),
+    scope: Scope = Depends(branch_scope),   # D39
 ):
     """
     Batches with stock left that expire within `days` (default 90, 1..730; the shop picks it, nothing is fixed).
@@ -77,6 +81,7 @@ def expiring_stock_report(
             .filter(ProductBatch.qty_remaining > 0, ProductBatch.expiry_date.isnot(None))
             .filter(ProductBatch.expiry_date <= cutoff)
         )
+        query = scope.apply(query, ProductBatch.branch_id)
         if include_expired == "0":
             query = query.filter(ProductBatch.expiry_date >= today)
         if sup == "none":
@@ -149,12 +154,12 @@ def daily_sales(
     ctx: ClientContext = Depends(require_permission("reports.daily")),
     t: TenantScope = Depends(get_tenant),
     db: Session = Depends(get_db),
+    scope: Scope = Depends(branch_scope),
 ):
     try:
         day = func.date(Sale.sale_date)
         rows = (
-            db.query(day.label("day"), *_sales_agg_columns())
-            .filter(Sale.client_id == t.client_id)
+            scope.apply(db.query(day.label("day"), *_sales_agg_columns()).filter(Sale.client_id == t.client_id), Sale.branch_id)
             .group_by(day).order_by(day.desc()).all()
         )
         return {"success": True, "report": [_agg_row(r, "day", str(r.day)) for r in rows]}
@@ -167,12 +172,12 @@ def monthly_sales(
     ctx: ClientContext = Depends(require_permission("reports.monthly")),
     t: TenantScope = Depends(get_tenant),
     db: Session = Depends(get_db),
+    scope: Scope = Depends(branch_scope),
 ):
     try:
         month = _month_expr(db)
         rows = (
-            db.query(month.label("month"), *_sales_agg_columns())
-            .filter(Sale.client_id == t.client_id)
+            scope.apply(db.query(month.label("month"), *_sales_agg_columns()).filter(Sale.client_id == t.client_id), Sale.branch_id)
             .group_by(month).order_by(month.desc()).all()
         )
         return {"success": True, "report": [_agg_row(r, "month", r.month) for r in rows]}
@@ -205,12 +210,13 @@ def profit_report_endpoint(
     ctx: ClientContext = Depends(require_permission("reports.profit")),
     t: TenantScope = Depends(get_tenant),
     db: Session = Depends(get_db),
+    scope: Scope = Depends(branch_scope),
 ):
     d1, d2, c1, c2, page, page_size = _profit_args(date_from, date_to, compare_from, compare_to, sort, product_filter, page, page_size)
     try:
         return profit_report.build_report(
             db, t.client_id, date_from=d1, date_to=d2, tz_offset=tz_offset, compare_from=c1, compare_to=c2,
-            q=q, sort=sort, product_filter=product_filter, category=category, page=page, page_size=page_size,
+            q=q, sort=sort, product_filter=product_filter, category=category, page=page, page_size=page_size, scope=scope,
         )
     except HTTPException:
         raise
@@ -235,13 +241,14 @@ def profit_export(
     ctx: ClientContext = Depends(require_permission("reports.profit")),
     t: TenantScope = Depends(get_tenant),
     db: Session = Depends(get_db),
+    scope: Scope = Depends(branch_scope),
 ):
     """The product-wise table for the chosen period + table filters, ALL matching rows (not just the visible page), as CSV."""
     d1, d2, _, _, _, _ = _profit_args(date_from, date_to, "", "", sort, product_filter, 1, 1)
     start, end = sale_date_bounds(d1, d2, tz_offset)
     try:
         data = profit_report.product_page(db, t.client_id, start, end, q=q, sort=sort, product_filter=product_filter,
-                                          category=category, page=1, page_size=1, paginate=False)
+                                          category=category, page=1, page_size=1, paginate=False, scope=scope)
         out = io.StringIO()
         out.write("\ufeff")        # BOM so Excel reads UTF-8 names correctly
         w = csv.writer(out)
@@ -261,14 +268,27 @@ def profit_export(
 def low_stock_report(
     ctx: ClientContext = Depends(require_client),
     t: TenantScope = Depends(get_tenant),
+    scope: Scope = Depends(branch_scope),
 ):
     try:
-        rows = (
-            t.query(Product)
-            .filter(Product.stock_qty < func.coalesce(Product.low_stock_threshold, LOW_STOCK_THRESHOLD))
-            .order_by(Product.stock_qty.asc()).all()
-        )
-        return {"success": True, "report": [_prod(p) for p in rows]}
+        if scope.ids is None:
+            rows = (
+                t.query(Product)
+                .filter(Product.stock_qty < func.coalesce(Product.low_stock_threshold, LOW_STOCK_THRESHOLD))
+                .order_by(Product.stock_qty.asc()).all()
+            )
+            return {"success": True, "report": [_prod(p) for p in rows]}
+        # D39: "low" is judged on the chosen branch's own stock
+        qty = bs.scope_qty(t.db, t.client_id, scope)
+        low = [p for p in t.query(Product).all()
+               if qty.get(p.id, 0) < (p.low_stock_threshold if p.low_stock_threshold is not None else LOW_STOCK_THRESHOLD)]
+        low.sort(key=lambda p: (qty.get(p.id, 0), p.id))
+        out = []
+        for p in low:
+            d = _prod(p)
+            d["stock_qty"] = qty.get(p.id, 0)
+            out.append(d)
+        return {"success": True, "report": out}
     except Exception:
         raise HTTPException(status_code=500, detail=_GENERIC)
 
@@ -277,17 +297,21 @@ def low_stock_report(
 def stock_valuation(
     ctx: ClientContext = Depends(require_client),
     t: TenantScope = Depends(get_tenant),
+    scope: Scope = Depends(branch_scope),
 ):
     try:
         rows = t.query(Product).order_by(Product.name.asc()).all()
+        qty = bs.scope_qty(t.db, t.client_id, scope)   # D39: the chosen branch's units (all branches = the shop total)
         report = []
         tp = ts = 0.0
         for p in rows:
-            pv = round2(p.purchase_price * p.stock_qty)
-            sv = round2(p.selling_price * p.stock_qty)
+            n = qty.get(p.id, 0)
+            pv = round2(p.purchase_price * n)
+            sv = round2(p.selling_price * n)
             tp += pv
             ts += sv
             d = _prod(p)
+            d["stock_qty"] = n
             d.update({"purchase_value": pv, "selling_value": sv, "potential_profit": round2(sv - pv)})
             report.append(d)
         return {

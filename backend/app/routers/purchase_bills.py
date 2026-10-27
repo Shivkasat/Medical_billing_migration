@@ -24,6 +24,7 @@ from sqlalchemy.orm import Session
 from app.core.audit import log_tenant_action
 from app.core.billing import _now, round2
 from app.core.body import lenient_json
+from app.core.branches import Scope, branch_scope
 from app.core.deps import ClientContext, get_tenant, require_client, require_permission
 from app.core.purchase_bills import EPS, FULL_MODES, balance_of, bill_json, payment_json, refresh_bill
 from app.core.tenancy import TenantScope
@@ -46,10 +47,11 @@ def list_bills(
     date_to: Optional[date] = None,
     ctx: ClientContext = Depends(require_permission("purchase.view")),
     t: TenantScope = Depends(get_tenant),
+    scope: Scope = Depends(branch_scope),   # D39
 ):
     if date_from and date_to and date_from > date_to:
         raise HTTPException(status_code=400, detail="'From' date must not be after 'To' date.")
-    q = t.query(PurchaseBill)
+    q = scope.apply(t.query(PurchaseBill), PurchaseBill.branch_id)
     if date_from:
         q = q.filter(PurchaseBill.bill_date >= date_from)
     if date_to:
@@ -63,8 +65,11 @@ def stockists(
     ctx: ClientContext = Depends(require_permission("supplier.view")),
     t: TenantScope = Depends(get_tenant),
     db: Session = Depends(get_db),
+    scope: Scope = Depends(branch_scope),   # D39: what THIS branch owes each stockist (all branches = the whole shop)
 ):
     owed = case((PurchaseBill.total > PurchaseBill.amount_paid, PurchaseBill.total - PurchaseBill.amount_paid), else_=0)
+    _c = scope.cond(PurchaseBill.branch_id)
+    branch_cond = [] if _c is None else [_c]
     agg = {
         r.supplier_id: r
         for r in db.query(
@@ -74,7 +79,8 @@ def stockists(
             func.coalesce(func.sum(PurchaseBill.amount_paid), 0).label("paid"),
             func.coalesce(func.sum(owed), 0).label("due"),
         )
-        .filter(PurchaseBill.client_id == t.client_id, PurchaseBill.supplier_id.isnot(None))
+        .filter(PurchaseBill.client_id == t.client_id, PurchaseBill.supplier_id.isnot(None),
+                *branch_cond)
         .group_by(PurchaseBill.supplier_id)
         .all()
     }
@@ -97,11 +103,12 @@ def stockist_ledger(
     sid: int,
     ctx: ClientContext = Depends(require_permission("supplier.view")),
     t: TenantScope = Depends(get_tenant),
+    scope: Scope = Depends(branch_scope),   # D39
 ):
     s = t.query(Supplier).filter_by(id=sid).first()
     if not s:
         raise HTTPException(status_code=404, detail="Supplier not found.")
-    bills = t.query(PurchaseBill).filter_by(supplier_id=sid).order_by(PurchaseBill.id.desc()).all()
+    bills = scope.apply(t.query(PurchaseBill).filter_by(supplier_id=sid), PurchaseBill.branch_id).order_by(PurchaseBill.id.desc()).all()
     ids = [b.id for b in bills]
     pays, lines = {}, {}
     if ids:

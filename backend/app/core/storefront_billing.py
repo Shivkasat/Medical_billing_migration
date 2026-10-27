@@ -18,10 +18,12 @@ from __future__ import annotations
 from fastapi import HTTPException
 from sqlalchemy.orm import Session
 
+from app.core import branch_stock as bs
 from app.core.batches import consume_batches_fefo
 from app.core.billing import _now, generate_invoice_no, round2
 from app.core.storefront_orders import add_event
 from app.core.tenancy import TenantScope
+from app.core.branches import ensure_default_branch
 from app.models.business import Product, Sale, SaleItem
 from app.models.platform import Client
 from app.models.storefront import StorefrontOrder, StorefrontOrderItem
@@ -52,14 +54,16 @@ def convert_to_bill(db: Session, client_id: int, order_id: int, *, payment_mode:
         if order.has_rx_items and not prescription_checked:
             raise HTTPException(status_code=400, detail="This order has prescription medicines. Tick 'prescription checked' to continue.")
 
+        branch_id = order.branch_id or ensure_default_branch(db, client_id).id   # D38: the bill + stock are of the order's branch
         items = (t.query(StorefrontOrderItem).filter_by(order_id=order.id).order_by(StorefrontOrderItem.id).all())
         lines, total_cost = [], 0.0
         for it in items:
             prod = t.query(Product).filter_by(id=it.product_id).with_for_update().first() if it.product_id else None
             if not prod:
                 raise HTTPException(status_code=409, detail=f"'{it.product_name}' no longer exists in inventory.")
-            if prod.stock_qty < it.quantity:   # same rule as billing
-                raise HTTPException(status_code=409, detail=f"Insufficient stock for '{prod.name}'. Available: {prod.stock_qty}")
+            avail = bs.available(db, client_id, prod, branch_id)   # same rule as billing, branch-wise
+            if avail < it.quantity:
+                raise HTTPException(status_code=409, detail=f"Insufficient stock for '{prod.name}'. Available: {avail}")
             total_cost += (prod.purchase_price or 0) * it.quantity
             lines.append((it, prod))
 
@@ -71,6 +75,7 @@ def convert_to_bill(db: Session, client_id: int, order_id: int, *, payment_mode:
         sale = t.create(
             Sale, invoice_no=generate_invoice_no(t), sale_date=_now(),
             customer_name=order.customer_name, customer_phone=order.customer_phone,
+            branch_id=branch_id,   # D38: the branch the customer chose on the website
             doctor_name=(doctor_name or "").strip()[:120] or None, doctor_reg_no=(doctor_reg_no or "").strip().upper()[:40] or None,
             subtotal=subtotal, discount=discount, discount_type="amount", discount_value=discount,
             gst_percent=0, gst_amount=0, grand_total=grand_total, payment_mode=mode, payment_splits="[]",
@@ -79,13 +84,13 @@ def convert_to_bill(db: Session, client_id: int, order_id: int, *, payment_mode:
         )
         db.flush()
         for it, prod in lines:
-            consumed = consume_batches_fefo(t, prod, it.quantity)
+            consumed = consume_batches_fefo(t, prod, it.quantity, branch_id)
             first = next((b for b, _ in consumed if b is not None), None)
             t.create(SaleItem, sale_id=sale.id, product_id=prod.id, product_name=it.product_name, imei=prod.imei or "",
                      barcode=prod.barcode or "", item_gst_percent=float(it.gst_percent), quantity=it.quantity,
                      unit_price=float(it.unit_price), purchase_price=prod.purchase_price, total_price=round2(float(it.line_subtotal)),
                      batch_no=first.batch_no if first else None, expiry_date=first.expiry_date if first else None)
-            prod.stock_qty -= it.quantity
+            bs.change(db, client_id, prod, branch_id, -it.quantity)
         if float(order.delivery_fee) > 0:
             t.create(SaleItem, sale_id=sale.id, product_id=None, product_name="Home delivery charge", imei="", barcode="",
                      item_gst_percent=0, quantity=1, unit_price=float(order.delivery_fee), purchase_price=0,

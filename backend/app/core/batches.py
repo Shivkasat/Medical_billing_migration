@@ -11,8 +11,9 @@ from __future__ import annotations
 
 from datetime import date, datetime, timezone
 
-from sqlalchemy import case
+from sqlalchemy import case, or_
 
+from app.core.branches import ensure_default_branch
 from app.core.tenancy import TenantScope
 from app.models.business import ProductBatch
 
@@ -29,6 +30,16 @@ def _batch(batch: ProductBatch) -> dict:
     }
 
 
+def _in_branch(t: TenantScope, branch_id):
+    """Filter: batches held by `branch_id`; NULL-branch (legacy) batches count as the default branch's."""
+    if branch_id is None:
+        return None
+    cond = ProductBatch.branch_id == branch_id
+    if ensure_default_branch(t.db, t.client_id).id == branch_id:
+        cond = or_(cond, ProductBatch.branch_id.is_(None))
+    return cond
+
+
 def _now():
     """Flask `_now()` (routes.py L55): timezone-aware UTC. Tests monkeypatch this to pin the placeholder batch number."""
     return datetime.now(timezone.utc)
@@ -36,7 +47,7 @@ def _now():
 
 def get_or_create_batch(t: TenantScope, prod, *, batch_no=None, expiry_date=None, mrp=None,
                         purchase_price=None, gst_percent=None, hsn_code=None,
-                        supplier_id=None, qty=0, received_date=None):
+                        supplier_id=None, qty=0, received_date=None, branch_id=None):
     """
     Finds the existing batch for this product+batch_no (per-tenant), or creates a new one. Always adds `qty` to
     both qty_received and qty_remaining. batch_no is never left blank — a purchase without one gets the placeholder
@@ -52,7 +63,9 @@ def get_or_create_batch(t: TenantScope, prod, *, batch_no=None, expiry_date=None
     if not resolved_batch_no:
         resolved_batch_no = f"NB-{prod.id}-{_now().strftime('%Y%m%d')}"
 
-    batch = t.query(ProductBatch).filter_by(product_id=prod.id, batch_no=resolved_batch_no).first()
+    where = _in_branch(t, branch_id)
+    q = t.query(ProductBatch).filter_by(product_id=prod.id, batch_no=resolved_batch_no)
+    batch = (q.filter(where) if where is not None else q).first()
     if not batch:
         batch = t.create(
             ProductBatch,
@@ -62,6 +75,7 @@ def get_or_create_batch(t: TenantScope, prod, *, batch_no=None, expiry_date=None
             gst_percent=gst_percent or 0, hsn_code=hsn_code,
             qty_received=0, qty_remaining=0,
             received_date=received_date or date.today(),
+            branch_id=branch_id,
         )
         t.db.flush()
     else:
@@ -84,16 +98,17 @@ def get_or_create_batch(t: TenantScope, prod, *, batch_no=None, expiry_date=None
     return batch
 
 
-def consume_batches_fefo(t: TenantScope, prod, qty_needed):
+def consume_batches_fefo(t: TenantScope, prod, qty_needed, branch_id=None):
     """
     Deducts qty_needed from this product's batches, earliest expiry first (NULL expiry last, then lowest id), and
     returns the list of (batch, qty_taken) pairs consumed. Batches are row-locked (`FOR UPDATE`; a no-op on SQLite).
     If batch-tracked stock runs short (legacy stock predating batches) the remainder comes back as `(None, rest)` —
     billing must never fail over this (Flask docstring, routes.py L133).
     """
+    where = _in_branch(t, branch_id)   # D38: FEFO only inside the selling branch (None = whole shop, old behaviour)
     batches = (
         t.query(ProductBatch)
-        .filter(ProductBatch.product_id == prod.id, ProductBatch.qty_remaining > 0)
+        .filter(ProductBatch.product_id == prod.id, ProductBatch.qty_remaining > 0, *([where] if where is not None else []))
         .order_by(
             case((ProductBatch.expiry_date.is_(None), 1), else_=0),
             ProductBatch.expiry_date.asc(),

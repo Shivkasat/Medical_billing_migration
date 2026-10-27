@@ -158,6 +158,7 @@ class Purchase(Base, TenantMixin):
     # Links this purchase line to the batch-tracking row it fed stock into
     # (nullable so old rows created before batch tracking existed stay valid).
     batch_id          = Column(Integer, ForeignKey("product_batches.id", ondelete="SET NULL"), nullable=True)
+    branch_id         = Column(Integer, ForeignKey("branches.id", ondelete="SET NULL"), nullable=True, index=True)   # migration 0015
 
 
 class PurchaseBill(Base, TenantMixin):
@@ -181,6 +182,7 @@ class PurchaseBill(Base, TenantMixin):
     status       = Column(String(20), default="paid")   # paid | partial | due
     notes        = Column(Text)
     created_at   = Column(DateTime(timezone=True), default=_now)
+    branch_id    = Column(Integer, ForeignKey("branches.id", ondelete="SET NULL"), nullable=True, index=True)   # migration 0015
 
     payments = relationship("PurchasePayment", back_populates="bill", cascade="all, delete-orphan")
 
@@ -231,12 +233,13 @@ class ProductBatch(Base, TenantMixin):
 
     received_date  = Column(Date, default=date.today)
     created_at     = Column(DateTime(timezone=True), default=_now)
+    branch_id      = Column(Integer, ForeignKey("branches.id", ondelete="SET NULL"), nullable=True, index=True)   # migration 0015
 
     product  = relationship("Product")
     supplier = relationship("Supplier")
 
     __table_args__ = (
-        UniqueConstraint("client_id", "product_id", "batch_no", name="uq_batch_per_product"),
+        UniqueConstraint("client_id", "product_id", "branch_id", "batch_no", name="uq_batch_per_product_branch"),
     )
 
 
@@ -271,6 +274,7 @@ class PurchaseReturn(Base, TenantMixin):
     return_date    = Column(Date, default=date.today)
     notes          = Column(Text)
     created_at     = Column(DateTime(timezone=True), default=_now)
+    branch_id      = Column(Integer, ForeignKey("branches.id", ondelete="SET NULL"), nullable=True, index=True)   # migration 0015
 
     batch    = relationship("ProductBatch")
     product  = relationship("Product")
@@ -287,6 +291,7 @@ class Sale(Base, TenantMixin):
     customer_phone = Column(String(20))
     doctor_name    = Column(String(120))   # migration 0005, plain strings (no FK), NULL = no doctor
     doctor_reg_no  = Column(String(40))
+    branch_id      = Column(Integer, ForeignKey("branches.id", ondelete="SET NULL"), nullable=True, index=True)   # migration 0014; the branch that made the bill
     subtotal       = Column(Float, default=0)
     discount       = Column(Float, default=0)
     discount_type  = Column(String(10), default="amount")

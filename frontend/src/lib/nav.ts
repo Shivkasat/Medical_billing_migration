@@ -36,6 +36,8 @@ export interface NavButton {
 export const NAV_BUTTONS: readonly NavButton[] = [
   { to: "/employees", label: "Employees & Roles", perms: ["user_management.view"] },
   { to: "/audit-logs", label: "Audit Logs", perms: ["user_management.view"] },
+  // D37: branches (+ stock transfers). No role has this code, so only the Owner (wildcard "*") sees it; the backend is owner-only too.
+  { to: "/branches", label: "Branches", perms: ["branches.manage"] },
 ];
 
 // Legacy: Settings is a modal (#settingsModal, opened by the navbar gear button, data-perm="settings.view") — Step 8c.

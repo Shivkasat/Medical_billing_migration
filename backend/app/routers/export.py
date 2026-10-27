@@ -22,6 +22,7 @@ import json
 from datetime import date
 from typing import Optional
 
+from app.core import branch_stock as bs
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from sqlalchemy.orm import Session
 
@@ -113,6 +114,7 @@ def backup_import(
         cid = t.client_id
         for model in (SaleItem, SalePayment, Sale, PurchasePayment, Purchase, PurchaseBill, DraftBill, Product, Supplier, ShopSetting):
             t.query(model).delete()
+        bs.drop_product_rows(db, cid)   # D38: branch_stock rows of the wiped products
         db.flush()
 
         for r in (data.get("settings", []) or []):

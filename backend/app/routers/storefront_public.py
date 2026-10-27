@@ -27,10 +27,12 @@ from app.core import storefront_orders as so
 from app.core import storefront_views as views
 from app.core import storefront_whatsapp as swa
 from app.core.ratelimit import limiter
+from app.core.branches import ensure_default_branch
 from app.core.storefront_host import ResolvedStore, host_kind, request_host, resolve_store
 from app.core.storefront_settings import parse, public_settings, with_defaults
 from app.core.tenancy import TenantScope
 from app.database import get_db
+from app.models.branch import Branch
 from app.models.business import Product
 from app.models.category import ProductCategory
 from app.models.storefront import StorefrontAsset, StorefrontOrder, StorefrontProduct
@@ -43,6 +45,17 @@ def current_store(request: Request, db: Session = Depends(get_db)) -> ResolvedSt
     return resolve_store(request, db)
 
 
+def _branch(db: Session, store: ResolvedStore, raw: Optional[int]) -> int:
+    """Branch the customer is shopping at: an ACTIVE branch of THIS store, else the default one. A foreign id is a plain 404."""
+    default = ensure_default_branch(db, store.client.id)
+    if raw is None:
+        return default.id
+    b = db.query(Branch).filter_by(id=raw, client_id=store.client.id, status="active").first() if 0 < raw < 2**31 else None
+    if not b:
+        raise HTTPException(status_code=404, detail="Branch not found.")
+    return b.id
+
+
 def _published(store: ResolvedStore) -> dict:
     return with_defaults(parse(store.config.published_settings))
 
@@ -53,38 +66,49 @@ def get_host_kind(request: Request, db: Session = Depends(get_db)):
     return {"success": True, "kind": host_kind(db, request_host(request))}
 
 
+@router.get("/branches")
+@limiter.exempt
+def branches(request: Request, store: ResolvedStore = Depends(current_store), db: Session = Depends(get_db)):
+    """Branches the customer can choose from (name / address / phone only). One shared website, one list per client."""
+    default = ensure_default_branch(db, store.client.id)
+    rows = (db.query(Branch).filter_by(client_id=store.client.id, status="active")
+            .order_by(Branch.is_default.desc(), Branch.name.asc(), Branch.id.asc()).all())
+    return {"success": True, "default_branch_id": default.id,
+            "branches": [{"id": b.id, "name": b.name, "address": b.address or "", "phone": b.phone or ""} for b in rows]}
+
+
 @router.get("/home")
 @limiter.exempt
-def home(request: Request, store: ResolvedStore = Depends(current_store), db: Session = Depends(get_db)):
+def home(request: Request, branch: Optional[int] = None, store: ResolvedStore = Depends(current_store), db: Session = Depends(get_db)):
     t = TenantScope(db, store.client.id)
-    return {"success": True, **views.home_payload(t, _published(store), views.asset_url_public)}
+    return {"success": True, **views.home_payload(t, _published(store), views.asset_url_public, branch_id=_branch(db, store, branch))}
 
 
 @router.get("/products")
 @limiter.exempt
-def products(request: Request, q: str = "", category: str = "", page: int = 1,
+def products(request: Request, q: str = "", category: str = "", page: int = 1, branch: Optional[int] = None,
              store: ResolvedStore = Depends(current_store), db: Session = Depends(get_db)):
     t = TenantScope(db, store.client.id)
-    return {"success": True, **cat.search_products(t, _published(store), q, category, page)}
+    return {"success": True, **cat.search_products(t, _published(store), q, category, page, branch_id=_branch(db, store, branch))}
 
 
 @router.get("/products/{pid:int}")
 @limiter.exempt
-def product(pid: int, request: Request, store: ResolvedStore = Depends(current_store), db: Session = Depends(get_db)):
+def product(pid: int, request: Request, branch: Optional[int] = None, store: ResolvedStore = Depends(current_store), db: Session = Depends(get_db)):
     t = TenantScope(db, store.client.id)
     s = _published(store)
     p = cat.listed_products_query(t).filter(Product.id == pid).first()
     if not p:
         raise HTTPException(status_code=404, detail="Product not found.")
     offers = cat.active_offers(t) if s["offers_enabled"] else []
-    return {"success": True, "product": cat.product_dicts(t, [p], s, offers)[0]}
+    return {"success": True, "product": cat.product_dicts(t, [p], s, offers, branch_id=_branch(db, store, branch))[0]}
 
 
 @router.post("/cart/quote")
 @limiter.limit("120 per minute")
 def quote(request: Request, body: so.CartIn, store: ResolvedStore = Depends(current_store), db: Session = Depends(get_db)):
     t = TenantScope(db, store.client.id)
-    priced = so.price_cart(t, _published(store), so.merge_lines(body.items), body.fulfilment_type)
+    priced = so.price_cart(t, _published(store), so.merge_lines(body.items), body.fulfilment_type, branch_id=_branch(db, store, body.branch_id))
     return {"success": True, **so.cart_public(priced)}
 
 
@@ -93,7 +117,7 @@ def quote(request: Request, body: so.CartIn, store: ResolvedStore = Depends(curr
 def place(request: Request, response: Response, body: so.OrderIn,
           store: ResolvedStore = Depends(current_store), db: Session = Depends(get_db)):
     response.headers["Cache-Control"] = "no-store"
-    order, created = so.place_order(db, store.client, _published(store), body)
+    order, created = so.place_order(db, store.client, _published(store), body, _branch(db, store, body.branch_id))
     if created:
         swa.notifier.notify(store.client.id, order.order_number, "placed")
     token = so.track_token(order)

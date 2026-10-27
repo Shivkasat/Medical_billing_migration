@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { errorMessage } from "../lib/api";
 import { fc } from "../lib/format";
+import { getSfBranch, setSfBranch } from "./branch";
 import { useCart } from "./cart";
 import "./storefront.css";
 import type { HomeData, PlacedOrder, ProductPage, Quote, Route, SfProduct, StoreApi, StoreSettings, TrackResponse } from "./types";
@@ -27,6 +28,31 @@ interface Props {
   onNavigate: (r: Route) => void;
   override?: Partial<StoreSettings>;
   reloadKey?: number;
+}
+
+// One shared website, several branches: the customer picks where to shop; stock, availability and the order are for that branch.
+function BranchPicker({ api }: { api: StoreApi }) {
+  const qc = useQueryClient();
+  const res = useQuery({ queryKey: ["sf", "branches"], queryFn: () => api.branches!(), enabled: !!api.branches });
+  if (!res.data || res.data.branches.length < 2) return null;
+  const { branches, default_branch_id } = res.data;
+  const saved = getSfBranch();
+  const current = branches.some((b) => b.id === saved) ? (saved as number) : default_branch_id;
+  return (
+    <label style={{ marginRight: 12 }}>
+      📍 Shopping at{" "}
+      <select
+        aria-label="Choose branch"
+        value={current}
+        onChange={(e) => {
+          setSfBranch(Number(e.target.value));
+          void qc.invalidateQueries({ predicate: (q) => q.queryKey[0] === "sf" && q.queryKey[1] !== "branches" });
+        }}
+      >
+        {branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+      </select>
+    </label>
+  );
 }
 
 export default function StorefrontShell({ api, route, onNavigate, override, reloadKey = 0 }: Props) {
@@ -66,7 +92,10 @@ export default function StorefrontShell({ api, route, onNavigate, override, relo
       <header className="sf-header">
         <div className="sf-topstrip"><div className="sf-wrap">
           <span>{store.delivery_enabled && store.pickup_enabled ? "Home delivery & store pickup" : store.delivery_enabled ? "Home delivery available" : "Store pickup available"} · Pay on {store.delivery_enabled ? "delivery" : "pickup"}</span>
-          {store.phone && <span>📞 {store.phone}</span>}
+          <span>
+            <BranchPicker api={api} />
+            {store.phone && <span> 📞 {store.phone}</span>}
+          </span>
         </div></div>
         <div className="sf-wrap sf-mainbar">
           <button type="button" className="sf-brand" onClick={() => go({ name: "home" })}>
@@ -579,6 +608,7 @@ function OrderPage({ number, token, api, go }: { number: string; token: string; 
           <tr><th>Total</th><th className="text-end">{fc(order.totals.grand_total)}</th></tr>
         </tbody></table>
         <div><strong>Progress</strong>{order.timeline.map((t, k) => <div key={k} className="sf-muted">• {t.label}{t.at ? ` — ${new Date(t.at).toLocaleString()}` : ""}</div>)}</div>
+        {order.branch && <div className="sf-muted">{order.fulfilment_type === "delivery" ? "Dispatched from" : "Pick up from"}: {order.branch.name}{order.branch.address ? ` · ${order.branch.address}` : ""}{order.branch.phone ? ` · 📞 ${order.branch.phone}` : ""}</div>}
         <div className="sf-muted">Store: {store.name}{store.phone ? ` · 📞 ${store.phone}` : ""}{store.address ? ` · ${store.address}` : ""}</div>
         {err && <div className="sf-error">{err}</div>}
         <div className="d-flex gap-2 flex-wrap">

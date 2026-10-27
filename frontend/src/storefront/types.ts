@@ -101,6 +101,17 @@ export interface OrderInput {
   delivery_pincode: string;
   notes: string;
   rx_acknowledged: boolean;
+  branch_id?: number;
+}
+export interface PublicBranch {
+  id: number;
+  name: string;
+  address: string;
+  phone: string;
+}
+export interface BranchList {
+  default_branch_id: number;
+  branches: PublicBranch[];
 }
 export interface PlacedOrder {
   created: boolean;
@@ -116,6 +127,7 @@ export interface TrackedOrder {
   status_label: string;
   fulfilment_type: string;
   created_at: string | null;
+  branch?: { name: string; address: string | null; phone: string | null } | null;
   customer_name: string;
   phone_masked: string;
   rejection_reason: string | null;
@@ -134,6 +146,7 @@ export interface TrackResponse {
 /** The data source the storefront UI talks to: the real public API, or the owner's draft preview (read-only). */
 export interface StoreApi {
   preview: boolean;
+  branches?(): Promise<BranchList>;
   home(): Promise<HomeData>;
   products(p: { q?: string; category?: string; page?: number }): Promise<ProductPage>;
   product?(id: number): Promise<{ product: SfProduct }>;

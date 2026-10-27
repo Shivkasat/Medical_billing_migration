@@ -8,6 +8,8 @@
  * response, so if it is missing (first visit) one cheap GET /healthz fetches it before the first
  * mutating call — otherwise the very first login POST would be rejected with 400.
  */
+import { NO_BRANCH_HEADER, getActiveBranchId } from "./branch";
+
 export class ApiError extends Error {
   status: number;
   constructor(message: string, status: number) {
@@ -43,6 +45,11 @@ async function request<T>(method: string, path: string, body?: JsonBody): Promis
     await ensureCsrfCookie();
     const csrf = getCookie("csrf_token");
     if (csrf) headers["X-CSRF-Token"] = csrf;
+  }
+
+  const branchId = getActiveBranchId();
+  if (branchId && path.startsWith("/api/") && !NO_BRANCH_HEADER.some((p) => path.startsWith(p))) {
+    headers["X-Branch-Id"] = String(branchId); // D38: the backend validates it against the user's branches
   }
 
   const res = await fetch(path, {

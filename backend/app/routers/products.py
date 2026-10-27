@@ -50,8 +50,11 @@ NOTE: no `from __future__ import annotations` — keeps FastAPI's dependency/ann
 """
 import random
 import string
-from typing import Any
+from typing import Any, Optional
 
+from app.core import branch_stock as bs
+from app.core.branches import Scope, active_branch, branch_scope
+from app.models.branch import Branch
 from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
@@ -164,6 +167,7 @@ def list_products(
     q: str = "",
     ctx: ClientContext = Depends(require_client),
     t: TenantScope = Depends(get_tenant),
+    scope: Scope = Depends(branch_scope),   # D39: stock_qty = the chosen branch's (all branches only for the owner)
 ):
     q = q.strip()
     query = t.query(Product)
@@ -175,7 +179,12 @@ def list_products(
             Product.barcode.ilike(like),
         ))
     rows = query.order_by(Product.id.desc()).all()
-    return {"success": True, "products": [_prod(p) for p in rows]}
+    out = [_prod(p) for p in rows]
+    if scope.ids is not None:
+        m = bs.scope_qty(t.db, t.client_id, scope, [p.id for p in rows])
+        for p, d in zip(rows, out):
+            d["stock_qty"] = m.get(p.id, 0)
+    return {"success": True, "products": out}
 
 
 # Static paths are declared before `/{pid:int}`; they cannot clash anyway because `:int` only matches digits.
@@ -194,11 +203,15 @@ def get_product_by_barcode(barcode: str, ctx: ClientContext = Depends(require_cl
 
 
 @router.get("/{pid:int}")
-def get_product(pid: int, ctx: ClientContext = Depends(require_client), t: TenantScope = Depends(get_tenant)):
+def get_product(pid: int, ctx: ClientContext = Depends(require_client), t: TenantScope = Depends(get_tenant),
+                scope: Scope = Depends(branch_scope)):
     p = t.query(Product).filter_by(id=pid).first()
     if not p:
         raise HTTPException(status_code=404, detail="Product not found.")
-    return {"success": True, "product": _prod(p)}
+    d = _prod(p)
+    if scope.ids is not None:
+        d["stock_qty"] = bs.scope_qty(t.db, t.client_id, scope, [p.id]).get(p.id, 0)
+    return {"success": True, "product": d}
 
 
 @router.post("/import-codes")
@@ -228,6 +241,7 @@ def add_product(
     ctx: ClientContext = Depends(require_permission("inventory.add")),
     t: TenantScope = Depends(get_tenant),
     db: Session = Depends(get_db),
+    branch: Branch = Depends(active_branch),   # D38: opening stock goes to the caller's branch
 ):
     data = _as_dict(data)
     clean, err = _validate_product(data)
@@ -235,7 +249,11 @@ def add_product(
         raise HTTPException(status_code=400, detail=err)
     if _name_taken(t, clean["name"]):   # Config B3: new medicine names are unique per shop (old duplicates are left alone)
         raise HTTPException(status_code=400, detail=_EXISTS)
-    p = t.create(Product, **clean, **_medical_fields(data))
+    opening = clean.pop("stock_qty", 0)
+    p = t.create(Product, **clean, stock_qty=0, **_medical_fields(data))
+    if opening:
+        db.flush()
+        bs.change(db, t.client_id, p, branch.id, opening)
     db.commit()   # no audit row: Flask never logged product creation (K17) — kept 1:1 (D22)
     return {"success": True, "id": p.id}
 
@@ -248,6 +266,7 @@ def update_product(
     ctx: ClientContext = Depends(require_permission("inventory.edit")),
     t: TenantScope = Depends(get_tenant),
     db: Session = Depends(get_db),
+    scope: Scope = Depends(branch_scope),   # D39: the stock_qty sent is THIS branch's stock
 ):
     data = _as_dict(data)
     clean, err = _validate_product(data)   # Flask validates BEFORE the id lookup: invalid body + unknown id -> 400, not 404
@@ -259,8 +278,17 @@ def update_product(
     # Config B3: only a RENAME is checked (a different name once trimmed + lower-cased), so an old duplicate row can still be edited.
     if _norm_name(clean["name"]) != _norm_name(p.name) and _name_taken(t, clean["name"]):
         raise HTTPException(status_code=400, detail=_EXISTS)
+    new_qty = clean.pop("stock_qty")
     for k, v in clean.items():
         setattr(p, k, v)
+    branch_id = scope.write_id
+    if branch_id is None:   # "All branches" view: the sent number is the shop total, which has no single branch to land in
+        if new_qty != (p.stock_qty or 0):
+            raise HTTPException(status_code=400, detail="Choose a specific branch to change stock.")
+    else:
+        cur = bs.available(db, t.client_id, p, branch_id)
+        if new_qty != cur:
+            bs.change(db, t.client_id, p, branch_id, new_qty - cur)
     for k, v in _medical_fields(data).items():   # only keys present in the body; Inventory's PUT sends none -> untouched
         setattr(p, k, v)
     log_tenant_action(db, ctx, request, "inventory.edit", f"Updated product '{p.name}' (id={p.id})")   # D20: before commit
@@ -280,6 +308,7 @@ def delete_product(
     if not p:   # D14: Flask answered a silent 200 here; an id outside this shop is now 404 (does not reveal whether it exists elsewhere)
         raise HTTPException(status_code=404, detail="Product not found.")
     name = p.name
+    bs.drop_product_rows(db, t.client_id, [p.id])
     db.delete(p)
     log_tenant_action(db, ctx, request, "inventory.delete", f"Deleted product '{name}' (id={pid})")   # D20: before commit
     db.commit()

@@ -16,6 +16,9 @@ Changed vs Flask (**D20**): the audit row is added before the commit (Flask logg
 Lock order (D25): clients -> products (ascending id) -> batches. The shop row lock also serialises the REF number read.
 """
 from fastapi import APIRouter, Depends, HTTPException, Request
+from app.core import branch_stock as bs
+from app.core.batches import _in_branch
+from app.core.branches import assert_branch_access, ensure_default_branch
 from sqlalchemy.orm import Session
 
 from app.core.audit import log_tenant_action
@@ -80,6 +83,8 @@ def refund_sale(
         refund_profit = round2(refund_subtotal - refund_cost - refund_discount)
         reason = (data.get("reason") or "Customer Return").strip()
 
+        assert_branch_access(db, ctx, sale.branch_id)
+        sb = sale.branch_id or ensure_default_branch(db, t.client_id).id   # D38: units go back to the branch that sold them
         # D25 lock order: clients -> products -> batches.
         db.query(Client).filter_by(id=t.client_id).with_for_update().first()
         locked = {}
@@ -91,6 +96,7 @@ def refund_sale(
             Sale,
             invoice_no=ref_invoice, sale_date=_now(),
             customer_name=sale.customer_name, customer_phone=sale.customer_phone,
+            branch_id=sale.branch_id,
             subtotal=-refund_subtotal, discount=-refund_discount,
             discount_type=sale.discount_type, discount_value=-(sale.discount_value or 0),
             gst_percent=sale.gst_percent, gst_amount=-gst_amount,
@@ -110,12 +116,13 @@ def refund_sale(
             )
             prod = locked.get(orig.product_id) if orig.product_id else None
             if prod:
-                prod.stock_qty += li["qty"]
+                bs.change(db, t.client_id, prod, sb, li["qty"])
                 # D13: give the units back to the batch they were drawn from (Flask never did).
                 if orig.batch_no:
                     batch = (
                         t.query(ProductBatch)
                         .filter_by(product_id=prod.id, batch_no=orig.batch_no)
+                        .filter(_in_branch(t, sb))
                         .with_for_update()
                         .first()
                     )

@@ -8,6 +8,7 @@ On success this creates, in ONE transaction:
   - EVERY permission for ALL four roles (so enforcement of @permission_required doesn't lock staff
     out on day one; the Owner then restricts roles in the permissions UI)
   - the Owner TenantUser (is_owner=True)
+  - the default Branch "Main Store" (code MAIN)
   - a PlatformAuditLog row "client.create"
 """
 from __future__ import annotations
@@ -17,6 +18,7 @@ from datetime import date, timedelta
 from sqlalchemy.orm import Session
 
 from app.core.auth import hash_password
+from app.models.branch import Branch
 from app.models.platform import Client, PlatformAuditLog, SubscriptionPlan
 from app.models.tenant import Permission, Role, RolePermission, TenantUser
 
@@ -66,6 +68,9 @@ def create_client_with_owner(
     )
     db.add(client)
     db.flush()   # get client.id without committing yet
+
+    # Every client starts with one default branch (D37); more branches are added by the owner within the limit.
+    db.add(Branch(client_id=client.id, name="Main Store", code="MAIN", status="active", is_default=True))
 
     roles_by_name: dict[str, Role] = {}
     for role_name in DEFAULT_ROLE_NAMES:

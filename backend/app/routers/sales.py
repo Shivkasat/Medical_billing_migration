@@ -15,7 +15,7 @@ import json
 from datetime import date
 from typing import Optional
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
@@ -29,6 +29,8 @@ from app.core.tenancy import TenantScope
 from app.database import get_db
 from app.models.business import Product, Sale, SaleItem, SalePayment
 from app.models.platform import Client
+from app.core.branches import Scope, allowed_branch_ids, branch_scope, resolve_active_branch
+from app.core import branch_stock as bs
 
 router = APIRouter(prefix="/api", tags=["billing"])
 
@@ -48,6 +50,7 @@ def new_invoice_no(
 
 @router.post("/sales")
 def create_sale(
+    request: Request,
     data=Depends(lenient_json),
     ctx: ClientContext = Depends(require_permission("billing.create")),
     t: TenantScope = Depends(get_tenant),
@@ -79,6 +82,9 @@ def create_sale(
         is_due = bool(data.get("is_due"))
         sale_status = "due" if is_due else "paid"
 
+        # D37: the bill is recorded against the caller's active branch (X-Branch-Id header, must be allowed + active).
+        branch = resolve_active_branch(db, ctx, request)
+
         # D25 / K4: serialise this shop's bills (no-op on SQLite). Lock order for billing code: clients row → products → batches.
         db.query(Client).filter_by(id=t.client_id).with_for_update().first()
 
@@ -95,10 +101,11 @@ def create_sale(
             prod = t.query(Product).filter_by(id=pid).with_for_update().first()
             if not prod:
                 raise HTTPException(status_code=404, detail=f"Product id={pid} not found.")
-            if prod.stock_qty < quantity:
+            avail = bs.available(db, t.client_id, prod, branch.id)   # D38: this branch's stock only
+            if avail < quantity:
                 raise HTTPException(
                     status_code=400,
-                    detail=f"Insufficient stock for '{prod.name}'. Available: {prod.stock_qty}",
+                    detail=f"Insufficient stock for '{prod.name}'. Available: {avail}",
                 )
 
             line_total = round2(prod.selling_price * quantity)
@@ -142,6 +149,7 @@ def create_sale(
             customer_phone=customer_phone,
             doctor_name=doctor_name,
             doctor_reg_no=doctor_reg_no,
+            branch_id=branch.id,
             subtotal=subtotal,
             discount=discount,
             discount_type=discount_type,
@@ -170,7 +178,7 @@ def create_sale(
 
         for li in line_items:
             # FEFO: soonest-expiring batch goes first; untracked / legacy stock falls back to a None batch.
-            consumed = consume_batches_fefo(t, li["product"], li["quantity"])
+            consumed = consume_batches_fefo(t, li["product"], li["quantity"], branch.id)
             first_tracked = next((b for b, _ in consumed if b is not None), None)
 
             t.create(
@@ -188,7 +196,7 @@ def create_sale(
                 batch_no=first_tracked.batch_no if first_tracked else None,
                 expiry_date=first_tracked.expiry_date if first_tracked else None,
             )
-            li["product"].stock_qty -= li["quantity"]
+            bs.change(db, t.client_id, li["product"], branch.id, -li["quantity"])
 
         db.commit()
         return {"success": True, "sale_id": sale.id, "invoice_no": sale.invoice_no}
@@ -206,14 +214,23 @@ def list_sales(
     date_from: Optional[date] = None,   # local day, inclusive; omitted = no lower bound
     date_to: Optional[date] = None,     # local day, inclusive; omitted = no upper bound
     tz_offset: int = 0,                 # JS getTimezoneOffset() minutes (India = -330)
+    branch_id: Optional[int] = None,    # D37: only this branch (must be one the caller may use)
     ctx: ClientContext = Depends(require_client),
     t: TenantScope = Depends(get_tenant),
+    scope: Scope = Depends(branch_scope),   # D39: X-Branch-Id (a branch, or the owner's "all")
 ):
     # Validated before the try block so a bad range is a clean 400, not the generic 500.
     start, end = sale_date_bounds(date_from, date_to, tz_offset)
+    allowed = allowed_branch_ids(t.db, ctx.user)
+    if branch_id is not None and branch_id not in allowed:
+        raise HTTPException(status_code=403, detail="Access Denied")
     try:
         q = q.strip()
         query = filter_sales_by_bounds(t.query(Sale), Sale, start, end)
+        if branch_id is not None:
+            query = query.filter(Sale.branch_id == branch_id)
+        else:   # the chosen branch; staff are always limited to their own branches (+ legacy bills with no branch)
+            query = scope.apply(query, Sale.branch_id)
         if q:
             like = f"%{q}%"
             query = query.filter(or_(
@@ -236,6 +253,9 @@ def get_sale(
     try:
         sale = t.query(Sale).filter_by(id=sid).first()
         if not sale:
+            raise HTTPException(status_code=404, detail="Invoice not found.")
+        if (not ctx.user.is_owner and sale.branch_id is not None
+                and sale.branch_id not in allowed_branch_ids(t.db, ctx.user)):
             raise HTTPException(status_code=404, detail="Invoice not found.")
         payments = t.query(SalePayment).filter_by(sale_id=sid).order_by(SalePayment.id.asc()).all()
         paid_total = sale_paid(sale, sum(p.amount for p in payments))

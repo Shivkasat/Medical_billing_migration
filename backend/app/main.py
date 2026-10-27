@@ -40,6 +40,9 @@ from app.core.session import session_middleware
 from app.core.spa import mount_frontend
 from app.database import get_db
 from app.routers import audit_logs as audit_logs_router
+from app.routers import branches as branches_router
+from app.routers import stock_transfers as stock_transfers_router
+from app.routers import superadmin_branches as superadmin_branches_router
 from app.routers import auth as auth_router
 from app.routers import batches as batches_router
 from app.routers import customers as customers_router
@@ -251,6 +254,9 @@ def create_app(frontend_dist: Optional[Path] = None) -> FastAPI:
     app.include_router(whatsapp_router.router)   # WhatsApp enquiry bot — /api/whatsapp/* (webhook = Meta, signature-checked; settings = client portal)
     app.include_router(sale_edit_router.router)   # Edit a saved bill — PUT /api/sales/{id}
     app.include_router(purchase_edit_router.router)   # Edit a purchase bill — PUT /api/purchases/bill
+    app.include_router(stock_transfers_router.router)   # D38 — /api/stock-transfers
+    app.include_router(branches_router.router)   # D37 — /api/branches (owner manages branches)
+    app.include_router(superadmin_branches_router.router)   # D37 — /api/superadmin/clients/{id}/branches*
     app.include_router(purchase_bills_router.router)   # Stockist ledger — /api/purchase-bills, /stockists, /{id}/payments
     app.include_router(categories_router.router)   # Category master list — /api/categories
     app.include_router(notifications_router.router)   # Email invoices + payment reminders: /api/email/*, /api/reminders/*, /api/notifications/*

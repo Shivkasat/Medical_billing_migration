@@ -17,14 +17,14 @@ def asset_url_admin(asset_id: int) -> str:
     return ADMIN_ASSET.format(id=asset_id)
 
 
-def home_payload(t: TenantScope, settings_doc: dict, asset_url, *, preview: bool = False) -> dict:
+def home_payload(t: TenantScope, settings_doc: dict, asset_url, *, preview: bool = False, branch_id: int | None = None) -> dict:
     s = with_defaults(settings_doc)
     pub = public_settings(s, asset_url)
     offers = cat.active_offers(t) if s["offers_enabled"] else []
-    first = cat.search_products(t, s, "", "", 1, asset_url)
+    first = cat.search_products(t, s, "", "", 1, asset_url, branch_id)
     return {
         "store": pub, "preview": preview,
-        "categories": cat.categories(t, asset_url), **cat.home_sections(t, s, asset_url),
+        "categories": cat.categories(t, asset_url), **cat.home_sections(t, s, asset_url, branch_id),
         "offers": [cat.offer_public(o) for o in offers],
         "products": first["products"], "total_products": first["total"], "page_size": first["page_size"],
     }

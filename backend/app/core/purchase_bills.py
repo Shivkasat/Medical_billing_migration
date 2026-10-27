@@ -134,10 +134,10 @@ def refresh_bill(t: TenantScope, bill: PurchaseBill) -> None:
     bill.status = status_for(bill.total or 0, bill.amount_paid)
 
 
-def create_bill(t: TenantScope, *, supplier_id, invoice_no, bill_date, total: float, plan: PaymentPlan) -> PurchaseBill:
+def create_bill(t: TenantScope, *, supplier_id, invoice_no, bill_date, total: float, plan: PaymentPlan, branch_id=None) -> PurchaseBill:
     """Header + its payment rows. The caller commits."""
     bill = t.create(PurchaseBill, supplier_id=supplier_id, invoice_no=invoice_no or None, bill_date=bill_date,
-                    total=round2(total), payment_mode=plan.mode, amount_paid=0.0, status="due")
+                    total=round2(total), payment_mode=plan.mode, amount_paid=0.0, status="due", branch_id=branch_id)
     t.db.flush()
     for mode, amount, note in plan.rows:
         t.create(PurchasePayment, bill_id=bill.id, amount=amount, mode=mode, note=note, paid_at=_now())

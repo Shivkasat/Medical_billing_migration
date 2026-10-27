@@ -132,6 +132,7 @@ class StorefrontOrder(Base, TenantMixin):
     rx_acknowledged  = Column(Boolean, nullable=False, default=False)
     rejection_reason = Column(String(300))
     sale_id          = Column(Integer, ForeignKey("sales.id", ondelete="SET NULL"), nullable=True)   # set when converted to a bill
+    branch_id        = Column(Integer, ForeignKey("branches.id", ondelete="SET NULL"), nullable=True, index=True)   # branch chosen on the website (migration 0015)
     created_at       = Column(DateTime(timezone=True), default=_now)
     updated_at       = Column(DateTime(timezone=True), default=_now, onupdate=_now)
 

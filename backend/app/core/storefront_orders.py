@@ -26,11 +26,14 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.config import settings as app_settings
+from app.core import branch_stock as bs
 from app.core import storefront_catalog as cat
+from app.core.branches import ensure_default_branch
 from app.core.storefront_catalog import D
 from app.core.storefront_settings import with_defaults
 from app.core.tenancy import TenantScope
 from app.core.whatsapp_invoice import normalize_phone
+from app.models.branch import Branch
 from app.models.business import Product
 from app.models.platform import Client
 from app.models.storefront import (
@@ -63,6 +66,7 @@ class CartLine(BaseModel):
 class CartIn(BaseModel):
     items: list[CartLine] = Field(min_length=1, max_length=MAX_LINES)
     fulfilment_type: str = "pickup"
+    branch_id: int | None = Field(default=None, gt=0)   # D38: the branch the customer picked on the website (validated server-side)
 
 
 class OrderIn(CartIn):
@@ -93,7 +97,7 @@ def merge_lines(lines: list[CartLine]) -> list[tuple[int, int]]:
 
 # ── pricing ─────────────────────────────────────────────────────────────────
 
-def price_cart(t: TenantScope, s: dict, lines: list[tuple[int, int]], fulfilment: str, *, lock: bool = False) -> dict:
+def price_cart(t: TenantScope, s: dict, lines: list[tuple[int, int]], fulfilment: str, *, lock: bool = False, branch_id: int | None = None) -> dict:
     """Prices a cart from the database. Returns {lines, totals, issues, has_rx}. `issues` lists everything that blocks the order."""
     s = with_defaults(s)
     issues: list[dict] = []
@@ -106,7 +110,7 @@ def price_cart(t: TenantScope, s: dict, lines: list[tuple[int, int]], fulfilment
     q = t.query(Product).filter(Product.id.in_(ids)).order_by(Product.id.asc())
     products = {p.id: p for p in (q.with_for_update().all() if lock else q.all())}
     listing = {r.product_id: r for r in t.query(StorefrontProduct).filter(StorefrontProduct.product_id.in_(ids)).all()}
-    sell = cat.sellable_map(t, ids)
+    sell = cat.sellable_map(t, ids, branch_id)
     offers = cat.active_offers(t) if s["offers_enabled"] else []
 
     out_lines, has_rx = [], False
@@ -202,7 +206,7 @@ def _existing(t: TenantScope, key: str) -> StorefrontOrder | None:
     return t.query(StorefrontOrder).filter_by(idempotency_key=key).first()
 
 
-def place_order(db: Session, client: Client, published: dict, body: OrderIn) -> tuple[StorefrontOrder, bool]:
+def place_order(db: Session, client: Client, published: dict, body: OrderIn, branch_id: int | None = None) -> tuple[StorefrontOrder, bool]:
     """Returns (order, created). created=False means this was a retry of an order that already exists."""
     t = TenantScope(db, client.id)
     s = with_defaults(published)
@@ -226,7 +230,7 @@ def place_order(db: Session, client: Client, published: dict, body: OrderIn) -> 
             db.rollback()
             return dup, False
 
-        priced = price_cart(t, s, lines, body.fulfilment_type, lock=True)
+        priced = price_cart(t, s, lines, body.fulfilment_type, lock=True, branch_id=branch_id)
         if priced["issues"]:
             raise HTTPException(status_code=409, detail=priced["issues"][0]["message"])
         if priced["has_rx"] and not body.rx_acknowledged:
@@ -235,7 +239,7 @@ def place_order(db: Session, client: Client, published: dict, body: OrderIn) -> 
         tt = priced["totals"]
         order = StorefrontOrder(
             client_id=client.id, order_number=_next_order_number(t), idempotency_key=body.idempotency_key,
-            status="placed", fulfilment_type=body.fulfilment_type, source="website",
+            status="placed", fulfilment_type=body.fulfilment_type, source="website", branch_id=branch_id,
             customer_name=body.customer_name.strip(), customer_phone=phone,
             delivery_address=address if body.fulfilment_type == "delivery" else None,
             delivery_pincode=(body.delivery_pincode.strip() or None) if body.fulfilment_type == "delivery" else None,
@@ -315,11 +319,20 @@ def order_events(db: Session, order: StorefrontOrder) -> list[StorefrontOrderEve
     return db.query(StorefrontOrderEvent).filter_by(order_id=order.id, client_id=order.client_id).order_by(StorefrontOrderEvent.id).all()
 
 
+def _branch_public(db: Session, order: StorefrontOrder) -> dict | None:
+    """Pickup / dispatch branch shown to the customer (name, address, phone only)."""
+    if not order.branch_id:
+        return None
+    b = db.query(Branch).filter_by(id=order.branch_id, client_id=order.client_id).first()
+    return {"name": b.name, "address": b.address, "phone": b.phone} if b else None
+
+
 def order_for_customer(db: Session, order: StorefrontOrder) -> dict:
     """Public tracking view. No full phone, no address, no staff names, no internal notes."""
     return {
         "order_number": order.order_number, "status": order.status, "status_label": PUBLIC_LABELS.get(order.status, order.status),
         "fulfilment_type": order.fulfilment_type, "created_at": _iso(order.created_at),
+        "branch": _branch_public(db, order),
         "customer_name": order.customer_name, "phone_masked": _mask_phone(order.customer_phone),
         "rejection_reason": order.rejection_reason if order.status == "rejected" else None,
         "can_cancel": order.status == "placed", "requires_prescription": order.has_rx_items,
@@ -336,15 +349,16 @@ def order_summary(o: StorefrontOrder) -> dict:
     return {
         "id": o.id, "order_number": o.order_number, "status": o.status, "fulfilment_type": o.fulfilment_type, "source": o.source,
         "customer_name": o.customer_name, "customer_phone": o.customer_phone, "grand_total": str(o.grand_total),
-        "has_rx_items": o.has_rx_items, "sale_id": o.sale_id, "created_at": _iso(o.created_at),
+        "has_rx_items": o.has_rx_items, "sale_id": o.sale_id, "created_at": _iso(o.created_at), "branch_id": o.branch_id,
     }
 
 
 def order_detail(db: Session, t: TenantScope, o: StorefrontOrder) -> dict:
     items = order_items(db, o)
-    sell = cat.sellable_map(t, [i.product_id for i in items if i.product_id])
+    ob = o.branch_id or ensure_default_branch(db, t.client_id).id   # D38: stock of the branch the order was placed for
+    sell = cat.sellable_map(t, [i.product_id for i in items if i.product_id], ob)
     reserved_for_this = {i.product_id: i.quantity for i in items if i.product_id}
-    stock = dict(t.query(Product).with_entities(Product.id, Product.stock_qty).filter(Product.id.in_(list(reserved_for_this) or [0])).all())
+    stock = bs.qty_map(db, t.client_id, list(reserved_for_this) or [0], ob)
     active = o.status in ACTIVE_ORDER_STATUSES
     return {
         **order_summary(o),

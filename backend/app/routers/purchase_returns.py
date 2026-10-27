@@ -1,7 +1,11 @@
 """Client purchase returns router — Step 4h (Flask routes.py L1139-L1224)."""
 from datetime import date
+from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Request
+
+from app.core import branch_stock as bs
+from app.core.branches import Scope, assert_branch_access, branch_scope, ensure_default_branch
 from sqlalchemy.orm import Session
 
 from app.core.audit import log_tenant_action
@@ -31,9 +35,12 @@ def _preturn(item: PurchaseReturn) -> dict:
 def list_purchase_returns(
     ctx: ClientContext = Depends(require_permission("purchase.view")),
     t: TenantScope = Depends(get_tenant),
+    scope: Scope = Depends(branch_scope),
 ):
     try:
-        rows = t.query(PurchaseReturn).order_by(PurchaseReturn.id.desc()).all()
+        query = t.query(PurchaseReturn)
+        query = scope.apply(query, PurchaseReturn.branch_id)
+        rows = query.order_by(PurchaseReturn.id.desc()).all()
         return {"success": True, "returns": [_preturn(item) for item in rows]}
     except Exception:
         raise HTTPException(status_code=500, detail="Something went wrong. Please try again.")
@@ -58,6 +65,8 @@ def add_purchase_return(
         batch = t.query(ProductBatch).filter_by(id=int(batch_id)).with_for_update().first()
         if not batch:
             raise HTTPException(status_code=404, detail="Batch not found.")
+        assert_branch_access(db, ctx, batch.branch_id)
+        rb = batch.branch_id or ensure_default_branch(db, t.client_id).id   # D38: the batch's branch loses the units
         if quantity > batch.qty_remaining:
             raise HTTPException(
                 status_code=400,
@@ -80,9 +89,10 @@ def add_purchase_return(
             quantity=quantity, unit_cost=unit_cost, total_value=total_value, reason=reason,
             credit_note_no=(data.get("credit_note_no") or "").strip() or None,
             status="pending", return_date=date.today(), notes=(data.get("notes") or "").strip(),
+            branch_id=rb,
         )
         batch.qty_remaining -= quantity
-        product.stock_qty -= quantity
+        bs.change(db, t.client_id, product, rb, -quantity)
         log_tenant_action(
             db, ctx, request, "purchase.return",
             f"Returned {quantity} x '{product.name}' (batch {batch.batch_no}) to supplier — {reason}",

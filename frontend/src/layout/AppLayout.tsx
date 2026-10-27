@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { NavLink, Outlet, useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { useAuth } from "../auth/AuthContext";
+import { BranchProvider, useBranch } from "../branch/BranchContext";
 import { api } from "../lib/api";
 import { DEFAULT_SHOP_NAME, NAV_BUTTONS, NAV_TABS, SETTINGS_PERMS } from "../lib/nav";
 import { useToast } from "../ui/Toast";
@@ -14,8 +15,18 @@ interface SettingsResponse {
 // Shell of the client portal = legacy navbar (L113-L125) + main tabs (L130-L139) + footer bar (L506).
 // The Settings button opens the Shop Settings modal (Step 8c), like the legacy gear button.
 // Tab / button visibility follows the legacy data-perm rules (lib/nav.ts).
+// D37 / D38: every client screen runs inside the branch context (active branch -> X-Branch-Id header on api calls).
 export default function AppLayout() {
+  return (
+    <BranchProvider>
+      <Shell />
+    </BranchProvider>
+  );
+}
+
+function Shell() {
   const { user, canAny, logout } = useAuth();
+  const { ready, branches, active, isAll, isOwner, setActive } = useBranch();
   const toast = useToast();
   const navigate = useNavigate();
   const [loggingOut, setLoggingOut] = useState(false);
@@ -55,6 +66,22 @@ export default function AppLayout() {
         <div className="container-fluid">
           <span className="navbar-brand h1 mb-0">{shopName}</span>
           <div>
+            {(branches.length > 1 || (isOwner && branches.length > 0)) && (
+              <select
+                className="form-select form-select-sm d-inline-block w-auto me-2"
+                title="Active branch"
+                aria-label="Active branch"
+                value={isAll ? "all" : active?.id ?? ""}
+                onChange={(e) => setActive(e.target.value === "all" ? "all" : Number(e.target.value))}
+              >
+                {isOwner && branches.length > 1 && <option value="all">All branches</option>}
+                {branches.map((b) => (
+                  <option key={b.id} value={b.id}>
+                    {b.name}
+                  </option>
+                ))}
+              </select>
+            )}
             <span className="text-white-50 small me-2 d-none d-md-inline">
               {user?.name} · {user?.role_name}
             </span>
@@ -85,7 +112,12 @@ export default function AppLayout() {
             </li>
           ))}
         </ul>
-        <Outlet />
+        {isAll && (
+          <div className="alert alert-info py-1 px-2 small mb-2">
+            Showing <strong>all branches</strong> together. To bill, add stock or purchase, choose one branch in the top bar.
+          </div>
+        )}
+        {ready ? <Outlet key={isAll ? "all" : active?.id ?? 0} /> : <div className="text-center text-muted py-5">Loading…</div>}
       </div>
 
       {settingsOpen && <SettingsModal onClose={() => setSettingsOpen(false)} />}

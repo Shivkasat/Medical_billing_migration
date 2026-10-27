@@ -17,6 +17,9 @@ from decimal import ROUND_HALF_UP, Decimal
 
 from sqlalchemy import func, or_
 
+from app.core import branch_stock as bs
+from app.core.batches import _in_branch
+from app.core.branches import ensure_default_branch
 from app.core.tenancy import TenantScope
 from app.models.business import Product, ProductBatch
 from app.models.category import ProductCategory
@@ -38,23 +41,35 @@ def like(value: str) -> str:
 
 # ── availability ────────────────────────────────────────────────────────────
 
-def sellable_map(t: TenantScope, product_ids: list[int]) -> dict[int, int]:
+def sellable_map(t: TenantScope, product_ids: list[int], branch_id: int | None = None) -> dict[int, int]:
+    """`branch_id` given (D38) = availability of THAT branch only (its stock, its expired batches, its reservations);
+    None = whole shop (the old behaviour, still used by the owner's preview)."""
     if not product_ids:
         return {}
-    stock = dict(t.query(Product).with_entities(Product.id, Product.stock_qty).filter(Product.id.in_(product_ids)).all())
-    expired = dict(
+    if branch_id is None:
+        stock = dict(t.query(Product).with_entities(Product.id, Product.stock_qty).filter(Product.id.in_(product_ids)).all())
+    else:
+        stock = bs.qty_map(t.db, t.client_id, product_ids, branch_id)
+    exp_q = (
         t.query(ProductBatch).with_entities(ProductBatch.product_id, func.sum(ProductBatch.qty_remaining))
         .filter(ProductBatch.product_id.in_(product_ids), ProductBatch.qty_remaining > 0,
                 ProductBatch.expiry_date.isnot(None), ProductBatch.expiry_date < date.today())
-        .group_by(ProductBatch.product_id).all()
     )
-    reserved = dict(
+    if branch_id is not None:
+        exp_q = exp_q.filter(_in_branch(t, branch_id))
+    expired = dict(exp_q.group_by(ProductBatch.product_id).all())
+    res_q = (
         t.db.query(StorefrontOrderItem.product_id, func.sum(StorefrontOrderItem.quantity))
         .join(StorefrontOrder, StorefrontOrder.id == StorefrontOrderItem.order_id)
         .filter(StorefrontOrderItem.client_id == t.client_id, StorefrontOrder.client_id == t.client_id,
                 StorefrontOrder.status.in_(ACTIVE_ORDER_STATUSES), StorefrontOrderItem.product_id.in_(product_ids))
-        .group_by(StorefrontOrderItem.product_id).all()
     )
+    if branch_id is not None:
+        cond = StorefrontOrder.branch_id == branch_id
+        if ensure_default_branch(t.db, t.client_id).id == branch_id:
+            cond = or_(cond, StorefrontOrder.branch_id.is_(None))
+        res_q = res_q.filter(cond)
+    reserved = dict(res_q.group_by(StorefrontOrderItem.product_id).all())
     return {pid: max(0, int(stock.get(pid) or 0) - int(expired.get(pid) or 0) - int(reserved.get(pid) or 0)) for pid in product_ids}
 
 
@@ -141,11 +156,11 @@ def default_asset_url(asset_id: int) -> str:
     return f"/api/storefront/public/asset/{asset_id}"
 
 
-def product_dicts(t: TenantScope, products: list[Product], settings: dict, offers: list[StorefrontOffer], asset_url=default_asset_url) -> list[dict]:
+def product_dicts(t: TenantScope, products: list[Product], settings: dict, offers: list[StorefrontOffer], asset_url=default_asset_url, branch_id: int | None = None) -> list[dict]:
     if not products:
         return []
     ids = [p.id for p in products]
-    sell = sellable_map(t, ids)
+    sell = sellable_map(t, ids, branch_id)
     meta = {pid: (rx_, img) for pid, rx_, img in t.query(StorefrontProduct).with_entities(
         StorefrontProduct.product_id, StorefrontProduct.requires_prescription, StorefrontProduct.image_asset_id)
         .filter(StorefrontProduct.product_id.in_(ids)).all()}
@@ -170,7 +185,7 @@ def product_dicts(t: TenantScope, products: list[Product], settings: dict, offer
     return out
 
 
-def search_products(t: TenantScope, settings: dict, q: str = "", category: str = "", page: int = 1, asset_url=default_asset_url) -> dict:
+def search_products(t: TenantScope, settings: dict, q: str = "", category: str = "", page: int = 1, asset_url=default_asset_url, branch_id: int | None = None) -> dict:
     query = listed_products_query(t)
     q = (q or "").strip()[:80]
     if q:
@@ -184,7 +199,7 @@ def search_products(t: TenantScope, settings: dict, q: str = "", category: str =
     total = query.count()
     rows = query.order_by(func.lower(Product.name).asc(), Product.id.asc()).offset((page - 1) * PAGE_SIZE).limit(PAGE_SIZE).all()
     offers = active_offers(t) if settings.get("offers_enabled", True) else []
-    return {"products": product_dicts(t, rows, settings, offers, asset_url), "page": page, "page_size": PAGE_SIZE, "total": total}
+    return {"products": product_dicts(t, rows, settings, offers, asset_url, branch_id), "page": page, "page_size": PAGE_SIZE, "total": total}
 
 
 def categories(t: TenantScope, asset_url=default_asset_url) -> list[dict]:
@@ -208,7 +223,7 @@ def categories(t: TenantScope, asset_url=default_asset_url) -> list[dict]:
             for k, name, n in rows if k not in hidden]
 
 
-def home_sections(t: TenantScope, settings: dict, asset_url=default_asset_url) -> dict:
+def home_sections(t: TenantScope, settings: dict, asset_url=default_asset_url, branch_id: int | None = None) -> dict:
     """Rows of the home page: trending (most ordered, topped up with newest), deals (products with a live offer), category rows."""
     offers = active_offers(t) if settings.get("offers_enabled", True) else []
     base = listed_products_query(t)
@@ -225,5 +240,5 @@ def home_sections(t: TenantScope, settings: dict, asset_url=default_asset_url) -
     cat_rows = []
     for c in categories(t, asset_url)[:6]:
         rows = base.filter(func.lower(Product.category) == c["name"].lower()).order_by(func.lower(Product.name)).limit(10).all()
-        cat_rows.append({"name": c["name"], "count": c["count"], "products": product_dicts(t, rows, settings, offers, asset_url)})
-    return {"trending": product_dicts(t, trending, settings, offers, asset_url), "deals": product_dicts(t, deals, settings, offers, asset_url), "category_rows": cat_rows}
+        cat_rows.append({"name": c["name"], "count": c["count"], "products": product_dicts(t, rows, settings, offers, asset_url, branch_id)})
+    return {"trending": product_dicts(t, trending, settings, offers, asset_url, branch_id), "deals": product_dicts(t, deals, settings, offers, asset_url, branch_id), "category_rows": cat_rows}
