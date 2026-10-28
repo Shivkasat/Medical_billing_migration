@@ -13,6 +13,7 @@ from sqlalchemy import case, func
 from sqlalchemy.orm import Session
 
 from app.core.billing import _sale, _spay, round2, sale_paid
+from app.core.branches import Scope, branch_scope
 from app.core.deps import ClientContext, get_tenant, require_client
 from app.core.tenancy import TenantScope
 from app.database import get_db
@@ -28,10 +29,11 @@ def list_customers(
     ctx: ClientContext = Depends(require_client),
     t: TenantScope = Depends(get_tenant),
     db: Session = Depends(get_db),
+    scope: Scope = Depends(branch_scope),   # D40: bills / amounts / dues of the chosen branch only
 ):
     try:
         rows = (
-            db.query(
+            scope.apply(db.query(
                 Sale.customer_name, Sale.customer_phone,
                 func.count(Sale.id).label("total_bills"),
                 func.coalesce(func.sum(Sale.grand_total), 0).label("total_amount"),
@@ -39,7 +41,7 @@ def list_customers(
                     case((Sale.grand_total > 0, Sale.grand_total - func.coalesce(Sale.amount_paid, 0)), else_=0)
                 ), 0).label("total_due"),
             )
-            .filter(Sale.client_id == t.client_id, Sale.customer_name.isnot(None), Sale.customer_name != "")
+            .filter(Sale.client_id == t.client_id, Sale.customer_name.isnot(None), Sale.customer_name != ""), Sale.branch_id)
             .group_by(Sale.customer_phone, Sale.customer_name)
             .order_by(Sale.customer_name.asc())
             .all()
@@ -58,9 +60,10 @@ def customer_ledger(
     phone: str,
     ctx: ClientContext = Depends(require_client),
     t: TenantScope = Depends(get_tenant),
+    scope: Scope = Depends(branch_scope),   # D40
 ):
     try:
-        sales = t.query(Sale).filter_by(customer_phone=phone).order_by(Sale.id.desc()).all()
+        sales = scope.apply(t.query(Sale).filter_by(customer_phone=phone), Sale.branch_id).order_by(Sale.id.desc()).all()
         result = []
         for s in sales:
             pmts = t.query(SalePayment).filter_by(sale_id=s.id).order_by(SalePayment.id.asc()).all()

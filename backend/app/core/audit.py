@@ -18,6 +18,16 @@ def get_client_ip(request: Request) -> str | None:
     return request.client.host if request.client else None
 
 
+def _branch_tag(db: Session, ctx: ClientContext, request: Request) -> int | None:
+    """Branch the action was done in (header `X-Branch-Id`), only if the caller may really use it; else None (untagged)."""
+    raw = (request.headers.get("x-branch-id") or "").strip()
+    if not raw.isdigit():
+        return None
+    from app.core.branches import allowed_branch_ids   # local import: core.branches imports core.deps
+    bid = int(raw)
+    return bid if bid in allowed_branch_ids(db, ctx.user) else None
+
+
 def log_tenant_action(db: Session, ctx: ClientContext, request: Request, action: str, details: str | None = None) -> None:
     """Call after a mutation, e.g. log_tenant_action(db, ctx, request, "product.delete", "Deleted 'X'")."""
     label = ctx.user.name
@@ -26,6 +36,7 @@ def log_tenant_action(db: Session, ctx: ClientContext, request: Request, action:
         label = f"{ctx.user.name} (via Support Mode — Super Admin '{admin_username}')"
 
     db.add(AuditLog(
+        branch_id=_branch_tag(db, ctx, request),
         client_id=ctx.client.id,
         user_id=ctx.user.id,
         user_label=label,

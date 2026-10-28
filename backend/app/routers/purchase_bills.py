@@ -24,7 +24,7 @@ from sqlalchemy.orm import Session
 from app.core.audit import log_tenant_action
 from app.core.billing import _now, round2
 from app.core.body import lenient_json
-from app.core.branches import Scope, branch_scope
+from app.core.branches import Scope, branch_scope, can_access_branch
 from app.core.deps import ClientContext, get_tenant, require_client, require_permission
 from app.core.purchase_bills import EPS, FULL_MODES, balance_of, bill_json, payment_json, refresh_bill
 from app.core.tenancy import TenantScope
@@ -159,7 +159,7 @@ def add_payment(
             raise HTTPException(status_code=400, detail="Invalid payment mode.")
 
         bill = t.query(PurchaseBill).filter_by(id=bid).with_for_update().first()
-        if not bill:
+        if not bill or not can_access_branch(db, ctx, bill.branch_id):   # D40
             raise HTTPException(status_code=404, detail="Purchase bill not found.")
         balance = balance_of(bill)
         if balance <= EPS:

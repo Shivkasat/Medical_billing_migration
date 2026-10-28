@@ -16,6 +16,8 @@ from sqlalchemy.orm import Session
 
 from app.core.audit import log_tenant_action
 from app.core.body import lenient_json
+from app.core.branches import Scope, active_branch, branch_scope, can_access_branch
+from app.models.branch import Branch
 from app.core.deps import ClientContext, get_tenant, require_client, require_permission
 from app.core.tenancy import TenantScope
 from app.database import get_db
@@ -39,9 +41,10 @@ def _draft(r: DraftBill) -> dict:
 def list_drafts(
     ctx: ClientContext = Depends(require_client),
     t: TenantScope = Depends(get_tenant),
+    scope: Scope = Depends(branch_scope),   # D40: held bills belong to the branch they were saved in
 ):
     try:
-        rows = t.query(DraftBill).order_by(DraftBill.id.desc()).all()
+        rows = scope.apply(t.query(DraftBill), DraftBill.branch_id).order_by(DraftBill.id.desc()).all()
         return {"success": True, "drafts": [_draft(r) for r in rows]}
     except Exception:
         raise HTTPException(status_code=500, detail=_GENERIC)
@@ -53,10 +56,12 @@ def save_draft(
     ctx: ClientContext = Depends(require_permission("billing.create")),
     t: TenantScope = Depends(get_tenant),
     db: Session = Depends(get_db),
+    branch: Branch = Depends(active_branch),
 ):
     try:
         d = t.create(
             DraftBill,
+            branch_id=branch.id,
             label=(data.get("label") or "Draft").strip(),
             customer_name=(data.get("customer_name") or "").strip(),
             customer_phone=(data.get("customer_phone") or "").strip(),
@@ -80,7 +85,7 @@ def delete_draft(
 ):
     try:
         d = t.query(DraftBill).filter_by(id=did).first()
-        if d:
+        if d and can_access_branch(db, ctx, d.branch_id):
             db.delete(d)
             log_tenant_action(db, ctx, request, "billing.delete", f"Deleted draft bill (id={did})")   # D20
             db.commit()

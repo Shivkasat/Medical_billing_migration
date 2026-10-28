@@ -14,6 +14,7 @@ Newest id first, **last 200 only** (Flask `.order_by(id.desc()).limit(200)`, no 
 """
 from fastapi import APIRouter, Depends, HTTPException
 
+from app.core.branches import Scope, branch_scope
 from app.core.deps import ClientContext, get_tenant, require_client
 from app.core.tenancy import TenantScope
 from app.models.tenant import AuditLog
@@ -35,8 +36,10 @@ def _log(a: AuditLog) -> dict:
 
 
 @router.get("/audit-logs")
-def list_audit_logs(ctx: ClientContext = Depends(require_client), t: TenantScope = Depends(get_tenant)):
+def list_audit_logs(ctx: ClientContext = Depends(require_client), t: TenantScope = Depends(get_tenant),
+                    scope: Scope = Depends(branch_scope)):
     if not ctx.user.is_owner:
         raise HTTPException(status_code=403, detail="Only the shop owner can view audit logs.")
-    rows = t.query(AuditLog).order_by(AuditLog.id.desc()).limit(AUDIT_LOG_LIMIT).all()
+    # D40: the selector narrows the activity history; untagged rows (older ones, shop-level actions) show for "All" / the default branch
+    rows = scope.apply(t.query(AuditLog), AuditLog.branch_id).order_by(AuditLog.id.desc()).limit(AUDIT_LOG_LIMIT).all()
     return {"success": True, "logs": [_log(a) for a in rows]}

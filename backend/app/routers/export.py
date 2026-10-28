@@ -23,6 +23,7 @@ from datetime import date
 from typing import Optional
 
 from app.core import branch_stock as bs
+from app.core.branches import Scope, branch_scope, sees_every_branch
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from sqlalchemy.orm import Session
 
@@ -53,10 +54,11 @@ def export_sales_csv(
     tz_offset: int = 0,
     ctx: ClientContext = Depends(require_permission("export.use")),
     t: TenantScope = Depends(get_tenant),
+    scope: Scope = Depends(branch_scope),   # D40: the CSV follows the branch selector (staff: only their branches)
 ):
     start, end = sale_date_bounds(date_from, date_to, tz_offset)   # bad range = clean 400 (before the try)
     try:
-        rows = filter_sales_by_bounds(t.query(Sale), Sale, start, end).order_by(Sale.id.asc()).all()
+        rows = scope.apply(filter_sales_by_bounds(t.query(Sale), Sale, start, end), Sale.branch_id).order_by(Sale.id.asc()).all()
         out = io.StringIO()
         w = csv.writer(out)
         w.writerow(["Invoice No", "Date", "Customer", "Phone", "Subtotal", "Discount",
@@ -78,6 +80,8 @@ def backup_export(
     ctx: ClientContext = Depends(require_permission("backup.export")),
     t: TenantScope = Depends(get_tenant),
 ):
+    if not sees_every_branch(t.db, ctx):   # D40: a full backup holds every branch's data
+        raise HTTPException(status_code=403, detail="A full backup covers every branch. Ask the shop owner.")
     try:
         data = {
             "version": 3,
@@ -107,6 +111,8 @@ def backup_import(
     t: TenantScope = Depends(get_tenant),
     db: Session = Depends(get_db),
 ):
+    if not sees_every_branch(db, ctx):   # D40: a restore replaces every branch's data
+        raise HTTPException(status_code=403, detail="A restore replaces every branch. Ask the shop owner.")
     try:
         if not data.get("sales") and not data.get("products"):
             raise HTTPException(status_code=400, detail="Invalid backup file.")

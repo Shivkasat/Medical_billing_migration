@@ -27,6 +27,7 @@ from sqlalchemy.orm import Session
 
 from app.core import whatsapp as wa
 from app.core.audit import log_tenant_action
+from app.core.branches import can_access_branch
 from app.core.body import lenient_json
 from app.core.deps import ClientContext, get_tenant, require_permission
 from app.core.ratelimit import limiter
@@ -223,7 +224,7 @@ def whatsapp_send_invoice(
     db: Session = Depends(get_db),
 ):
     sale = t.query(Sale).filter_by(id=sale_id).first()
-    if not sale:
+    if not sale or not can_access_branch(db, ctx, sale.branch_id):   # D40
         raise HTTPException(status_code=404, detail="Invoice not found.")
     result = send_invoice(db, t, sale)
     if result["sent"]:

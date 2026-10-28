@@ -39,6 +39,7 @@ from app.core import email_provider as ep
 from app.core import email_render as er
 from app.core import reminders as rem
 from app.core.audit import log_tenant_action
+from app.core.branches import can_access_branch
 from app.core.body import lenient_json
 from app.core.deps import ClientContext, get_tenant, require_permission
 from app.core.outstanding import CustomerOutstanding, PendingInvoice
@@ -266,7 +267,7 @@ def _deliver_invoice(db: Session, t: TenantScope, sale: Sale, to: str, retry_of:
 @router.get("/email/invoice-context/{sale_id:int}")
 def invoice_context(sale_id: int, ctx: ClientContext = Depends(require_permission("notifications.invoice_email")), t: TenantScope = Depends(get_tenant)):
     sale = t.query(Sale).filter_by(id=sale_id).first()
-    if not sale:
+    if not sale or not can_access_branch(t.db, ctx, sale.branch_id):   # D40: another branch's bill is "not found" for staff
         raise HTTPException(status_code=404, detail="Invoice not found.")
     ct = t.query(CustomerContact).filter_by(phone=sale.customer_phone).first() if sale.customer_phone else None
     logs = t.query(NotificationLog).filter_by(sale_id=sale.id, kind="invoice").order_by(NotificationLog.id.desc()).limit(5).all()
@@ -283,7 +284,7 @@ def send_invoice_email(sale_id: int, request: Request, data: Any = Depends(lenie
                        t: TenantScope = Depends(get_tenant), db: Session = Depends(get_db)):
     d = _body(data)
     sale = t.query(Sale).filter_by(id=sale_id).first()
-    if not sale:
+    if not sale or not can_access_branch(db, ctx, sale.branch_id):   # D40
         raise HTTPException(status_code=404, detail="Invoice not found.")
     if float(sale.grand_total or 0) <= 0:
         raise HTTPException(status_code=400, detail="Refund bills cannot be emailed.")

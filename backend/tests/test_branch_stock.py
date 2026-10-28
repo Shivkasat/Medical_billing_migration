@@ -43,7 +43,7 @@ def _product(db, c, stock=10, name="Paracetamol"):
 
 def _rows(db, pid):
     db.expire_all()
-    return {r.branch_id: r.qty for r in db.query(BranchStock).filter_by(product_id=pid).all()}
+    return {r.branch_id: r.qty for r in db.query(BranchStock).filter_by(product_id=pid).all() if r.qty}
 
 
 def _balanced(client):

@@ -247,3 +247,4 @@ class AuditLog(Base, TenantMixin):
     details    = Column(Text, nullable=True)
     ip_address = Column(String(64), nullable=True)
     created_at = Column(DateTime(timezone=True), default=_now)
+    branch_id  = Column(Integer, ForeignKey("branches.id", ondelete="SET NULL"), nullable=True, index=True)   # migration 0016; the branch the action was done in

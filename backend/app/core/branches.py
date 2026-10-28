@@ -180,6 +180,21 @@ def optional_branch_id(scope: Scope = Depends(branch_scope)) -> int | None:
     return scope.single
 
 
+def can_access_branch(db: Session, ctx: ClientContext, branch_id: int | None) -> bool:
+    """Owner: always. Others: only their branches (a record with no branch = legacy = allowed)."""
+    if branch_id is None or ctx.user.is_owner:
+        return True
+    return branch_id in allowed_branch_ids(db, ctx.user)
+
+
+def sees_every_branch(db: Session, ctx: ClientContext) -> bool:
+    """True for the owner, and for staff assigned to ALL branches of the shop (always true in a single-branch shop)."""
+    if ctx.user.is_owner:
+        return True
+    total = db.query(Branch.id).filter_by(client_id=ctx.user.client_id).count()
+    return len(allowed_branch_ids(db, ctx.user)) >= max(total, 1)
+
+
 def assert_branch_access(db: Session, ctx: ClientContext, branch_id: int | None) -> None:
     """403 when a non-owner touches a record of a branch they are not assigned to (NULL branch = legacy = allowed)."""
     if branch_id is None or ctx.user.is_owner:

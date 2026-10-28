@@ -39,6 +39,7 @@ from sqlalchemy.orm import Session
 from app.core.audit import log_tenant_action
 from app.core.billing import round2
 from app.core.body import lenient_json
+from app.core.branches import Scope, branch_scope
 from app.core.deps import ClientContext, get_tenant, require_client, require_permission
 from app.core.tenancy import TenantScope
 from app.database import get_db
@@ -100,6 +101,7 @@ def merged_customers(
     ctx: ClientContext = Depends(require_client),
     t: TenantScope = Depends(get_tenant),
     db: Session = Depends(get_db),
+    scope: Scope = Depends(branch_scope),   # D40: the customer list is shared; bills / amount / due follow the chosen branch
 ):
     try:
         saved = t.query(Customer).all()
@@ -108,25 +110,25 @@ def merged_customers(
         # per phone, ALL bills with that phone (same sums as the ledger) - used for saved customers
         by_phone = {
             r.customer_phone: r
-            for r in db.query(
+            for r in scope.apply(db.query(
                 Sale.customer_phone,
                 func.count(Sale.id).label("total_bills"),
                 func.coalesce(func.sum(Sale.grand_total), 0).label("total_amount"),
                 _due_expr().label("total_due"),
             )
-            .filter(Sale.client_id == t.client_id, Sale.customer_phone.isnot(None), Sale.customer_phone != "")
+            .filter(Sale.client_id == t.client_id, Sale.customer_phone.isnot(None), Sale.customer_phone != ""), Sale.branch_id)
             .group_by(Sale.customer_phone)
             .all()
         }
         # bill-made customers: exactly the rows of GET /api/customers
         bill_rows = (
-            db.query(
+            scope.apply(db.query(
                 Sale.customer_name, Sale.customer_phone,
                 func.count(Sale.id).label("total_bills"),
                 func.coalesce(func.sum(Sale.grand_total), 0).label("total_amount"),
                 _due_expr().label("total_due"),
             )
-            .filter(Sale.client_id == t.client_id, Sale.customer_name.isnot(None), Sale.customer_name != "")
+            .filter(Sale.client_id == t.client_id, Sale.customer_name.isnot(None), Sale.customer_name != ""), Sale.branch_id)
             .group_by(Sale.customer_phone, Sale.customer_name)
             .all()
         )

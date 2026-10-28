@@ -15,6 +15,7 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.core.audit import log_tenant_action
+from app.core.branches import can_access_branch
 from app.core.billing import _now, _spay, round2, sale_paid
 from app.core.body import lenient_json
 from app.core.deps import ClientContext, get_tenant, require_client, require_permission
@@ -35,7 +36,7 @@ def get_sale_payments(
 ):
     try:
         sale = t.query(Sale).filter_by(id=sid).first()
-        if not sale:
+        if not sale or not can_access_branch(t.db, ctx, sale.branch_id):   # D40: a bill of another branch is "not found" for staff
             raise HTTPException(status_code=404, detail="Sale not found.")
         payments = t.query(SalePayment).filter_by(sale_id=sid).order_by(SalePayment.id.asc()).all()
         paid = sale_paid(sale, sum(p.amount for p in payments))
@@ -62,7 +63,7 @@ def add_sale_payment(
             raise HTTPException(status_code=400, detail="Amount must be > 0.")
 
         sale = t.query(Sale).filter_by(id=sid).with_for_update().first()
-        if not sale:
+        if not sale or not can_access_branch(db, ctx, sale.branch_id):
             raise HTTPException(status_code=404, detail="Sale not found.")
 
         t.create(

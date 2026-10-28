@@ -363,3 +363,4 @@ class DraftBill(Base, TenantMixin):
     items_json     = Column(Text, default="[]")
     notes          = Column(Text)
     created_at     = Column(DateTime(timezone=True), default=_now)
+    branch_id      = Column(Integer, ForeignKey("branches.id", ondelete="SET NULL"), nullable=True, index=True)   # migration 0016
