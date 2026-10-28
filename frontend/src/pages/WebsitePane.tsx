@@ -9,7 +9,7 @@ import type { Route, StoreSettings } from "../storefront/types";
 import { shrinkImage } from "../lib/image";
 import { useToast } from "../ui/Toast";
 
-// Config -> "Website": the website builder. API: routers/storefront_admin.py. View = settings.view, change = settings.edit.
+// Config -> "Website": the website builder. API: routers/storefront_admin.py. View = website.view, change = website.edit.
 // Editing works on a DRAFT; nothing is public until Publish. The live preview shows unsaved form values (read-only, no ordering).
 const CatalogPane = lazy(() => import("./WebsiteCatalogPane"));
 const CategoriesTab = lazy(() => import("./WebsiteCategoriesPane"));

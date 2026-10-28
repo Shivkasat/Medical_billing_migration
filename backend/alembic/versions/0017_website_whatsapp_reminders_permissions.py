@@ -4,7 +4,7 @@ Revision ID: 0017
 Revises: 0016
 Create Date: 2026-10-28
 
-Data-only. Adds website.* and whatsapp.* permission rows and re-words the notifications.* rows (module "Reminders").
+Data-only. Adds website.* and whatsapp.* permission rows (and notifications.* if an old install lacks them) and re-words the notifications.* rows (module "Reminders").
 Nobody loses access: every role that held the old code (settings.view/edit, billing.view/create) gets the matching
 new code, copied ONLY for rows created by this revision (re-running does nothing; later un-ticks are respected).
 Downgrade removes the new rows and restores the old wording; access then falls back to the old codes, which remain.
@@ -39,6 +39,12 @@ _REWORD = (   # code, new module, new label, old module, old label
 
 def upgrade() -> None:
     bind = op.get_bind()
+    # Installs seeded before the email-reminder feature have no notifications.* rows at all: create them (nobody held
+    # them, so nobody is granted them - the owner ticks them in the role editor). Existing rows are only re-worded below.
+    for code, module, label, _om, _ol in _REWORD:
+        if not bind.execute(sa.text('SELECT 1 FROM permissions WHERE code = :c'), {'c': code}).first():
+            bind.execute(sa.text('INSERT INTO permissions (code, module, label) VALUES (:c, :m, :l)'),
+                         {'c': code, 'm': module, 'l': label})
     for code, module, label, src in _NEW:
         if bind.execute(sa.text('SELECT 1 FROM permissions WHERE code = :c'), {'c': code}).first():
             continue

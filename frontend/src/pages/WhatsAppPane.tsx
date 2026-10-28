@@ -7,7 +7,7 @@ import Field from "../ui/Field";
 import { useToast } from "../ui/Toast";
 
 // Config section, "WhatsApp" pill (NEW screen). API: routers/whatsapp.py (GET / PUT / DELETE /api/whatsapp/settings, GET /api/whatsapp/activity).
-// View = settings.view, change / disconnect = settings.edit. The access token is write-only: the server never sends it back (only the last 4 characters).
+// View = whatsapp.view, change / disconnect = whatsapp.edit. The access token is write-only: the server never sends it back (only the last 4 characters).
 interface Connection {
   configured: boolean;
   phone_number_id: string;

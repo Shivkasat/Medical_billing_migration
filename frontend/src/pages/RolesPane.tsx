@@ -28,28 +28,28 @@ interface Grid {
 
 // One card of the permission grid: header checkbox ("Select all", tri-state, derived from the children) + child checkboxes.
 function ModuleCard({
-  module,
+  mod,
   checked,
   onToggleCode,
   onToggleModule,
 }: {
-  module: GridModule;
+  mod: GridModule;
   checked: ReadonlySet<string>;
   onToggleCode: (code: string, on: boolean) => void;
   onToggleModule: (codes: string[], on: boolean) => void;
 }) {
-  const codes = module.permissions.map((p) => p.code);
+  const codes = mod.permissions.map((p) => p.code);
   const { state, selected, total } = summarizeModule(codes, checked);
   const parentRef = useRef<HTMLInputElement>(null);
   useEffect(() => {
     if (parentRef.current) parentRef.current.indeterminate = state === "some"; // not an HTML attribute — DOM property only
   }, [state]);
-  const parentId = `perm-module-${module.module.replace(/\s+/g, "-")}`;
+  const parentId = `perm-module-${mod.module.replace(/\s+/g, "-")}`;
 
   return (
     <div className="card-s perm-module p-3 h-100">
       <div className="d-flex align-items-center justify-content-between gap-2 mb-2">
-        <h6 className="fw-bold mb-0">{module.module}</h6>
+        <h6 className="fw-bold mb-0">{mod.module}</h6>
         <span className="text-muted small">
           {selected} of {total} selected
         </span>
@@ -68,7 +68,7 @@ function ModuleCard({
           Select all
         </label>
       </div>
-      {module.permissions.map((p) => (
+      {mod.permissions.map((p) => (
         <div className="form-check perm-check" key={p.code}>
           <input
             className="form-check-input"
@@ -306,7 +306,7 @@ export default function RolesPane() {
             <div className="row g-3">
               {grid.data.modules.map((m) => (
                 <div className="col-md-6 col-lg-4" key={m.module}>
-                  <ModuleCard module={m} checked={grid.checked} onToggleCode={toggleCode} onToggleModule={toggleModule} />
+                  <ModuleCard mod={m} checked={grid.checked} onToggleCode={toggleCode} onToggleModule={toggleModule} />
                 </div>
               ))}
             </div>

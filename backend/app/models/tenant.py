@@ -134,6 +134,9 @@ class Permission(Base):
         """
         Idempotent sync of the permission catalog (PERMISSION_CATALOG):
           * inserts codes that are missing (one bulk query, no per-row round-trips);
+          * re-words module / label of the codes listed in LABEL_OVERRIDES (code never changes);
+          * when a code is created for the first time and COPY_GRANTS_FROM names an old code, copies the old code's role
+            assignments to it once, so nobody loses access (website.* / whatsapp.* used to be settings.*);
           * deletes RETIRED_PERMISSION_CODES together with their role_permissions rows (they are enforced nowhere, so no
             access changes); every other row and every other role assignment is left untouched.
         FastAPI port: takes the SQLAlchemy Session explicitly (no Flask-SQLAlchemy `db.session`).
