@@ -1,18 +1,17 @@
-feat(reports): Profit Analytics - date filter, KPI cards, charts, product table filters / paging / CSV, previous-period compare
+feat(website): Custom Website Manager phase 1 - Super Admin frontend ZIP upload, secure inspection, versions
 
-Audit of the old Profit report
-- no date filter (all history); refund rows ADDED quantity + cost in the product table; product revenue ignored the bill discount
+Audit (CUSTOM_WEBSITE_MANAGER.md)
+- the Website Builder storefront already serves live products, prices, stock, offers, branches, cart and orders through /api/storefront/public/*; nothing existed for ZIP upload, inspection or versions
+- gaps G1-G4 built here; G5 deployment pipeline, G6 extra presentation settings, G9 content gaps documented, not built
 
 Backend
-- core/profit_report.py: one set of definitions for KPIs, charts, comparison, insights and the product table
-  (net revenue = subtotal - discount, gross profit = stored profit, COGS = revenue - profit, refunds signed -1, bill discount shared pro-rata)
-- GET /api/reports/profit: date_from / date_to / tz_offset (same local-day rule as Sales History), compare_from / compare_to,
-  search / sort / loss-profit filter / category / page; old response keys kept; bad input = clean 400; tenant scoped
-- GET /api/reports/profit/export: CSV of all rows matching the table filters (formula-safe, UTF-8 BOM)
-- migration 0013: indexes sales(client_id, sale_date) and sale_items(sale_id) only
+- models/website.py + migration 0020 (additive): website_versions, website_packages - frontend packages only, no business data
+- core/website_zip.py: in-memory inspection (nothing extracted or run): signature / size / file-count / ratio caps, real byte count per member, path traversal / symlink / encrypted / duplicate / nested archive / executable / secret / .git / node_modules checks, web-type allow-list, type detection (built static, static site, Vite React source), advisory warnings
+- routers/website_manager.py: /api/superadmin/clients/{id}/website - overview, upload (raw ZIP body), report, download, select, delete; super admin only (403 before 404), client + version id in every query, audit rows
+- select only records intent: deployment_status stays not_deployed, nothing is live; a refused upload is kept as a report-only row and never touches the current version
 
 Frontend
-- Reports -> Profit: period select (Today ... All Time, Custom + Apply / Reset), active period label, KPI cards, SVG charts,
-  insights, product table with search / sort / filters / pagination / CSV, Compare with Previous Period
+- superadmin/SaWebsiteCard.tsx on the client detail page; lib/api.ts uploadFile
 
-Labelled Gross Profit (no operating expenses are tracked). No branch filter (no branches in the data model).
+Tests
+- tests/test_website_manager.py (+test_models.py 2 tables)

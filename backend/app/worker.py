@@ -13,7 +13,7 @@ import signal
 import sys
 import threading
 
-from app.core import reminders
+from app.core import reminders, website_build
 from app.database import SessionLocal
 
 logger = logging.getLogger("billing.worker")
@@ -37,6 +37,12 @@ def main(argv: list[str]) -> int:
                 logger.info("tick: %s", result)
         except Exception:
             logger.exception("worker pass failed; will retry")
+        try:   # Custom Website Manager: process queued website ZIPs (separate try: a reminder failure must not stall it, and vice versa)
+            built = website_build.tick(SessionLocal)
+            if any(built.values()):
+                logger.info("website builds: %s", built)
+        except Exception:
+            logger.exception("website build pass failed; will retry")
         if once:
             break
         stop.wait(INTERVAL_SECONDS)

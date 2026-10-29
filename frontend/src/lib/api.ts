@@ -12,6 +12,8 @@ import { NO_BRANCH_HEADER, getActiveBranchId } from "./branch";
 
 export class ApiError extends Error {
   status: number;
+  /** Parsed JSON body of a failed answer, when there was one (see uploadFile). */
+  body?: unknown;
   constructor(message: string, status: number) {
     super(message);
     this.name = "ApiError";
@@ -81,6 +83,34 @@ export const api = {
   put: <T>(path: string, body?: JsonBody) => request<T>("PUT", path, body),
   delete: <T>(path: string) => request<T>("DELETE", path),
 };
+
+/**
+ * Upload one file as the raw request body (used by the Super Admin Custom Website Manager: a .zip is sent as-is, not as base64 JSON).
+ * Same CSRF + cookie handling as `request`. A non-2xx answer throws ApiError; the parsed JSON body is on `ApiError.body` so the screen
+ * can show a refused upload's report (the server answers 422 with {success:false, error, version}).
+ */
+export async function uploadFile<T>(path: string, file: Blob): Promise<T> {
+  await ensureCsrfCookie();
+  const headers: Record<string, string> = { Accept: "application/json", "Content-Type": file.type || "application/octet-stream" };
+  const csrf = getCookie("csrf_token");
+  if (csrf) headers["X-CSRF-Token"] = csrf;
+  const res = await fetch(path, { method: "POST", headers, credentials: "include", body: file });
+  const text = await res.text();
+  let data: ({ success?: boolean; error?: string } & Record<string, unknown>) | null = null;
+  if (text) {
+    try {
+      data = JSON.parse(text);
+    } catch {
+      /* non-JSON response (e.g. proxy error page) */
+    }
+  }
+  if (!res.ok || data?.success === false) {
+    const err = new ApiError(data?.error ?? (res.status === 413 ? "The file is too large." : `Request failed (${res.status})`), res.status);
+    err.body = data;
+    throw err;
+  }
+  return data as T;
+}
 
 /** Message to show in a toast for any caught error (legacy api(): `data.error || "Request failed."`). */
 export function errorMessage(err: unknown): string {

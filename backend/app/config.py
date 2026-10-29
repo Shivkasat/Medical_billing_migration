@@ -100,6 +100,12 @@ class Settings:
     email_bulk_confirm_threshold: int = 25        # a campaign to more customers than this needs an explicit confirmation
     resend_webhook_secret: str = ""               # Resend -> Webhooks -> signing secret (whsec_...); blank = webhook rejected
     public_base_url: str = ""                     # e.g. https://app.example.com ; used for the unsubscribe link in emails
+    # Custom Website Manager - serving published uploaded sites (core/site_gateway.py). OFF unless WEBSITE_SERVING_ENABLED=true.
+    website_serving_enabled: bool = False         # kill switch: false = every host keeps getting the built-in storefront / app
+    website_max_served_bytes: int = 50 * 1024 * 1024   # cap on the served files of one built version
+    website_host_cache_seconds: float = 3.0       # host -> published version lookup cache (publish / rollback is visible within this)
+    website_verify_base_url: str = ""             # LOCAL TESTING ONLY: send the verify probe here (e.g. http://127.0.0.1:8000) with the shop Host header
+    website_verify_allow_private: bool = False    # let the verify probe reach private / loopback addresses (development only)
 
 
 def _csv(name: str, default: tuple) -> tuple:
@@ -164,6 +170,11 @@ def _load() -> Settings:
         email_bulk_confirm_threshold=int(os.environ.get("EMAIL_BULK_CONFIRM_THRESHOLD", "25")),
         resend_webhook_secret=os.environ.get("RESEND_WEBHOOK_SECRET", "").strip(),
         public_base_url=os.environ.get("PUBLIC_BASE_URL", "").strip().rstrip("/"),
+        website_serving_enabled=os.environ.get("WEBSITE_SERVING_ENABLED", "").strip().lower() in ("1", "true", "yes"),
+        website_max_served_bytes=int(float(os.environ.get("WEBSITE_MAX_SERVED_MB", "50")) * 1024 * 1024),
+        website_host_cache_seconds=float(os.environ.get("WEBSITE_HOST_CACHE_SECONDS", "3")),
+        website_verify_base_url=os.environ.get("WEBSITE_VERIFY_BASE_URL", "").strip().rstrip("/"),
+        website_verify_allow_private=debug and os.environ.get("WEBSITE_VERIFY_ALLOW_PRIVATE", "").strip().lower() in ("1", "true", "yes"),
     )
 
 

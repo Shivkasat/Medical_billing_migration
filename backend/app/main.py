@@ -37,6 +37,7 @@ from app.config import BASE_DIR, settings
 from app.core.csrf import csrf_middleware
 from app.core.ratelimit import limiter, rate_limit_handler
 from app.core.session import session_middleware
+from app.core.site_gateway import CustomSiteGateway
 from app.core.spa import mount_frontend
 from app.database import get_db
 from app.routers import audit_logs as audit_logs_router
@@ -75,6 +76,8 @@ from app.routers import notifications as notifications_router
 from app.routers import storefront_admin as storefront_admin_router
 from app.routers import storefront_public as storefront_public_router
 from app.routers import storefront_superadmin as storefront_superadmin_router
+from app.routers import website_manager as website_manager_router
+from app.routers import website_publish as website_publish_router
 
 logger = logging.getLogger("billing")
 
@@ -185,6 +188,10 @@ def create_app(frontend_dist: Optional[Path] = None) -> FastAPI:
         response.headers["Content-Security-Policy"] = _CSP_DOCS if docs else _CSP
         return response
 
+    # Custom Website Manager: serves a shop host's PUBLISHED uploaded site. Added LAST = outermost, so it answers before the /assets mount
+    # and the SPA fallback; /api, /healthz and every host without a verified, ready publication pass straight through. Off by default.
+    app.add_middleware(CustomSiteGateway)
+
 
     # ── Error contract: every error is {"success": false, "error": "<message>"} ──
     # The existing frontend JS already expects exactly this shape.
@@ -263,6 +270,8 @@ def create_app(frontend_dist: Optional[Path] = None) -> FastAPI:
     app.include_router(storefront_admin_router.router)   # Website builder (owner) — /api/storefront/admin/*
     app.include_router(storefront_public_router.router)   # Website builder (public, hostname-resolved) — /api/storefront/public/*
     app.include_router(storefront_superadmin_router.router)   # Custom-domain activation — /api/superadmin/storefront/*
+    app.include_router(website_manager_router.router)   # Custom Website Manager (frontend ZIP versions) — /api/superadmin/clients/{id}/website/*
+    app.include_router(website_publish_router.router)   # Custom Website Manager release 1 (build / publish / rollback / verify) — same prefix
     app.include_router(superadmin_router.router)   # Steps 6b-1 + 6b-2 — /api/superadmin/* (Super Admin portal, sa_session cookie)
 
 

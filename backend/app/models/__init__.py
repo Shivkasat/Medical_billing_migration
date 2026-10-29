@@ -22,3 +22,5 @@ from app.models.branch import Branch, UserBranch, BranchStock, StockTransfer  # 
 from app.models.notifications import (  # noqa: F401
     CustomerContact, NotificationLog, ReminderSettings, ReminderRule, ReminderCampaign, ReminderRecipient,
 )
+from app.models.website import WebsiteVersion, WebsitePackage  # noqa: F401
+from app.models.website_publish import WebsiteBuild, WebsiteFile, WebsitePublication, WebsitePublishEvent  # noqa: F401
