@@ -94,3 +94,23 @@ Host from the Host header only; tenant id never from the URL / body; custom-site
 
 ### Not done / remaining blockers
 Build sandbox for source projects; wildcard DNS / TLS / reverse proxy (any CDN or proxy cache key MUST include the Host, because every site shares `/assets/*` and `/_next/*`); Postgres run of migrations 0020 / 0021; rate limiting of static requests (they bypass SlowAPI - use the proxy / CDN); purge of old processed versions; a Super Admin card browser test (the card builds and type-checks, but was not clicked through).
+
+## 7. Release 1.1: upload a SOURCE project, the server builds it
+
+A Super Admin can now upload the project source (Next.js static export, or Vite) instead of a built `out/` / `dist/` folder.
+
+* **Validator** (`core/website_zip.py`): a package.json that depends on `next` is classified `next_source` (checked before Vite). It is refused unless
+  `next.config.*` sets `output: "export"`, an `app/` or `pages/` folder exists, and the `build` script is exactly `next build` (or `vite build`).
+  Custom build commands are refused (`BUILD_SCRIPT_OK`).
+* **Runner** (`core/website_sandbox.py`, called by the worker only): OFF by default. `WEBSITE_BUILD_RUNNER=local` turns it on. It extracts the inspected archive
+  into a temp dir, installs with `--ignore-scripts` (pnpm `--frozen-lockfile` / `npm ci`), then runs `<pm> run build` as an unprivileged user (`nobody` when the
+  worker is root), in its own process group, with timeouts (300 s install + 300 s build), CPU / file-size / process limits, a scrubbed environment
+  (no DATABASE_URL / SECRET_KEY; only proxy / CA settings reach the install step) and an empty network namespace for the build step when the OS allows it
+  (the build note says "network isolated" or "NOT isolated").
+* **Output is untrusted**: `out/` (or `dist/`) is zipped and passes the SAME inspector + static processing as an uploaded built ZIP before anything is stored.
+* UI: source versions show "Build & process"; a failed build shows the compiler error in the card.
+* **Limits / honest status**: running a project's build executes the project's config code (next.config / plugins). Local mode is for development and trusted tenants.
+  For production run the worker's build step in a container / microVM that has no access to the database or application files. Verified locally only
+  (single Linux host, SQLite, pnpm 10 with the project's packageManager pin).
+* AI prompt for generating compatible storefronts: `STOREFRONT_AI_PROMPT.md`.
+* **Windows**: the module imports on Windows (no `pwd` / `resource` needed) and builds source projects, but WITHOUT privilege drop, resource limits or network isolation (the build note says "NOT isolated"). Fine for your own machine, not for untrusted tenants. Windows path was simulated on Linux only, not run on a real Windows host.

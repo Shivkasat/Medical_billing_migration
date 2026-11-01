@@ -114,6 +114,8 @@ def make_variant(src_zip: bytes, title_suffix: str) -> bytes:
             data = zin.read(info)
             if info.filename.endswith(".html"):
                 data = data.replace(b"<title>ShivBilling Pharmacy</title>", f"<title>ShivBilling Pharmacy {title_suffix}</title>".encode())
+            elif info.filename.endswith("layout.tsx"):      # source ZIP (Next.js): the title lives in the metadata
+                data = data.replace(b'title: "ShivBilling Pharmacy",', f'title: "ShivBilling Pharmacy {title_suffix}",'.encode())
             zout.writestr(info.filename, data)
     return out.getvalue()
 
@@ -132,6 +134,7 @@ def title_of(html: str) -> str:
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--zip", required=True, help="the uploadable static export (contents of Next.js out/)")
+    ap.add_argument("--source", action="store_true", help="--zip is a Next.js / Vite SOURCE project: the worker builds it (WEBSITE_BUILD_RUNNER=local)")
     ap.add_argument("--frontend-dist", default=str(BACKEND.parent / "frontend" / "dist"), help="built-in React build (the fallback)")
     ap.add_argument("--browser", action="store_true", help="also load the site in Chromium (needs: pip install playwright && playwright install chromium)")
     ap.add_argument("--shots", default="", help="folder for browser screenshots")
@@ -147,7 +150,7 @@ def main() -> int:
     env = {k: v for k, v in os.environ.items() if k not in ("DATABASE_URL", "SECRET_KEY", "APP_ENV", "FLASK_ENV", "REDIS_URL")}
     env.update(APP_ENV="development", SECRET_KEY=secrets.token_hex(16), DATABASE_URL=f"sqlite:///{(tmp / 'e2e.db').as_posix()}", SENTRY_DSN="",
                STOREFRONT_BASE_DOMAIN="lvh.me", WEBSITE_SERVING_ENABLED="true", WEBSITE_VERIFY_BASE_URL=base, WEBSITE_HOST_CACHE_SECONDS="0",
-               FRONTEND_DIST=args.frontend_dist, PYTHONPATH=str(BACKEND), NO_PROXY="127.0.0.1,localhost,.lvh.me", no_proxy="127.0.0.1,localhost,.lvh.me")
+               FRONTEND_DIST=args.frontend_dist, WEBSITE_BUILD_RUNNER=("local" if args.source else "off"), PYTHONPATH=str(BACKEND), NO_PROXY="127.0.0.1,localhost,.lvh.me", no_proxy="127.0.0.1,localhost,.lvh.me")
     rec, server = Recorder(), None
     print(f"temp dir: {tmp}\nserver:   {base}\n")
 
@@ -206,7 +209,7 @@ def main() -> int:
         u1 = upload(1, zip_v1, "v1 original")
         v1 = u1.json().get("version", {})
         rec.check("upload storefront ZIP for shop1 -> validated (existing validator)", u1.status_code == 200 and v1.get("status") == "validated"
-                  and v1.get("detected_type") == "static_site", u1.text[:200])
+                  and v1.get("detected_type") == ("next_source" if args.source else "static_site"), u1.text[:200])
         v2 = upload(1, zip_v2, "v2 title change").json()["version"]
         u_bad = upload(1, b"PK\x03\x04 not really a zip" + b"0" * 40, "bad")
         rec.check("a broken ZIP is refused (422) and changes nothing live", u_bad.status_code == 422)

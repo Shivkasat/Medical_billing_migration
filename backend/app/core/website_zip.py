@@ -39,7 +39,12 @@ MAX_RATIO = 200                              # uncompressed / compressed, only j
 SCAN_BYTES = 2 * 1024 * 1024                 # text kept per file for the advisory scans
 MAX_REPORTED = 40                            # errors / warnings kept in the report
 
-DETECTED_TYPES = ("built_static", "static_site", "react_vite_source")
+DETECTED_TYPES = ("built_static", "static_site", "react_vite_source", "next_source")
+
+# The ONLY build commands a source project may declare. The build runner executes `<package manager> run build`, so the script itself
+# must be a plain framework build, not an arbitrary shell line.
+BUILD_SCRIPT_OK = re.compile(r"^(next build( --(turbopack|webpack))?|vite build|tsc( -b| --noEmit)? && vite build)$")
+_NEXT_EXPORT = re.compile(r"""output\s*:\s*["']export["']""")
 
 ALLOWED_EXT = {
     ".html", ".htm", ".css", ".js", ".mjs", ".cjs", ".json", ".map", ".txt", ".md", ".xml", ".webmanifest",
@@ -280,6 +285,9 @@ def _classify(r: Inspection, paths: set[str], texts: dict[str, str]) -> None:
             if isinstance(pkg.get(key), dict):
                 deps.update(pkg[key])
         scripts = pkg.get("scripts") if isinstance(pkg.get("scripts"), dict) else {}
+        if "next" in deps:
+            _classify_next(r, paths, texts, pkg, deps, scripts)
+            return
         if "vite" not in deps:
             r.err("package.json found but it is not a Vite project. Supported: Vite React source, built static output, or plain HTML/CSS/JS.")
             return
@@ -312,6 +320,26 @@ def _classify(r: Inspection, paths: set[str], texts: dict[str, str]) -> None:
     built = re.search(r"""<script[^>]+type=["']module["'][^>]+src=["']/?assets/""", html, re.I) or \
         re.search(r"""<script[^>]+src=["']/?assets/[^"']+-[A-Za-z0-9_-]{6,}\.m?js""", html, re.I)
     r.detected_type = "built_static" if built else "static_site"
+
+
+def _classify_next(r: Inspection, paths: set[str], texts: dict[str, str], pkg: dict, deps: dict, scripts: dict) -> None:
+    """A Next.js project is accepted as SOURCE only when it is a static export (no Node server is ever run for a published site)."""
+    r.detected_type = "next_source"
+    r.entry = "package.json"
+    build = str(scripts.get("build") or "").strip()
+    r.package = {"name": str(pkg.get("name") or "")[:80], "framework": "next", "has_react": "react" in deps, "build_script": build[:120]}
+    if not build:
+        r.err('package.json has no "build" script.')
+    elif not BUILD_SCRIPT_OK.match(build):
+        r.err(f'The "build" script must be exactly `next build` (found `{build[:60]}`). Custom build commands are not run.')
+    cfg = next((p for p in ("next.config.ts", "next.config.mjs", "next.config.js", "next.config.cjs") if p in paths), None)
+    if cfg is None or not _NEXT_EXPORT.search(texts.get(cfg, "")):
+        r.err('A Next.js site must be a static export: next.config must set `output: "export"` (there is no Node server for published sites).')
+    if not any(p.startswith(("app/", "src/app/", "pages/", "src/pages/")) for p in paths):
+        r.err("A Next.js project needs an app/ (or pages/) folder.")
+    for hook in ("preinstall", "install", "postinstall", "prepare"):
+        if hook in scripts:
+            r.warn(f'package.json has a "{hook}" script. Dependencies are installed with scripts disabled; this script will not be run.')
 
 
 def _advisory_scans(r: Inspection, texts: dict[str, str]) -> None:

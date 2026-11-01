@@ -31,6 +31,7 @@ from posixpath import basename, splitext
 from sqlalchemy.orm import Session
 
 from app.config import settings
+from app.core import website_sandbox as sandbox
 from app.core import website_zip as wz
 from app.core.spa import _PINNED_MIME_TYPES
 from app.models.website import WebsitePackage, WebsiteVersion
@@ -39,10 +40,10 @@ from app.models.website_publish import WebsiteBuild, WebsiteFile
 logger = logging.getLogger("billing.website")
 
 PROCESSABLE_TYPES = ("built_static", "static_site")
-STALE_MINUTES = 10
+STALE_MINUTES = 15   # must stay above sandbox.INSTALL_TIMEOUT + BUILD_TIMEOUT
 MAX_ATTEMPTS = 3
-SOURCE_NEEDS_BUILD = ("This is a source project. Building source projects needs a build sandbox, which is not available in this release. "
-                      "Build it yourself and upload the exported static output (for Next.js: `output: 'export'`, upload the `out/` folder; for Vite: `dist/`).")
+SOURCE_NEEDS_BUILD = ("This is a source project and the build runner is switched off on this server (WEBSITE_BUILD_RUNNER=local enables it for "
+                      "development). Alternatively build it yourself and upload the exported static output (Next.js `out/`, Vite `dist/`).")
 
 # What may be SERVED (a subset of what the inspector lets through: source files, source maps, lock files and docs stay out).
 CONTENT_TYPES = dict(_PINNED_MIME_TYPES)
@@ -191,7 +192,21 @@ def process_build(session_factory, build_id: int) -> str:
             insp = wz.inspect_zip(raw)
             if not insp.ok:
                 raise BuildFailure("The ZIP no longer passes inspection: " + " ".join(insp.errors[:3]))
-            if insp.detected_type not in PROCESSABLE_TYPES:
+            note = None
+            if insp.detected_type in sandbox.SOURCE_TYPES:
+                if not sandbox.runner_enabled():
+                    raise BuildFailure(SOURCE_NEEDS_BUILD, status="build_unavailable")
+                try:
+                    raw, note = sandbox.build_source(raw, insp)
+                except sandbox.SandboxError as e:
+                    raise BuildFailure(str(e))
+                # the build OUTPUT is untrusted: it goes through the very same inspector as an uploaded static ZIP
+                insp = wz.inspect_zip(raw)
+                if not insp.ok:
+                    raise BuildFailure("The build output was refused: " + " ".join(insp.errors[:3]))
+                if insp.detected_type not in PROCESSABLE_TYPES:
+                    raise BuildFailure("The build output is not a static site.")
+            elif insp.detected_type not in PROCESSABLE_TYPES:
                 raise BuildFailure(SOURCE_NEEDS_BUILD, status="build_unavailable")
             files, skipped = _extract(raw, insp)
 
@@ -206,7 +221,8 @@ def process_build(session_factory, build_id: int) -> str:
                 pairs.append((path, sha))
                 total += len(data)
             build.file_count, build.total_bytes, build.manifest_sha256 = len(files), total, manifest_hash(pairs)
-            build.status, build.error, build.finished_at = "ready", (f"{skipped} source / non-web file(s) were not published." if skipped else None), _now()
+            msg = " ".join(x for x in (note, f"{skipped} source / non-web file(s) were not published." if skipped else None) if x)
+            build.status, build.error, build.finished_at = "ready", (msg[:900] or None), _now()
             db.commit()
             return "ready"
         except BuildFailure as e:

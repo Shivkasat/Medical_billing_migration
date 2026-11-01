@@ -64,13 +64,13 @@ def test_build_endpoint_rules(admin, db, serving):
     assert api.build(999999).status_code == 404
 
 
-def test_source_projects_are_not_built_in_this_release(admin, db, serving):
+def test_source_projects_are_not_built_while_the_runner_is_off(admin, db, serving):
     c = _client_row(db)
     api = Api(admin, c.id)
     pkg = json.dumps({"name": "shop", "scripts": {"build": "vite build"}, "devDependencies": {"vite": "^5"}})
     vid = api.upload(make_zip({"package.json": pkg, "index.html": "<div id=root></div>", "src/main.tsx": "export {}"})).json()["version"]["id"]
     r = api.build(vid)
-    assert r.status_code == 409 and "build sandbox" in r.json()["error"]
+    assert r.status_code == 409 and "build runner" in r.json()["error"]
     # even when a row is queued behind the endpoint's back, the worker refuses and runs nothing
     website_build.enqueue(db, db.get(WebsiteVersion, vid), "test")
     db.commit()

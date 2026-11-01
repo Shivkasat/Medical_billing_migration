@@ -77,6 +77,7 @@ const TYPE_LABEL: Record<string, string> = {
   built_static: "Built static output",
   static_site: "HTML / CSS / JS site",
   react_vite_source: "Vite + React source",
+  next_source: "Next.js source (static export)",
   unknown: "Unknown",
 };
 const BUILD_LABEL: Record<string, string> = {
@@ -287,9 +288,9 @@ export default function SaWebsiteCard({ clientId }: { clientId: number }) {
                         {v.status === "validated" && (
                           <>
                             <a className="btn btn-sm btn-outline-secondary me-1" href={`${base}/versions/${v.id}/download`}>Download</a>
-                            {(v.detected_type === "built_static" || v.detected_type === "static_site") && (v.build_status === "not_built" || v.build_status === "failed") && (
+                            {["built_static", "static_site", "next_source", "react_vite_source"].includes(v.detected_type) && (v.build_status === "not_built" || v.build_status === "failed" || v.build_status === "build_unavailable") && (
                               <button type="button" className="btn btn-sm btn-outline-info me-1" disabled={busy}
-                                onClick={() => void run(() => api.post<Msg>(`${base}/versions/${v.id}/build`))}>Process</button>
+                                onClick={() => void run(() => api.post<Msg>(`${base}/versions/${v.id}/build`))}>{v.detected_type.endsWith("_source") ? "Build & process" : "Process"}</button>
                             )}
                             {v.build_status === "ready" && !v.is_live && (
                               <button type="button" className="btn btn-sm btn-success me-1" disabled={busy} onClick={() => publish(v)}>Publish</button>
@@ -329,7 +330,7 @@ export default function SaWebsiteCard({ clientId }: { clientId: number }) {
                               )}
                               {d.report.errors.length === 0 && d.report.warnings.length === 0 && <div className="text-success">No problems found.</div>}
                               {v.build_status === "failed" && v.build_error && <div className="text-danger mt-1">Processing: {v.build_error}</div>}
-                              {v.build_status === "build_unavailable" && v.build_error && <div className="text-muted mt-1">{v.build_error}</div>}
+                              {(v.build_status === "build_unavailable" || v.build_status === "failed") && v.build_error && <div className="text-muted mt-1">{v.build_error}</div>}
                             </>
                           )}
                         </td>
