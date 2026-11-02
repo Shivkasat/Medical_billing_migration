@@ -2,18 +2,19 @@ import { useState } from "react";
 import { useAuth } from "../auth/AuthContext";
 import { useLocation } from "react-router-dom";
 import ExpiryPane from "./ExpiryPane";
-import { DailyPane, LowStockPane, MonthlyPane, ValuationPane } from "./SalesReportPanes";
+import { BillwisePane, LowStockPane, SalesPane, ValuationPane } from "./SalesReportPanes";
 import { ProfitPane } from "./ProfitPane";
 
 // Port of the legacy Reports tab (templates/client/index.html): pills L141-L148 (perms as legacy).
 // Step 8g: Expiry pill (+ Supplier Returns) now lives in ExpiryPane.tsx (shop-chosen window, supplier-wise return list).
-// Step 8l: Daily / Monthly / Profit / Low Stock / Valuation (backend 4p), in SalesReportPanes.tsx. Legacy opens on "Daily";
-// the Dashboard expiry cards open it on Expiry (navigation state).
-type Rep = "daily" | "monthly" | "profit" | "lowstock" | "valuation" | "expiry";
+// Step 8l: Sales / Bill-wise / Profit / Low Stock / Valuation, in SalesReportPanes.tsx. "Sales" is ONE pane with a Daily | Weekly | Monthly
+// switch (it replaces the separate Daily and Monthly pills); the old navigation states "daily" / "monthly" still open it on that grouping.
+// The Dashboard expiry cards open the Expiry pill (navigation state).
+type Rep = "sales" | "billwise" | "profit" | "lowstock" | "valuation" | "expiry";
 
 const PILLS: readonly { rep: Rep; label: string; perms: readonly string[] }[] = [
-  { rep: "daily", label: "Daily", perms: ["reports.daily"] },
-  { rep: "monthly", label: "Monthly", perms: ["reports.monthly"] },
+  { rep: "sales", label: "Sales", perms: ["reports.daily", "reports.monthly"] },
+  { rep: "billwise", label: "Bill-wise", perms: ["reports.daily"] },
   { rep: "profit", label: "Profit", perms: ["reports.profit"] },
   { rep: "lowstock", label: "Low Stock", perms: ["inventory.view"] },
   { rep: "valuation", label: "Valuation", perms: ["inventory.view"] },
@@ -23,7 +24,8 @@ const PILLS: readonly { rep: Rep; label: string; perms: readonly string[] }[] = 
 export default function ReportsPage() {
   const { canAny } = useAuth();
   const location = useLocation();
-  const [rep, setRep] = useState<Rep>((location.state as { rep?: Rep } | null)?.rep ?? "daily");
+  const asked = (location.state as { rep?: string } | null)?.rep;
+  const [rep, setRep] = useState<Rep>(asked === "daily" || asked === "monthly" || !asked ? "sales" : (asked as Rep));
   return (
     <>
       <ul className="nav nav-pills mb-3 flex-wrap gap-1">
@@ -35,7 +37,7 @@ export default function ReportsPage() {
           </li>
         ))}
       </ul>
-      {rep === "expiry" ? <ExpiryPane /> : rep === "daily" ? <DailyPane /> : rep === "monthly" ? <MonthlyPane /> : rep === "profit" ? <ProfitPane /> : rep === "lowstock" ? <LowStockPane /> : <ValuationPane />}
+      {rep === "expiry" ? <ExpiryPane /> : rep === "sales" ? <SalesPane initialGroup={asked === "monthly" ? "month" : "day"} /> : rep === "billwise" ? <BillwisePane /> : rep === "profit" ? <ProfitPane /> : rep === "lowstock" ? <LowStockPane /> : <ValuationPane />}
     </>
   );
 }

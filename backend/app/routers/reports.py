@@ -5,18 +5,23 @@ Client reports router — Step 4g (expiring stock, Flask routes.py L1092) + Step
   GET /api/reports/monthly-sales    (reports.monthly)   Flask used Postgres-only `to_char`; SQLite (tests) uses `strftime` — same 'YYYY-MM'
   GET /api/reports/profit           (reports.profit)   date range + KPIs + chart series + paginated product table (core/profit_report.py)
   GET /api/reports/profit/export    (reports.profit)   same product table, all matching rows, CSV
-  GET /api/reports/low-stock        (login only)
-  GET /api/reports/stock-valuation  (login only)
+  GET /api/reports/sales-summary    (reports.daily for day/week, reports.monthly for month)  ONE report, grouped day | week | month, date range + pagination
+  GET /api/reports/billwise         (reports.daily)   one row per bill, filters + pagination, totals over ALL matching bills
+  GET /api/reports/billwise/export  (reports.daily)   same filters, CSV
+  GET /api/reports/low-stock        (login only)      q / category filters + pagination
+  GET /api/reports/stock-valuation  (login only)      q / category / stock filters, product-wise or category-wise, pagination
+  GET /api/reports/stock-categories (login only)      category names for the filter dropdown
 
 All sale aggregates include refund rows (negative), exactly like Flask.
 """
 import csv
 import io
 from datetime import date, timedelta
+from math import ceil
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Response
-from sqlalchemy import func
+from sqlalchemy import DateTime, Numeric, and_, case, cast, func, or_
 from sqlalchemy.orm import Session
 
 from app.core import profit_report
@@ -24,12 +29,12 @@ from app.core import branch_stock as bs
 from app.core.batches import _batch
 from app.core.branches import Scope, branch_scope
 from app.core.billing import round2
-from app.core.date_filter import sale_date_bounds
+from app.core.date_filter import filter_sales_by_bounds, sale_date_bounds
 from app.core.deps import ClientContext, get_tenant, require_client, require_permission
 from app.core.shop import LOW_STOCK_THRESHOLD
 from app.core.tenancy import TenantScope
 from app.database import get_db
-from app.models.business import Product, ProductBatch, Sale
+from app.models.business import Product, ProductBatch, Sale, SaleItem, SalePayment
 from app.routers.products import _prod
 
 router = APIRouter(prefix="/api/reports", tags=["reports"])
@@ -264,61 +269,467 @@ def profit_export(
         raise HTTPException(status_code=500, detail=_GENERIC)
 
 
-@router.get("/low-stock")
-def low_stock_report(
+# ── shared list helpers (paging, product filters) ────────────────────────────
+
+LIST_PAGE_SIZE = 25
+UNCATEGORIZED = "Uncategorized"     # label of products with no category (NULL or blank)
+NO_CATEGORY = "__none__"            # `category=__none__` filters to exactly those products
+MAX_EXPORT_ROWS = 50000
+
+
+def _paging(page: int, page_size: int):
+    """Clamp the paging inputs (never a 500 for page=0 / page_size=100000)."""
+    return max(1, page), max(1, min(page_size, profit_report.MAX_PAGE_SIZE))
+
+
+def _page_meta(total: int, page: int, page_size: int) -> dict:
+    return {"total": total, "page": page, "page_size": page_size, "pages": max(1, ceil(total / page_size))}
+
+
+def _like(q: str) -> str:
+    """LIKE pattern for a typed search: % and _ typed by the user are literal characters, not wildcards."""
+    return "%" + q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+
+
+def _product_conds(client_id: int, q: str, category: str, in_stock_only: bool = False) -> list:
+    conds = [Product.client_id == client_id]
+    q = (q or "").strip()
+    if q:
+        like = _like(q)
+        conds.append(or_(Product.name.ilike(like, escape="\\"), Product.brand.ilike(like, escape="\\"),
+                         Product.barcode.ilike(like, escape="\\")))
+    cat = (category or "").strip()
+    if cat == NO_CATEGORY:
+        conds.append(or_(Product.category.is_(None), func.trim(Product.category) == ""))
+    elif cat:
+        conds.append(func.lower(Product.category) == cat.lower())
+    if in_stock_only:
+        conds.append(Product.stock_qty > 0)
+    return conds
+
+
+@router.get("/stock-categories")
+def stock_categories(
     ctx: ClientContext = Depends(require_client),
     t: TenantScope = Depends(get_tenant),
-    scope: Scope = Depends(branch_scope),
 ):
+    """Distinct product categories of this shop (filter dropdown of Low Stock / Valuation)."""
     try:
-        if scope.ids is None:
-            rows = (
-                t.query(Product)
-                .filter(Product.stock_qty < func.coalesce(Product.low_stock_threshold, LOW_STOCK_THRESHOLD))
-                .order_by(Product.stock_qty.asc()).all()
-            )
-            return {"success": True, "report": [_prod(p) for p in rows]}
-        # D39: "low" is judged on the chosen branch's own stock
-        qty = bs.scope_qty(t.db, t.client_id, scope)
-        low = [p for p in t.query(Product).all()
-               if qty.get(p.id, 0) < (p.low_stock_threshold if p.low_stock_threshold is not None else LOW_STOCK_THRESHOLD)]
-        low.sort(key=lambda p: (qty.get(p.id, 0), p.id))
-        out = []
-        for p in low:
-            d = _prod(p)
-            d["stock_qty"] = qty.get(p.id, 0)
-            out.append(d)
-        return {"success": True, "report": out}
+        rows = (t.db.query(Product.category).filter(Product.client_id == t.client_id)
+                .filter(Product.category.isnot(None), func.trim(Product.category) != "")
+                .distinct().order_by(Product.category.asc()).all())
+        has_blank = t.db.query(Product.id).filter(*_product_conds(t.client_id, "", NO_CATEGORY)).first() is not None
+        seen, names = set(), []
+        for (name,) in rows:                      # "Tablets" and "tablets" are one category (the filter ignores case)
+            if name.strip().lower() not in seen:
+                seen.add(name.strip().lower())
+                names.append(name.strip())
+        return {"success": True, "categories": names, "has_uncategorized": has_blank}
     except Exception:
         raise HTTPException(status_code=500, detail=_GENERIC)
 
 
-@router.get("/stock-valuation")
-def stock_valuation(
+# ── low stock (filters + pagination) ─────────────────────────────────────────
+
+@router.get("/low-stock")
+def low_stock_report(
+    q: str = "",
+    category: str = "",
+    page: int = 1,
+    page_size: int = LIST_PAGE_SIZE,
     ctx: ClientContext = Depends(require_client),
     t: TenantScope = Depends(get_tenant),
     scope: Scope = Depends(branch_scope),
 ):
+    """
+    Products under their minimum. `q` searches name / brand / barcode, `category` one category (`__none__` = uncategorised).
+    ONE page per request (default 25, max 100), stock ascending then id so the pages never overlap or skip a row.
+    """
+    page, page_size = _paging(page, page_size)
     try:
-        rows = t.query(Product).order_by(Product.name.asc()).all()
-        qty = bs.scope_qty(t.db, t.client_id, scope)   # D39: the chosen branch's units (all branches = the shop total)
-        report = []
-        tp = ts = 0.0
-        for p in rows:
-            n = qty.get(p.id, 0)
-            pv = round2(p.purchase_price * n)
-            sv = round2(p.selling_price * n)
-            tp += pv
-            ts += sv
+        conds = _product_conds(t.client_id, q, category)
+        threshold = func.coalesce(Product.low_stock_threshold, LOW_STOCK_THRESHOLD)
+        if scope.ids is None:
+            base = t.db.query(Product).filter(*conds).filter(Product.stock_qty < threshold)
+            total = base.count()
+            page = min(page, _page_meta(total, 1, page_size)["pages"])
+            rows = base.order_by(Product.stock_qty.asc(), Product.id.asc()).offset((page - 1) * page_size).limit(page_size).all()
+            return {"success": True, "report": [_prod(p) for p in rows], **_page_meta(total, page, page_size)}
+        # D39: "low" is judged on the chosen branch's own stock, so it is filtered in Python (still only the q/category-matching products)
+        qty = bs.scope_qty(t.db, t.client_id, scope)
+        low = [p for p in t.db.query(Product).filter(*conds).all()
+               if qty.get(p.id, 0) < (p.low_stock_threshold if p.low_stock_threshold is not None else LOW_STOCK_THRESHOLD)]
+        low.sort(key=lambda p: (qty.get(p.id, 0), p.id))
+        total = len(low)
+        page = min(page, _page_meta(total, 1, page_size)["pages"])
+        out = []
+        for p in low[(page - 1) * page_size: page * page_size]:
             d = _prod(p)
-            d["stock_qty"] = n
-            d.update({"purchase_value": pv, "selling_value": sv, "potential_profit": round2(sv - pv)})
-            report.append(d)
+            d["stock_qty"] = qty.get(p.id, 0)
+            out.append(d)
+        return {"success": True, "report": out, **_page_meta(total, page, page_size)}
+    except Exception:
+        raise HTTPException(status_code=500, detail=_GENERIC)
+
+
+# ── stock valuation (filters, product-wise / category-wise, pagination) ──────
+
+_VAL_GROUPS = {"product", "category"}
+
+
+def _val_row(p: Product, n: int) -> dict:
+    pv = round2((p.purchase_price or 0) * n)
+    sv = round2((p.selling_price or 0) * n)
+    d = _prod(p)
+    d["stock_qty"] = n
+    d.update({"purchase_value": pv, "selling_value": sv, "potential_profit": round2(sv - pv)})
+    return d
+
+
+def _cat_row(name: str, count: int, units: int, pv: float, sv: float) -> dict:
+    return {"category": name, "product_count": int(count or 0), "stock_qty": int(units or 0),
+            "purchase_value": round2(pv), "selling_value": round2(sv), "potential_profit": round2(round2(sv) - round2(pv))}
+
+
+@router.get("/stock-valuation")
+def stock_valuation(
+    q: str = "",
+    category: str = "",
+    group: str = "product",       # product | category
+    in_stock_only: str = "0",     # "1" hides products with no stock
+    page: int = 1,
+    page_size: int = LIST_PAGE_SIZE,
+    ctx: ClientContext = Depends(require_client),
+    t: TenantScope = Depends(get_tenant),
+    scope: Scope = Depends(branch_scope),
+):
+    """
+    Stock value (buy / sell / potential profit). The three totals ALWAYS cover every product that matches the filters, not just
+    the visible page. group=product lists products (name ascending, one page); group=category lists one row per category.
+    """
+    if group not in _VAL_GROUPS:
+        raise HTTPException(status_code=400, detail="Unknown group.")
+    page, page_size = _paging(page, page_size)
+    only_stock = in_stock_only == "1"
+    try:
+        if scope.ids is None:
+            return _valuation_sql(t, q, category, group, only_stock, page, page_size)
+        return _valuation_branch(t, scope, q, category, group, only_stock, page, page_size)
+    except HTTPException:
+        raise
+    except Exception:
+        raise HTTPException(status_code=500, detail=_GENERIC)
+
+
+def _valuation_sql(t: TenantScope, q, category, group, only_stock, page, page_size) -> dict:
+    """All-branches / single-shop view: totals, grouping and paging are done by the database (no full product list in memory)."""
+    db = t.db
+    conds = _product_conds(t.client_id, q, category, in_stock_only=only_stock)
+    qty = func.coalesce(Product.stock_qty, 0)
+    # round each row to paise IN SQL, so the total is the sum of the rows you see (same as the old per-row round2)
+    pv = func.round(cast(func.coalesce(Product.purchase_price, 0) * qty, Numeric(18, 4)), 2)
+    sv = func.round(cast(func.coalesce(Product.selling_price, 0) * qty, Numeric(18, 4)), 2)
+    n_products, units, tp, ts = db.query(func.count(Product.id), func.coalesce(func.sum(qty), 0),
+                                         func.coalesce(func.sum(pv), 0), func.coalesce(func.sum(sv), 0)).filter(*conds).one()
+    tp, ts = round2(tp), round2(ts)
+    out = {"success": True, "group": group, "total_purchase_value": tp, "total_selling_value": ts,
+           "total_potential_profit": round2(ts - tp), "product_count": int(n_products or 0), "total_units": int(units or 0)}
+    if group == "product":
+        total = int(n_products or 0)
+        page = min(page, _page_meta(total, 1, page_size)["pages"])
+        rows = (db.query(Product).filter(*conds).order_by(Product.name.asc(), Product.id.asc())
+                .offset((page - 1) * page_size).limit(page_size).all())
+        out["report"] = [_val_row(p, int(p.stock_qty or 0)) for p in rows]
+    else:
+        label = func.coalesce(func.nullif(func.trim(Product.category), ""), UNCATEGORIZED)
+        key = func.lower(label)       # "Tablets" and "tablets" are ONE category here, as in the category filter
+        grouped = (db.query(func.min(label).label("cat"), func.count(Product.id).label("n"), func.coalesce(func.sum(qty), 0).label("units"),
+                            func.coalesce(func.sum(pv), 0).label("pv"), func.coalesce(func.sum(sv), 0).label("sv"))
+                   .filter(*conds).group_by(key))
+        total = db.query(func.count()).select_from(grouped.subquery()).scalar() or 0
+        page = min(page, _page_meta(total, 1, page_size)["pages"])
+        rows = grouped.order_by(key.asc()).offset((page - 1) * page_size).limit(page_size).all()
+        out["report"] = [_cat_row(r.cat, r.n, r.units, r.pv, r.sv) for r in rows]
+    out.update(_page_meta(total, page, page_size))
+    return out
+
+
+def _valuation_branch(t: TenantScope, scope: Scope, q, category, group, only_stock, page, page_size) -> dict:
+    """D39: a branch's own units come from the branch stock table, so the sums are made in Python (only q/category-matching products)."""
+    conds = _product_conds(t.client_id, q, category)
+    qty = bs.scope_qty(t.db, t.client_id, scope)
+    prods = [p for p in t.db.query(Product).filter(*conds).order_by(Product.name.asc(), Product.id.asc()).all()
+             if not only_stock or qty.get(p.id, 0) > 0]
+    rows = [_val_row(p, qty.get(p.id, 0)) for p in prods]
+    tp = round2(sum(r["purchase_value"] for r in rows))
+    ts = round2(sum(r["selling_value"] for r in rows))
+    out = {"success": True, "group": group, "total_purchase_value": tp, "total_selling_value": ts,
+           "total_potential_profit": round2(ts - tp), "product_count": len(rows), "total_units": sum(r["stock_qty"] for r in rows)}
+    if group == "category":
+        acc: dict[str, list] = {}       # lower-cased category -> [display name, products, units, buy value, sell value]
+        for r in rows:
+            c = (r["category"] or "").strip() or UNCATEGORIZED
+            a = acc.setdefault(c.lower(), [c, 0, 0, 0.0, 0.0])
+            a[1] += 1; a[2] += r["stock_qty"]; a[3] += r["purchase_value"]; a[4] += r["selling_value"]
+        rows = [_cat_row(*a) for _, a in sorted(acc.items())]
+    total = len(rows)
+    page = min(page, _page_meta(total, 1, page_size)["pages"])
+    out["report"] = rows[(page - 1) * page_size: page * page_size]
+    out.update(_page_meta(total, page, page_size))
+    return out
+
+
+# ── sales summary: ONE report, grouped day | week | month ────────────────────
+
+_SALE_GROUPS = {"day": "reports.daily", "week": "reports.daily", "month": "reports.monthly"}
+
+
+def _need(ctx: ClientContext, code: str) -> None:
+    if not ctx.user.has_permission(code):
+        raise HTTPException(status_code=403, detail=f"Missing permission: {code}")
+
+
+def _period_expr(db: Session, group: str, tz_offset: int):
+    """
+    The shop's LOCAL period of sale_date as text: day 'YYYY-MM-DD', week = its Monday 'YYYY-MM-DD', month 'YYYY-MM'.
+    sale_date is UTC; `tz_offset` is JS getTimezoneOffset() (India = -330), so local = UTC - tz_offset minutes. Postgres goes through
+    a naive UTC timestamp first, so the database session time zone can never move a bill to another day.
+    """
+    if db.get_bind().dialect.name == "sqlite":       # tests only
+        local = func.datetime(Sale.sale_date, f"{-tz_offset:+d} minutes")
+        if group == "day":
+            return func.strftime("%Y-%m-%d", local)
+        if group == "month":
+            return func.strftime("%Y-%m", local)
+        return func.date(local, "-6 days", "weekday 1")      # Monday of that week
+    local = func.timezone("UTC", Sale.sale_date, type_=DateTime()) - timedelta(minutes=tz_offset)
+    if group == "day":
+        return func.to_char(local, "YYYY-MM-DD")
+    if group == "month":
+        return func.to_char(local, "YYYY-MM")
+    return func.to_char(func.date_trunc("week", local), "YYYY-MM-DD")    # ISO week = Monday start
+
+
+def _bill_columns():
+    """Per-period numbers. Bills = completed bills (subtotal >= 0); refund rows (negative) are counted apart and still reduce the money."""
+    return (
+        func.coalesce(func.sum(case((Sale.subtotal >= 0, 1), else_=0)), 0).label("bill_count"),
+        func.coalesce(func.sum(case((Sale.subtotal < 0, 1), else_=0)), 0).label("refund_count"),
+        func.coalesce(func.sum(Sale.subtotal), 0).label("subtotal"),
+        func.coalesce(func.sum(Sale.discount), 0).label("discount"),
+        func.coalesce(func.sum(Sale.gst_amount), 0).label("gst_amount"),
+        func.coalesce(func.sum(Sale.grand_total), 0).label("total"),
+        func.coalesce(func.sum(Sale.profit), 0).label("profit"),
+    )
+
+
+def _bill_numbers(r) -> dict:
+    return {"bill_count": int(r.bill_count or 0), "refund_count": int(r.refund_count or 0),
+            "subtotal": round2(r.subtotal), "discount": round2(r.discount), "gst_amount": round2(r.gst_amount),
+            "total": round2(r.total), "profit": round2(r.profit)}
+
+
+@router.get("/sales-summary")
+def sales_summary(
+    group: str = "day",           # day | week | month
+    date_from: str = "",          # local day, inclusive; blank = no lower bound
+    date_to: str = "",
+    tz_offset: int = 0,
+    page: int = 1,
+    page_size: int = LIST_PAGE_SIZE,
+    ctx: ClientContext = Depends(require_client),
+    t: TenantScope = Depends(get_tenant),
+    db: Session = Depends(get_db),
+    scope: Scope = Depends(branch_scope),
+):
+    """
+    Sales per day, per week (Mon-Sun) or per month for a date range, newest first, one page per request. `totals` cover the whole
+    range (every page). Needs reports.daily for day / week and reports.monthly for month.
+    """
+    if group not in _SALE_GROUPS:
+        raise HTTPException(status_code=400, detail="Unknown group.")
+    _need(ctx, _SALE_GROUPS[group])
+    d1, d2 = profit_report.parse_day(date_from, "From date"), profit_report.parse_day(date_to, "To date")
+    start, end = sale_date_bounds(d1, d2, tz_offset)       # 400 on a bad range / offset
+    page, page_size = _paging(page, page_size)
+    try:
+        period = _period_expr(db, group, tz_offset)
+
+        def scoped(query):
+            query = filter_sales_by_bounds(query.filter(Sale.client_id == t.client_id), Sale, start, end)
+            return scope.apply(query, Sale.branch_id)
+
+        grouped = scoped(db.query(period.label("period"), *_bill_columns())).group_by(period)
+        total = db.query(func.count()).select_from(grouped.subquery()).scalar() or 0
+        page = min(page, _page_meta(total, 1, page_size)["pages"])
+        rows = grouped.order_by(period.desc()).offset((page - 1) * page_size).limit(page_size).all()
+        totals = _bill_numbers(scoped(db.query(*_bill_columns())).one())
+        report = []
+        for r in rows:
+            item = {"period": r.period, **_bill_numbers(r)}
+            if group == "week":
+                item["period_end"] = (date.fromisoformat(r.period) + timedelta(days=6)).isoformat()
+            report.append(item)
+        return {"success": True, "group": group, "report": report, "totals": totals, **_page_meta(total, page, page_size)}
+    except HTTPException:
+        raise
+    except Exception:
+        raise HTTPException(status_code=500, detail=_GENERIC)
+
+
+# ── bill-wise report ─────────────────────────────────────────────────────────
+
+_BILL_SORTS = {"date_desc", "date_asc", "amount_desc", "amount_asc"}
+_BILL_STATUS = {"all", "paid", "partial", "due"}
+_BILL_KIND = {"all", "sales", "refunds"}
+
+
+def _billwise_args(date_from, date_to, tz_offset, status, kind, sort):
+    """Validate BEFORE any try/except, so a bad request is a clean 400."""
+    d1, d2 = profit_report.parse_day(date_from, "From date"), profit_report.parse_day(date_to, "To date")
+    start, end = sale_date_bounds(d1, d2, tz_offset)
+    if status not in _BILL_STATUS:
+        raise HTTPException(status_code=400, detail="Unknown status.")
+    if kind not in _BILL_KIND:
+        raise HTTPException(status_code=400, detail="Unknown bill type.")
+    if sort not in _BILL_SORTS:
+        raise HTTPException(status_code=400, detail="Unknown sort.")
+    return d1, d2, start, end
+
+
+def _billwise_base(db: Session, t: TenantScope, scope: Scope, start, end, q, status, payment_mode, kind):
+    """-> (pay subquery, paid expr, due expr, filter list). Paid = the larger of the payment rows and sales.amount_paid (core/billing.sale_paid)."""
+    pay = (db.query(SalePayment.sale_id.label("sid"), func.sum(SalePayment.amount).label("amt"))
+           .filter(SalePayment.client_id == t.client_id).group_by(SalePayment.sale_id).subquery())
+    rows_paid = func.coalesce(pay.c.amt, 0)
+    stored_paid = func.coalesce(Sale.amount_paid, 0)
+    paid = case((rows_paid > stored_paid, rows_paid), else_=stored_paid)
+    due = case((and_(Sale.subtotal >= 0, func.coalesce(Sale.grand_total, 0) > paid), func.coalesce(Sale.grand_total, 0) - paid), else_=0)
+    conds = [Sale.client_id == t.client_id]
+    if start is not None:
+        conds.append(Sale.sale_date >= start)
+    if end is not None:
+        conds.append(Sale.sale_date < end)
+    q = (q or "").strip()
+    if q:
+        like = _like(q)
+        conds.append(or_(Sale.invoice_no.ilike(like, escape="\\"), Sale.customer_name.ilike(like, escape="\\"),
+                         Sale.customer_phone.ilike(like, escape="\\")))
+    if status != "all":
+        conds.append(Sale.status == status)
+    mode = (payment_mode or "").strip()
+    if mode:
+        conds.append(func.lower(Sale.payment_mode) == mode.lower())
+    if kind == "sales":
+        conds.append(Sale.subtotal >= 0)
+    elif kind == "refunds":
+        conds.append(Sale.subtotal < 0)
+    return pay, paid, due, conds
+
+
+def _bill_order(sort: str):
+    return {"date_desc": (Sale.sale_date.desc(), Sale.id.desc()), "date_asc": (Sale.sale_date.asc(), Sale.id.asc()),
+            "amount_desc": (Sale.grand_total.desc(), Sale.id.desc()), "amount_asc": (Sale.grand_total.asc(), Sale.id.asc())}[sort]
+
+
+def _bill_row(s: Sale, paid: float, due: float, items: int) -> dict:
+    return {"id": s.id, "invoice_no": s.invoice_no, "sale_date": s.sale_date.isoformat() if s.sale_date else None,
+            "customer_name": s.customer_name, "customer_phone": s.customer_phone, "payment_mode": s.payment_mode,
+            "status": s.status, "is_refund": (s.subtotal or 0) < 0, "item_count": items,
+            "subtotal": round2(s.subtotal), "discount": round2(s.discount), "gst_amount": round2(s.gst_amount),
+            "grand_total": round2(s.grand_total), "profit": round2(s.profit), "amount_paid": round2(paid), "due": round2(due)}
+
+
+@router.get("/billwise")
+def billwise_report(
+    date_from: str = "",
+    date_to: str = "",
+    tz_offset: int = 0,
+    q: str = "",                  # invoice no / customer name / phone
+    status: str = "all",          # all | paid | partial | due
+    payment_mode: str = "",
+    kind: str = "all",            # all | sales | refunds
+    sort: str = "date_desc",
+    page: int = 1,
+    page_size: int = LIST_PAGE_SIZE,
+    ctx: ClientContext = Depends(require_permission("reports.daily")),
+    t: TenantScope = Depends(get_tenant),
+    db: Session = Depends(get_db),
+    scope: Scope = Depends(branch_scope),
+):
+    """One row per bill (refund rows included, flagged), one page per request. `totals` cover every matching bill, not just the page."""
+    d1, d2, start, end = _billwise_args(date_from, date_to, tz_offset, status, kind, sort)
+    page, page_size = _paging(page, page_size)
+    try:
+        pay, paid, due, conds = _billwise_base(db, t, scope, start, end, q, status, payment_mode, kind)
+
+        def scoped(query):
+            return scope.apply(query.outerjoin(pay, pay.c.sid == Sale.id).filter(*conds), Sale.branch_id)
+
+        agg = scoped(db.query(
+            func.coalesce(func.sum(case((Sale.subtotal >= 0, 1), else_=0)), 0), func.coalesce(func.sum(case((Sale.subtotal < 0, 1), else_=0)), 0),
+            func.coalesce(func.sum(Sale.subtotal), 0), func.coalesce(func.sum(Sale.discount), 0), func.coalesce(func.sum(Sale.gst_amount), 0),
+            func.coalesce(func.sum(Sale.grand_total), 0), func.coalesce(func.sum(Sale.profit), 0), func.coalesce(func.sum(due), 0),
+        ).select_from(Sale)).one()
+        bills, refunds, sub, disc, gst, grand, profit, due_total = agg
+        total = int(bills or 0) + int(refunds or 0)
+        page = min(page, _page_meta(total, 1, page_size)["pages"])
+        rows = (scoped(db.query(Sale, paid.label("paid"), due.label("due")).select_from(Sale))
+                .order_by(*_bill_order(sort)).offset((page - 1) * page_size).limit(page_size).all())
+        counts = {}
+        if rows:
+            counts = dict(db.query(SaleItem.sale_id, func.count(SaleItem.id))
+                          .filter(SaleItem.client_id == t.client_id, SaleItem.sale_id.in_([r[0].id for r in rows]))
+                          .group_by(SaleItem.sale_id).all())
         return {
-            "success": True, "report": report,
-            "total_purchase_value": round2(tp),
-            "total_selling_value": round2(ts),
-            "total_potential_profit": round2(ts - tp),
+            "success": True,
+            "report": [_bill_row(s, pd, du, counts.get(s.id, 0)) for s, pd, du in rows],
+            "totals": {"bill_count": int(bills or 0), "refund_count": int(refunds or 0), "subtotal": round2(sub), "discount": round2(disc),
+                       "gst_amount": round2(gst), "grand_total": round2(grand), "profit": round2(profit), "due": round2(due_total)},
+            **_page_meta(total, page, page_size),
         }
+    except HTTPException:
+        raise
+    except Exception:
+        raise HTTPException(status_code=500, detail=_GENERIC)
+
+
+@router.get("/billwise/export")
+def billwise_export(
+    date_from: str = "",
+    date_to: str = "",
+    tz_offset: int = 0,
+    q: str = "",
+    status: str = "all",
+    payment_mode: str = "",
+    kind: str = "all",
+    sort: str = "date_desc",
+    ctx: ClientContext = Depends(require_permission("reports.daily")),
+    t: TenantScope = Depends(get_tenant),
+    db: Session = Depends(get_db),
+    scope: Scope = Depends(branch_scope),
+):
+    """The bill-wise table for the chosen filters, ALL matching bills (capped at 50,000; `X-Rows-Truncated: 1` when cut), as CSV."""
+    d1, d2, start, end = _billwise_args(date_from, date_to, tz_offset, status, kind, sort)
+    try:
+        pay, paid, due, conds = _billwise_base(db, t, scope, start, end, q, status, payment_mode, kind)
+        query = scope.apply(db.query(Sale, paid.label("paid"), due.label("due")).select_from(Sale)
+                            .outerjoin(pay, pay.c.sid == Sale.id).filter(*conds), Sale.branch_id)
+        rows = query.order_by(*_bill_order(sort)).limit(MAX_EXPORT_ROWS + 1).all()
+        truncated = len(rows) > MAX_EXPORT_ROWS
+        out = io.StringIO()
+        out.write("\ufeff")
+        w = csv.writer(out)
+        w.writerow(["Invoice", "Date (UTC)", "Customer", "Phone", "Type", "Payment Mode", "Status", "Subtotal", "Discount", "GST",
+                    "Grand Total", "Paid", "Due", "Profit"])
+        for s, pd, du in rows[:MAX_EXPORT_ROWS]:
+            w.writerow([_csv_safe(s.invoice_no), s.sale_date.isoformat() if s.sale_date else "", _csv_safe(s.customer_name or ""),
+                        _csv_safe(s.customer_phone or ""), "Refund" if (s.subtotal or 0) < 0 else "Sale", _csv_safe(s.payment_mode or ""),
+                        s.status or "", round2(s.subtotal), round2(s.discount), round2(s.gst_amount), round2(s.grand_total),
+                        round2(pd), round2(du), round2(s.profit)])
+        headers = {"Content-Disposition": f"attachment; filename=billwise_{d1 or 'start'}_{d2 or 'today'}.csv"}
+        if truncated:
+            headers["X-Rows-Truncated"] = "1"
+        return Response(out.getvalue(), media_type="text/csv; charset=utf-8", headers=headers)
     except Exception:
         raise HTTPException(status_code=500, detail=_GENERIC)
