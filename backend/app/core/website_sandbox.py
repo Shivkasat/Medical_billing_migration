@@ -1,5 +1,5 @@
 """
-Source-project build runner for the Custom Website Manager (Next.js static export / Vite).
+Source-project build runner for the Custom Website Manager (React + Vite).
 
 !! SECURITY MODEL - read this before enabling it !!
 Building a source project means running code that came from an upload (the framework config file, plugins, loaders). This module
@@ -9,7 +9,8 @@ reduces the blast radius, it does NOT make that code trustworthy:
     wall-clock timeout, CPU / file-size / process-count limits and a scrubbed environment (no DATABASE_URL, no secrets, own HOME);
   * dependencies are installed with lifecycle scripts DISABLED (--ignore-scripts); only proxy / CA settings are passed on for that step;
   * the build step itself runs in an empty network namespace (only loopback, no route out) when the OS allows it (reported in the build note);
-  * the `build` script must be exactly `next build` / `vite build` (website_zip.BUILD_SCRIPT_OK);
+  * the `build` script must be a plain `vite build` (website_zip.BUILD_SCRIPT_OK); VITE_* build variables are the only per-tenant values
+    passed in, and only to the build step (they end up in the public bundle);
   * the OUTPUT is not trusted either: it is zipped and goes back through the same inspector and static processing as an uploaded
     built ZIP, so only allow-listed web files reach the database.
 On WINDOWS (typical local development) none of the isolation below is available: no privilege drop, no resource limits, no network isolation; only the
@@ -45,13 +46,19 @@ logger = logging.getLogger("billing.website")
 
 INSTALL_TIMEOUT = 300
 BUILD_TIMEOUT = 300
-SOURCE_TYPES = ("next_source", "react_vite_source")
-OUTPUT_DIR = {"next_source": "out", "react_vite_source": "dist"}
+SOURCE_TYPES = ("react_vite_source",)
+NODE_HEAP_MB = 1536             # best-effort RAM cap for node (V8 old-space); NOT a cgroup limit - use a container for a hard limit
+LOG_KEEP = 12000                # characters of each step's output kept in the build log
 _UNPRIV_USER = "nobody"
 
 
 class SandboxError(Exception):
     pass
+
+
+def output_dir_for(insp: wz.Inspection) -> str:
+    """The folder the build writes to: Vite's configured build.outDir as read by the inspector (default `dist`)."""
+    return str((insp.package or {}).get("output_dir") or "dist")
 
 
 def runner_enabled() -> bool:
@@ -96,11 +103,15 @@ def _scrubbed_env(home: Path, node_bin: str) -> dict:
         keep.update({"PATH": node_bin + os.pathsep + os.environ.get("PATH", ""), "USERPROFILE": str(home), "HOME": str(home),
                      "APPDATA": str(home / "AppData"), "LOCALAPPDATA": str(home / "AppData" / "Local"), "TEMP": str(home / "tmp"),
                      "TMP": str(home / "tmp"), "CI": "1", "NEXT_TELEMETRY_DISABLED": "1", "npm_config_update_notifier": "false",
-                     "COREPACK_ENABLE_DOWNLOAD_PROMPT": "0", "NO_COLOR": "1"})
+                     "COREPACK_ENABLE_DOWNLOAD_PROMPT": "0", "NO_COLOR": "1",
+                     "NODE_OPTIONS": f"--max-old-space-size={NODE_HEAP_MB}", "npm_config_cache": str(home / ".npm-cache"),
+                     "npm_config_userconfig": str(home / ".npmrc"), "YARN_CACHE_FOLDER": str(home / ".yarn-cache")})
         return keep
     return {"PATH": f"{node_bin}:/usr/local/bin:/usr/bin:/bin", "HOME": str(home), "TMPDIR": str(home / "tmp"), "CI": "1",
             "NEXT_TELEMETRY_DISABLED": "1", "npm_config_update_notifier": "false", "COREPACK_ENABLE_DOWNLOAD_PROMPT": "0",
-            "LANG": "C.UTF-8", "NO_COLOR": "1"}
+            "LANG": "C.UTF-8", "NO_COLOR": "1", "NODE_OPTIONS": f"--max-old-space-size={NODE_HEAP_MB}",
+            # package-manager caches and user config live INSIDE the throw-away home: a build never reads or writes the host's own cache / ~/.npmrc
+            "npm_config_cache": str(home / ".npm-cache"), "npm_config_userconfig": str(home / ".npmrc"), "YARN_CACHE_FOLDER": str(home / ".yarn-cache")}
 
 
 # Network settings that the INSTALL step needs to reach the package registry (corporate proxy / custom CA). Never passed to the build step,
@@ -158,13 +169,19 @@ def _drop_privileges(uid: int | None, gid: int | None, isolate_network: bool = F
 
 
 def _run(cmd: list[str], cwd: Path, env: dict, timeout: int, uid, gid, isolate: bool = False) -> tuple[int, str]:
-    exe = shutil.which(cmd[0], path=env.get("PATH")) or cmd[0]       # finds pnpm.cmd / npm.cmd on Windows
+    exe = shutil.which(cmd[0], path=env.get("PATH"))                  # finds pnpm.cmd / npm.cmd on Windows
+    if not exe:
+        raise SandboxError(f"`{cmd[0]}` was not found on this server, so the project cannot be built. Install it on the machine that runs the build worker "
+                           f"(for example `npm install -g {cmd[0]}`), make sure it is on PATH, and restart the worker.")
     kw: dict = {}
     if POSIX:
         kw["preexec_fn"] = _drop_privileges(uid, gid, isolate)
     else:
         kw["creationflags"] = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
-    p = subprocess.Popen([exe] + cmd[1:], cwd=cwd, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, **kw)
+    try:
+        p = subprocess.Popen([exe] + cmd[1:], cwd=cwd, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, **kw)
+    except OSError as e:
+        raise SandboxError(f"`{cmd[0]}` could not be started ({e.__class__.__name__}: {e}). Check that it is installed for the user running the build worker.")
     try:
         out, _ = p.communicate(timeout=timeout)
     except subprocess.TimeoutExpired:
@@ -178,15 +195,17 @@ def _run(cmd: list[str], cwd: Path, env: dict, timeout: int, uid, gid, isolate: 
         p.communicate()
         raise SandboxError(f"`{' '.join(cmd[-3:])}` timed out after {timeout}s.")
     text = out.decode("utf-8", "replace")
-    return p.returncode, text[-1500:]
+    return p.returncode, text[-LOG_KEEP:]
 
 
-def _lockfile_cmds(src: Path) -> tuple[list[str], list[str]]:
-    if (src / "pnpm-lock.yaml").exists():
-        return ["pnpm", "install", "--ignore-scripts", "--frozen-lockfile"], ["pnpm", "run", "build"]
-    if (src / "package-lock.json").exists():
-        return ["npm", "ci", "--ignore-scripts", "--no-audit", "--no-fund"], ["npm", "run", "build"]
-    return ["npm", "install", "--ignore-scripts", "--no-audit", "--no-fund"], ["npm", "run", "build"]
+def _install_build_cmds(src: Path, insp: wz.Inspection) -> tuple[list[str], list[str]]:
+    """Install + build commands for the package manager the inspector detected (lockfile first). Install ALWAYS ignores lifecycle scripts."""
+    pkg = insp.package or {}
+    pm, lock, berry = pkg.get("package_manager"), pkg.get("lockfile"), bool(pkg.get("yarn_berry"))
+    if pm not in ("npm", "pnpm", "yarn"):       # an inspection from before manifests existed: look at the extracted files
+        pm = next((m for m, f in (("pnpm", "pnpm-lock.yaml"), ("yarn", "yarn.lock"), ("npm", "package-lock.json")) if (src / f).exists()), "npm")
+        lock = next((f for f in ("pnpm-lock.yaml", "yarn.lock", "package-lock.json") if (src / f).exists()), None)
+    return wz.install_command(pm, lock, berry), [pm, "run", "build"]
 
 
 def _force_remove(func, path, exc_info) -> None:
@@ -198,12 +217,19 @@ def _force_remove(func, path, exc_info) -> None:
         pass
 
 
-def build_source(raw: bytes, insp: wz.Inspection) -> tuple[bytes, str]:
-    """Build an inspected source ZIP. Returns (zip of the build output, short human note). Raises SandboxError."""
+def build_source(raw: bytes, insp: wz.Inspection, env_vars: dict | None = None, log: list | None = None) -> tuple[bytes, str]:
+    """Build an inspected React + Vite source ZIP. Returns (zip of the build output, short human note). Raises SandboxError.
+
+    `env_vars`: per-tenant VITE_* build variables (already validated; re-checked here). They reach ONLY the build step.
+    `log`: the caller's list; every step's output tail is appended so a failed build still has its log.
+    """
+    log = log if log is not None else []
     if not runner_enabled():
         raise SandboxError("Building source projects is switched off on this server (WEBSITE_BUILD_RUNNER). "
-                           "Upload the exported static output instead, or ask the administrator to enable the build runner.")
-    out_name = OUTPUT_DIR[insp.detected_type]
+                           "Upload the built output folder (Vite `dist/`) instead, or ask the administrator to enable the build runner.")
+    if insp.detected_type not in SOURCE_TYPES:
+        raise SandboxError(wz.NEXT_MESSAGE if insp.detected_type in wz.UNSUPPORTED_TYPES else "This project type cannot be built.")
+    out_name = output_dir_for(insp)
     uid = gid = None
     if POSIX and os.geteuid() == 0:
         try:
@@ -214,6 +240,8 @@ def build_source(raw: bytes, insp: wz.Inspection) -> tuple[bytes, str]:
     node_bin = os.path.dirname(shutil.which("node") or "/usr/bin/node")
     if not shutil.which("node"):
         raise SandboxError("Node.js was not found on this machine (needed to build source projects).")
+    from app.core.website_env import clean_env     # local import: website_env has no sandbox dependency, keeps the import graph acyclic
+    build_vars = clean_env(env_vars or {})
     started = time.time()
     work = Path(tempfile.mkdtemp(prefix="wsbuild-"))
     try:
@@ -228,22 +256,34 @@ def build_source(raw: bytes, insp: wz.Inspection) -> tuple[bytes, str]:
                 for f in files:
                     os.chown(os.path.join(base, f), uid, gid)
         env = _scrubbed_env(home, node_bin)
-        install, build = _lockfile_cmds(src)
-        code, log = _run(install, src, _install_env(env, home), INSTALL_TIMEOUT, uid, gid)
+        install, build = _install_build_cmds(src, insp)
+        log.append(f"$ {' '.join(install)}")
+        try:
+            code, out = _run(install, src, _install_env(env, home), INSTALL_TIMEOUT, uid, gid)
+        except SandboxError as e:
+            log.append(str(e))
+            raise
+        log.append(out)
         if code != 0:
-            raise SandboxError("Installing dependencies failed: " + log[-700:])
+            raise SandboxError("Installing dependencies failed: " + out[-700:])
         isolated = _can_isolate(uid, gid)
         benv = dict(env, NODE_ENV="production")
-        code, log = _run(build, src, benv, BUILD_TIMEOUT, uid, gid, isolated)
+        benv.update(build_vars)                         # VITE_* only; public once built
+        log.append(f"$ {' '.join(build)}   (build variables: {', '.join(sorted(build_vars)) or 'none'})")
+        try:
+            code, out = _run(build, src, benv, BUILD_TIMEOUT, uid, gid, isolated)
+        except SandboxError as e:
+            log.append(str(e))
+            raise
+        log.append(out)
         if code != 0:
-            raise SandboxError("The build failed: " + log[-900:])
-        out = src / out_name
-        if not out.is_dir():
-            raise SandboxError(f"The build finished but produced no `{out_name}/` folder "
-                               + ("(Next.js needs `output: \"export\"`)." if out_name == "out" else "(check Vite's outDir)."))
+            raise SandboxError("The build failed: " + out[-900:])
+        out_path = src / out_name
+        if not out_path.is_dir() or src.resolve() not in out_path.resolve().parents:
+            raise SandboxError(f"The build finished but produced no `{out_name}/` folder (check Vite's build.outDir).")
         buf = io.BytesIO()
         count = total = 0
-        root = out.resolve()
+        root = out_path.resolve()
         with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
             for path in sorted(root.rglob("*")):
                 if path.is_symlink() or not path.is_file():
@@ -256,7 +296,7 @@ def build_source(raw: bytes, insp: wz.Inspection) -> tuple[bytes, str]:
                     raise SandboxError("The build output is too large.")
                 zf.write(path, rel)
         data = buf.getvalue()
-        note = (f"Built from source in {int(time.time() - started)}s ({count} output files; "
+        note = (f"Built from source in {int(time.time() - started)}s with {' '.join(install[:1])} ({count} output files from `{out_name}/`; "
                 f"build network {'isolated' if isolated else 'NOT isolated on this host'}).")
         return data, note
     finally:

@@ -13,6 +13,7 @@ import { SA_BASE } from "./saTypes";
 // Release 1 (routers/website_publish.py): a validated STATIC site is processed by the background worker ("Process"), then PUBLISHED, VERIFIED and, if needed,
 // rolled back or unpublished. Publishing is separate from "Select" (= the design the admin intends). The built-in storefront is the fallback at every step.
 // A site is only called live after "Verify" has probed the real serving path; until then the card says "Published, not verified".
+// React-first static hosting: supported = React + Vite (built on the server, the output folder is published) and plain HTML/CSS/JS. Next.js is refused.
 interface Version {
   id: number;
   version_no: number;
@@ -32,7 +33,35 @@ interface Version {
   build_error?: string | null;
   build_files?: number;
   is_live?: boolean;
+  framework_label?: string;
+  deployment_label?: string;
+  supported?: boolean;
+  unsupported_reason?: string;
+  manifest?: Manifest;
+  has_build_log?: boolean;
+  env_stale?: boolean;
+  build_finished_at?: string | null;
   report?: { errors: string[]; warnings: string[]; entry: string | null; total_bytes: number; uses_public_api: boolean; external_hosts: string[] };
+}
+interface Manifest {
+  framework?: string;
+  react_version?: string | null;
+  vite_version?: string | null;
+  router?: string | null;
+  package_manager?: string;
+  lockfile?: string | null;
+  reproducible_install?: boolean;
+  install_command?: string[];
+  build_command?: string | null;
+  output_dir?: string;
+  node_requirement?: string | null;
+  needs_build?: boolean;
+  detected_because?: string;
+}
+interface EnvState {
+  variables: Record<string, string>;
+  max_variables: number;
+  note: string;
 }
 interface Overview {
   versions: Version[];
@@ -41,6 +70,10 @@ interface Overview {
   storefront: { exists: boolean; status: string | null; slug: string | null; active_hostnames: string[] };
   limits: { max_zip_mb: number; max_files: number; max_unpacked_mb: number; max_stored_versions: number };
   supported_formats: string[];
+  unsupported_formats?: string[];
+  unsupported_message?: string;
+  last_successful_build?: { version_no: number; finished_at: string } | null;
+  env?: EnvState;
   publication?: Publication;
   history?: HistoryRow[];
 }
@@ -73,13 +106,15 @@ interface VerifyResult {
 }
 type Msg = { message?: string };
 
+// Fallback only: the server sends framework_label / deployment_label for every version (including legacy Next.js rows, which are "Not supported").
 const TYPE_LABEL: Record<string, string> = {
   built_static: "Built static output",
   static_site: "HTML / CSS / JS site",
-  react_vite_source: "Vite + React source",
-  next_source: "Next.js source (static export)",
+  react_vite_source: "React + Vite",
   unknown: "Unknown",
 };
+const NEXT_MESSAGE = "Next.js projects are currently not supported. Please upload a React + Vite project or a plain HTML/CSS/JavaScript website.";
+const envToText = (vars: Record<string, string>) => Object.entries(vars).map(([k, v]) => `${k}=${v}`).join("\n");
 const BUILD_LABEL: Record<string, string> = {
   not_built: "Not processed",
   queued: "Queued…",
@@ -109,6 +144,8 @@ export default function SaWebsiteCard({ clientId }: { clientId: number }) {
   const [open, setOpen] = useState<number | null>(null);
   const [detail, setDetail] = useState<Record<number, Version>>({});
   const [probe, setProbe] = useState<VerifyResult | null>(null);
+  const [logs, setLogs] = useState<Record<number, string>>({});
+  const [envText, setEnvText] = useState<string | null>(null);
 
   if (!q.data) return <div className="card p-3 mb-3 text-muted">Loading website manager…</div>;
   const { versions, limits, deployment, storefront } = q.data;
@@ -168,6 +205,30 @@ export default function SaWebsiteCard({ clientId }: { clientId: number }) {
       setUploading(false);
       await queryClient.invalidateQueries({ queryKey: key });
     }
+  };
+
+  const showLog = async (v: Version) => {
+    try {
+      const r = await api.get<{ log: string; error: string | null }>(`${base}/versions/${v.id}/build-log`);
+      setLogs((l) => ({ ...l, [v.id]: r.log || r.error || "(no output was recorded)" }));
+    } catch (err) {
+      toast(errorMessage(err), "error");
+    }
+  };
+
+  const saveEnv = () => {
+    const variables: Record<string, string> = {};
+    for (const line of (envText ?? "").split("\n")) {
+      const t = line.trim();
+      if (!t) continue;
+      const i = t.indexOf("=");
+      if (i < 1) {
+        toast(`Line "${t.slice(0, 40)}" must look like VITE_NAME=value.`, "error");
+        return;
+      }
+      variables[t.slice(0, i).trim()] = t.slice(i + 1).trim();
+    }
+    void run(() => api.put<Msg>(`${base}/env`, { variables }), () => setEnvText(null));
   };
 
   const toggle = async (v: Version) => {
@@ -246,9 +307,16 @@ export default function SaWebsiteCard({ clientId }: { clientId: number }) {
           {uploading ? "Checking…" : "Upload & validate"}
         </button>
       </div>
+      <div className="small mb-1">
+        <span className="text-success fw-semibold">Supported:</span> {q.data.supported_formats.join(" · ")}.
+      </div>
+      <div className="small mb-1">
+        <span className="text-danger fw-semibold">Not supported:</span> {(q.data.unsupported_formats ?? ["Next.js"]).join(" · ")}. {q.data.unsupported_message ?? NEXT_MESSAGE}
+      </div>
       <div className="small text-muted mb-3">
-        Accepted: {q.data.supported_formats.join(" · ")}. Max {limits.max_zip_mb} MB, {limits.max_files} files, {limits.max_unpacked_mb} MB unpacked. The ZIP is inspected, never run. A refused
-        upload does not change the current version. Only static output can be published in this release: a source project is stored but must be built by you first (upload the exported folder, e.g. Next.js <code>out/</code> or Vite <code>dist/</code>).
+        Max {limits.max_zip_mb} MB, {limits.max_files} files, {limits.max_unpacked_mb} MB unpacked. The ZIP is inspected, never run on the application server. A refused upload (or a failed
+        build) does not change the current version or the published website.
+        {q.data.last_successful_build && <> Last successful build: <strong>v{q.data.last_successful_build.version_no}</strong> · {fmtDT(q.data.last_successful_build.finished_at)}.</>}
       </div>
 
       {versions.length === 0 ? (
@@ -273,7 +341,13 @@ export default function SaWebsiteCard({ clientId }: { clientId: number }) {
                         {!v.is_live && v.deployment_status === "previous" && <span className="badge text-bg-light text-dark ms-1">Previously published</span>}
                       </td>
                       <td className="small">{v.original_filename} <span className="text-muted">({mb(v.size_bytes)})</span></td>
-                      <td className="small">{v.status === "validated" ? TYPE_LABEL[v.detected_type] ?? v.detected_type : "—"}</td>
+                      <td className="small">
+                        {v.supported === false ? (
+                          <><strong>{v.framework_label ?? "Next.js"}</strong> <span className="badge text-bg-danger ms-1">Not supported</span></>
+                        ) : v.status === "validated" ? (
+                          <><strong>{v.framework_label ?? TYPE_LABEL[v.detected_type] ?? v.detected_type}</strong>{v.deployment_label && <div className="text-muted">{v.deployment_label}</div>}</>
+                        ) : "—"}
+                      </td>
                       <td>
                         {v.status === "validated" ? <span className="badge text-bg-success">Validated</span> : <span className="badge text-bg-danger">Refused</span>}
                         {v.status === "validated" && v.build_status && (
@@ -288,9 +362,9 @@ export default function SaWebsiteCard({ clientId }: { clientId: number }) {
                         {v.status === "validated" && (
                           <>
                             <a className="btn btn-sm btn-outline-secondary me-1" href={`${base}/versions/${v.id}/download`}>Download</a>
-                            {["built_static", "static_site", "next_source", "react_vite_source"].includes(v.detected_type) && (v.build_status === "not_built" || v.build_status === "failed" || v.build_status === "build_unavailable") && (
+                            {v.supported !== false && ["built_static", "static_site", "react_vite_source"].includes(v.detected_type) && (v.build_status === "not_built" || v.build_status === "failed" || v.build_status === "build_unavailable") && (
                               <button type="button" className="btn btn-sm btn-outline-info me-1" disabled={busy}
-                                onClick={() => void run(() => api.post<Msg>(`${base}/versions/${v.id}/build`))}>{v.detected_type.endsWith("_source") ? "Build & process" : "Process"}</button>
+                                onClick={() => void run(() => api.post<Msg>(`${base}/versions/${v.id}/build`))}>{v.detected_type === "react_vite_source" ? "Build & process" : "Process"}</button>
                             )}
                             {v.build_status === "ready" && !v.is_live && (
                               <button type="button" className="btn btn-sm btn-success me-1" disabled={busy} onClick={() => publish(v)}>Publish</button>
@@ -322,6 +396,25 @@ export default function SaWebsiteCard({ clientId }: { clientId: number }) {
                                 {d.report.entry ? <>Entry: <code>{d.report.entry}</code> · </> : null}
                                 {d.file_count} files · {mb(d.report.total_bytes)} unpacked · uses ShivBilling API: {d.report.uses_public_api ? "yes" : "no"}
                               </div>
+                              {d.manifest && d.supported !== false && (
+                                <div className="mb-1">
+                                  <strong>{d.framework_label}</strong> · {d.deployment_label}
+                                  {d.manifest.react_version && <> · React {d.manifest.react_version}</>}
+                                  {d.manifest.vite_version && <> · Vite {d.manifest.vite_version}</>}
+                                  {d.manifest.router && <> · router: {d.manifest.router}</>}
+                                  {d.manifest.needs_build && (
+                                    <div>
+                                      Package manager: <code>{d.manifest.package_manager}</code> ({d.manifest.reproducible_install ? `reproducible install from ${d.manifest.lockfile}` : "no lockfile - not reproducible"})
+                                      {" "}· install: <code>{(d.manifest.install_command ?? []).join(" ")}</code> · build: <code>{d.manifest.build_command}</code> → <code>{d.manifest.output_dir}/</code>
+                                      {d.manifest.node_requirement && <> · Node {d.manifest.node_requirement}</>}
+                                    </div>
+                                  )}
+                                </div>
+                              )}
+                              {(d.supported === false || v.supported === false) && (
+                                <div className="alert alert-danger py-1 px-2 mb-1">{d.unsupported_reason ?? NEXT_MESSAGE}</div>
+                              )}
+                              {v.env_stale && <div className="alert alert-warning py-1 px-2 mb-1">The build variables changed after this version was built. Build it again to apply them.</div>}
                               {d.report.errors.length > 0 && (
                                 <ul className="text-danger mb-1">{d.report.errors.map((e) => <li key={e}>{e}</li>)}</ul>
                               )}
@@ -330,7 +423,13 @@ export default function SaWebsiteCard({ clientId }: { clientId: number }) {
                               )}
                               {d.report.errors.length === 0 && d.report.warnings.length === 0 && <div className="text-success">No problems found.</div>}
                               {v.build_status === "failed" && v.build_error && <div className="text-danger mt-1">Processing: {v.build_error}</div>}
-                              {(v.build_status === "build_unavailable" || v.build_status === "failed") && v.build_error && <div className="text-muted mt-1">{v.build_error}</div>}
+                              {v.has_build_log && (
+                                <div className="mt-1">
+                                  <button type="button" className="btn btn-sm btn-outline-secondary" onClick={() => void showLog(v)}>Build log</button>
+                                  {v.build_finished_at && <span className="text-muted ms-2">finished {fmtDT(v.build_finished_at)}</span>}
+                                  {logs[v.id] && <pre className="bg-dark text-light p-2 mt-1 mb-0" style={{ maxHeight: 260, overflow: "auto", whiteSpace: "pre-wrap" }}>{logs[v.id]}</pre>}
+                                </div>
+                              )}
                             </>
                           )}
                         </td>
@@ -342,6 +441,16 @@ export default function SaWebsiteCard({ clientId }: { clientId: number }) {
             </tbody>
           </table>
         </div>
+      )}
+
+      {q.data.env && (
+        <details className="mt-3">
+          <summary className="small fw-semibold">Build variables (VITE_*) · {Object.keys(q.data.env.variables).length}</summary>
+          <div className="small text-danger mb-1">{q.data.env.note}</div>
+          <textarea className="form-control form-control-sm font-monospace" rows={4} placeholder="VITE_SHOP_NAME=My Pharmacy"
+            value={envText ?? envToText(q.data.env.variables)} onChange={(e) => setEnvText(e.target.value)} />
+          <button type="button" className="btn btn-sm btn-outline-primary mt-1" disabled={busy || envText === null} onClick={saveEnv}>Save variables</button>
+        </details>
       )}
 
       {history.length > 0 && (

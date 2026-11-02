@@ -80,6 +80,8 @@ def build_version(client_id: int, vid: int, request: Request, admin: SuperAdmin 
     v = _version_or_404(db, client, vid)
     if v.status != "validated":
         raise HTTPException(status_code=409, detail="Only a validated version can be processed.")
+    if v.detected_type in website_build.wz.UNSUPPORTED_TYPES:
+        raise HTTPException(status_code=409, detail=website_build.wz.NEXT_MESSAGE)
     if v.detected_type not in website_build.PROCESSABLE_TYPES and not (v.detected_type in website_build.sandbox.SOURCE_TYPES and website_build.sandbox.runner_enabled()):
         raise HTTPException(status_code=409, detail=website_build.SOURCE_NEEDS_BUILD)
     existing = db.query(WebsiteBuild).filter_by(version_id=v.id, client_id=client.id).first()

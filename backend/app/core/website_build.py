@@ -7,8 +7,9 @@ the ZIP is only read, member by member, in memory.
 Pipeline for one `website_builds` row (queued -> building -> ready | failed | build_unavailable):
   1. the stored ZIP bytes must still match the sha256 recorded at upload (tamper / corruption check);
   2. the SAME inspector as the upload (core/website_zip.inspect_zip) runs again - defence in depth, the bytes are untrusted;
-  3. only `built_static` / `static_site` are processed in this release. A `react_vite_source` project needs a build sandbox that does
-     not exist yet -> `build_unavailable` (upload the exported static output instead);
+  3. `built_static` / `static_site` are processed as they are. A `react_vite_source` project is built first by core/website_sandbox.py
+     (when WEBSITE_BUILD_RUNNER=local; otherwise `build_unavailable`) with the client's VITE_* variables; its OUTPUT folder is then processed
+     like an uploaded static ZIP. Next.js is not supported (legacy rows fail with a clear message and keep their data);
   4. the archive is flattened (single top-level folder removed) and only an allow-list of web file types is kept (no source maps,
      no .ts/.tsx/.md/.lock ...); `index.html` must be present; the served size is capped;
   5. every file's sha256 is stored; for HTML the sha256 of each INLINE <script> / <style> is stored too, so the gateway can send a
@@ -35,15 +36,17 @@ from app.core import website_sandbox as sandbox
 from app.core import website_zip as wz
 from app.core.spa import _PINNED_MIME_TYPES
 from app.models.website import WebsitePackage, WebsiteVersion
-from app.models.website_publish import WebsiteBuild, WebsiteFile
+from app.core import website_env
+from app.models.website_publish import WebsiteBuild, WebsiteBuildEnv, WebsiteFile
 
 logger = logging.getLogger("billing.website")
 
 PROCESSABLE_TYPES = ("built_static", "static_site")
 STALE_MINUTES = 15   # must stay above sandbox.INSTALL_TIMEOUT + BUILD_TIMEOUT
 MAX_ATTEMPTS = 3
-SOURCE_NEEDS_BUILD = ("This is a source project and the build runner is switched off on this server (WEBSITE_BUILD_RUNNER=local enables it for "
-                      "development). Alternatively build it yourself and upload the exported static output (Next.js `out/`, Vite `dist/`).")
+SOURCE_NEEDS_BUILD = ("This is a React + Vite source project and the build runner is switched off on this server (WEBSITE_BUILD_RUNNER=local enables it). "
+                      "Alternatively build it yourself and upload the built output folder (Vite `dist/`).")
+LOG_CAP = 20000
 
 # What may be SERVED (a subset of what the inspector lets through: source files, source maps, lock files and docs stay out).
 CONTENT_TYPES = dict(_PINNED_MIME_TYPES)
@@ -114,6 +117,7 @@ def enqueue(db: Session, version: WebsiteVersion, requested_by: str) -> WebsiteB
     elif b.status != "queued":
         drop_files(db, version.id)
         b.status, b.attempts, b.error, b.file_count, b.total_bytes, b.manifest_sha256 = "queued", 0, None, 0, 0, None
+        b.log, b.env_sha256 = None, None
     b.queued_at, b.claimed_at, b.finished_at, b.requested_by = _now(), None, None, requested_by[:120]
     db.flush()
     return b
@@ -181,6 +185,7 @@ def process_build(session_factory, build_id: int) -> str:
         build = db.get(WebsiteBuild, build_id)
         if build is None:
             return "gone"
+        logbuf: list[str] = []
         try:
             version = db.query(WebsiteVersion).filter_by(id=build.version_id, client_id=build.client_id).first()
             pkg = db.query(WebsitePackage).filter_by(version_id=build.version_id, client_id=build.client_id).first()
@@ -190,14 +195,23 @@ def process_build(session_factory, build_id: int) -> str:
             if hashlib.sha256(raw).hexdigest() != version.sha256:
                 raise BuildFailure("The stored ZIP does not match its recorded checksum (corrupt or tampered). Upload it again.")
             insp = wz.inspect_zip(raw)
+            if insp.detected_type in wz.UNSUPPORTED_TYPES or version.detected_type in wz.UNSUPPORTED_TYPES:
+                # an upload stored before Next.js was dropped (its data stays) - it can no longer be built or published
+                raise BuildFailure(wz.NEXT_MESSAGE)
             if not insp.ok:
                 raise BuildFailure("The ZIP no longer passes inspection: " + " ".join(insp.errors[:3]))
             note = None
             if insp.detected_type in sandbox.SOURCE_TYPES:
                 if not sandbox.runner_enabled():
                     raise BuildFailure(SOURCE_NEEDS_BUILD, status="build_unavailable")
+                env = {r.name: r.value for r in db.query(WebsiteBuildEnv).filter_by(client_id=build.client_id).all()}
                 try:
-                    raw, note = sandbox.build_source(raw, insp)
+                    env = website_env.clean_env(env)
+                except website_env.EnvError as e:
+                    raise BuildFailure("A build variable is not valid: " + str(e))
+                build.env_sha256 = website_env.env_hash(env)
+                try:
+                    raw, note = sandbox.build_source(raw, insp, env_vars=env, log=logbuf)
                 except sandbox.SandboxError as e:
                     raise BuildFailure(str(e))
                 # the build OUTPUT is untrusted: it goes through the very same inspector as an uploaded static ZIP
@@ -223,24 +237,32 @@ def process_build(session_factory, build_id: int) -> str:
             build.file_count, build.total_bytes, build.manifest_sha256 = len(files), total, manifest_hash(pairs)
             msg = " ".join(x for x in (note, f"{skipped} source / non-web file(s) were not published." if skipped else None) if x)
             build.status, build.error, build.finished_at = "ready", (msg[:900] or None), _now()
+            build.log = _join_log(logbuf)
             db.commit()
             return "ready"
         except BuildFailure as e:
             db.rollback()
-            _mark(db, build_id, e.status, str(e))
+            _mark(db, build_id, e.status, str(e), _join_log(logbuf))
             return e.status
         except Exception:   # never let one bad ZIP kill the worker loop
             logger.exception("website build %s failed unexpectedly", build_id)
             db.rollback()
-            _mark(db, build_id, "failed", "Processing failed unexpectedly. See the server log.")
+            _mark(db, build_id, "failed", "Processing failed unexpectedly. See the server log.", _join_log(logbuf))
             return "failed"
 
 
-def _mark(db: Session, build_id: int, status: str, error: str) -> None:
+def _join_log(parts: list[str]) -> str | None:
+    text = "\n".join(p for p in parts if p).strip()
+    return text[-LOG_CAP:] if text else None
+
+
+def _mark(db: Session, build_id: int, status: str, error: str, log: str | None = None) -> None:
+    """A failed / unavailable build: its OWN files are dropped and the reason + log are kept. The published pointer is never touched here."""
     b = db.get(WebsiteBuild, build_id)
     if b is not None:
         drop_files(db, b.version_id)
         b.status, b.error, b.finished_at, b.file_count, b.total_bytes, b.manifest_sha256 = status, error[:900], _now(), 0, 0, None
+        b.log = log
         db.commit()
 
 

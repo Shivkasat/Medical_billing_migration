@@ -1,3 +1,5 @@
+> **Superseded in part:** Next.js is no longer supported. See `REACT_FIRST_WEBSITE_MANAGER.md` for the current architecture.
+
 # Custom Website Manager — audit, gap analysis and phase 1
 
 Base commit `394a532` (user-given). Rule of the whole feature: **frontend presentation only**. Business data and operations stay in the existing ShivBilling admin panel / backend; a custom frontend only *displays* them through the existing APIs.

@@ -45,6 +45,9 @@ _API_PREFIXES = ("/api", "/healthz")
 _HASHED = re.compile(r"(^|/)[^/]+[-.][A-Za-z0-9_-]{8,}\.[a-z0-9]+$")
 _BAD_CHARS = re.compile(r"[\x00-\x1f\x7f\\]")
 MAX_KEY = 400
+# Extension-less paths below these folders are (missing) build assets, never a client-side route: they get a real 404, not index.html.
+# `_next/` is kept only so that an already published legacy static export keeps behaving exactly as before.
+_NO_SHELL_PREFIXES = ("assets/", "static/", "_next/")
 
 
 @dataclass(frozen=True)
@@ -123,7 +126,7 @@ def _candidates(key: str) -> list[str]:
     out = [key]
     if "." not in last:
         out += [key + ".html", key + "/index.html"]
-        if not key.startswith("_next/"):
+        if not key.startswith(_NO_SHELL_PREFIXES):
             out.append("index.html")   # client-side route (React Router etc.) -> the app shell
     return out
 

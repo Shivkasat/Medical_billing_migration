@@ -5,6 +5,9 @@ Custom Website Manager (Super Admin) - FRONTEND PACKAGES ONLY. Cookie `sa_sessio
     POST   /api/superadmin/clients/{id}/website/versions?filename=&label=   body = the raw .zip bytes (Content-Type: application/zip)
     GET    /api/superadmin/clients/{id}/website/versions/{vid}          one version with its full inspection report
     GET    /api/superadmin/clients/{id}/website/versions/{vid}/download the original ZIP (validated versions only)
+    GET    /api/superadmin/clients/{id}/website/versions/{vid}/build-log  the install / build output of that version's build
+    GET    /api/superadmin/clients/{id}/website/env                      the client's VITE_* build variables (PUBLIC once built)
+    PUT    /api/superadmin/clients/{id}/website/env                      replace them: {"variables": {"VITE_X": "value"}} (a rebuild is needed)
     POST   /api/superadmin/clients/{id}/website/versions/{vid}/select   record this version as the client's CURRENT design version
     DELETE /api/superadmin/clients/{id}/website/versions/{vid}          delete a version that is not the current one
 
@@ -25,11 +28,13 @@ from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.responses import JSONResponse
+from pydantic import BaseModel
 from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 
+from app.core import website_env
 from app.core import website_publish as wp
 from app.core import website_zip as wz
 from app.config import settings
@@ -39,7 +44,7 @@ from app.database import get_db
 from app.models.platform import Client, PlatformAuditLog, SuperAdmin
 from app.models.storefront import StorefrontConfig, StorefrontDomain
 from app.models.website import DEPLOYMENT_NOT_DEPLOYED, WebsitePackage, WebsiteVersion
-from app.models.website_publish import WebsiteBuild, WebsiteFile
+from app.models.website_publish import WebsiteBuild, WebsiteBuildEnv, WebsiteFile
 
 router = APIRouter(prefix="/api/superadmin/clients/{client_id:int}/website", tags=["website-manager"])
 
@@ -87,6 +92,12 @@ def _vdict(v: WebsiteVersion, full: bool = False) -> dict:
         "error_count": len(rep.get("errors") or []), "warning_count": len(rep.get("warnings") or []),
         "file_count": rep.get("file_count", 0),
     }
+    info = wz.describe(v.detected_type, rep.get("manifest"))
+    out.update({"framework": info.get("framework"), "framework_label": info.get("framework_label"),
+                "deployment_type": info.get("deployment_type"), "deployment_label": info.get("deployment_label"),
+                "supported": bool(info.get("supported")), "manifest": info})
+    if v.detected_type in wz.UNSUPPORTED_TYPES:
+        out["unsupported_reason"] = wz.NEXT_MESSAGE
     if full:
         out["report"] = rep
     return out
@@ -133,9 +144,65 @@ def _overview(db: Session, client: Client) -> dict:
         "storefront": _storefront_context(db, client),
         "limits": {"max_zip_mb": wz.MAX_ZIP_BYTES // (1024 * 1024), "max_files": wz.MAX_FILES,
                    "max_unpacked_mb": wz.MAX_TOTAL_UNCOMPRESSED // (1024 * 1024), "max_stored_versions": MAX_STORED_VERSIONS},
-        "supported_formats": ["Built static output (index.html + assets)", "Plain HTML / CSS / JavaScript site", "Vite + React source project"],
+        "supported_formats": ["React + Vite (source project: built on the server, the output folder is published as a static React application)",
+                              "Plain HTML / CSS / JavaScript (published as a static website)",
+                              "Built static output (index.html + assets, e.g. a Vite dist/ folder)"],
+        "unsupported_formats": ["Next.js (SSR, static export, App Router or Pages Router)"],
+        "unsupported_message": wz.NEXT_MESSAGE,
+        "last_successful_build": extras["last_successful_build"],
+        "env": _env_state(db, client),
     }
     return out
+
+
+def _env_state(db: Session, client: Client) -> dict:
+    rows = db.query(WebsiteBuildEnv).filter_by(client_id=client.id).order_by(WebsiteBuildEnv.name).all()
+    return {"variables": {r.name: r.value for r in rows}, "max_variables": website_env.MAX_VARS, "note": website_env.PUBLIC_NOTE}
+
+
+@router.get("/env")
+def get_env(client_id: int, admin: SuperAdmin = Depends(require_superadmin), db: Session = Depends(get_db)):
+    return {"success": True, **_env_state(db, _client_or_404(db, client_id))}
+
+
+class EnvBody(BaseModel):
+    variables: dict[str, str]
+
+
+@router.put("/env")
+def put_env(client_id: int, body: EnvBody, request: Request, admin: SuperAdmin = Depends(require_superadmin), db: Session = Depends(get_db)):
+    client = _client_or_404(db, client_id)
+    try:
+        if len(body.variables) > website_env.MAX_VARS:
+            raise website_env.EnvError(f"At most {website_env.MAX_VARS} variables.")
+        new = dict(website_env.check_pair(k, v) for k, v in body.variables.items())
+    except website_env.EnvError as e:
+        raise HTTPException(status_code=422, detail=str(e))
+    old = {r.name: r for r in db.query(WebsiteBuildEnv).filter_by(client_id=client.id).all()}
+    for name, row in old.items():
+        if name not in new:
+            db.delete(row)
+    for name, value in new.items():
+        if name in old:
+            if old[name].value != value:
+                old[name].value, old[name].updated_by = value, admin.username
+        else:
+            db.add(WebsiteBuildEnv(client_id=client.id, name=name, value=value, updated_by=admin.username))
+    _log(db, request, admin, "website.build_env_update", client.id, "VITE_* variables now: " + (", ".join(sorted(new)) or "none") + " (values not logged)")
+    db.commit()
+    return {"success": True, "message": "Saved. Rebuild a version to apply the new values: a published site keeps the values it was built with.",
+            **_env_state(db, client)}
+
+
+@router.get("/versions/{vid:int}/build-log")
+def build_log(client_id: int, vid: int, admin: SuperAdmin = Depends(require_superadmin), db: Session = Depends(get_db)):
+    client = _client_or_404(db, client_id)
+    v = _version_or_404(db, client, vid)
+    b = db.query(WebsiteBuild).filter_by(version_id=v.id, client_id=client.id).first()
+    if b is None:
+        raise HTTPException(status_code=404, detail="This version has not been built yet.")
+    return {"success": True, "version_no": v.version_no, "status": b.status, "error": b.error, "log": b.log or "",
+            "finished_at": b.finished_at.isoformat() if b.finished_at else None}
 
 
 @router.get("")

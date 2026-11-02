@@ -41,6 +41,21 @@ class WebsiteBuild(Base, TenantMixin):
     total_bytes     = Column(Integer, nullable=False, default=0)
     manifest_sha256 = Column(String(64))
     requested_by    = Column(String(120))
+    log             = Column(Text)                       # tail of the install / build output (migration 0022); capped, never holds secrets
+    env_sha256      = Column(String(64))                 # fingerprint of the VITE_* variables this build was made with (migration 0022)
+
+
+class WebsiteBuildEnv(Base, TenantMixin):
+    """Per-client VITE_* build variables (migration 0022). PUBLIC once built - see core/website_env.py."""
+    __tablename__ = "website_build_env"
+
+    id         = Column(Integer, primary_key=True)
+    name       = Column(String(64), nullable=False)
+    value      = Column(String(500), nullable=False, default="")
+    updated_by = Column(String(120))
+    updated_at = Column(DateTime(timezone=True), default=_now)
+
+    __table_args__ = (UniqueConstraint("client_id", "name", name="uq_website_build_env_name"),)
 
 
 class WebsiteFile(Base, TenantMixin):

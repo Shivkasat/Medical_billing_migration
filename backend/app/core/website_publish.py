@@ -16,11 +16,12 @@ from typing import Callable, Optional
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.core import site_gateway
+from app.core import site_gateway, website_env
+from app.core import website_zip as wz
 from app.core.website_build import manifest_hash
 from app.models.platform import Client
 from app.models.website import WebsiteVersion
-from app.models.website_publish import WebsiteBuild, WebsiteFile, WebsitePublication, WebsitePublishEvent
+from app.models.website_publish import WebsiteBuild, WebsiteBuildEnv, WebsiteFile, WebsitePublication, WebsitePublishEvent
 
 Audit = Callable[[str, str], None]   # (action, details) -> adds the platform audit row inside the same transaction
 
@@ -76,6 +77,8 @@ def activate(db: Session, client: Client, action: str, target_id: int, expected_
             raise PublishError(404, "Website version not found.")
         if pub is not None and pub.version_id == v.id:
             raise PublishError(409, "This version is already live.")
+        if action == "publish" and v.detected_type in wz.UNSUPPORTED_TYPES:
+            raise PublishError(409, wz.NEXT_MESSAGE)    # a legacy Next.js upload keeps its data but cannot be published again
         _check_ready(db, client, v)
         if action == "rollback":
             was = db.query(WebsitePublishEvent.id).filter(WebsitePublishEvent.client_id == client.id, WebsitePublishEvent.to_version_id == v.id,
@@ -155,18 +158,27 @@ def overview_extras(db: Session, client_id: int, version_rows: list[WebsiteVersi
     published_before = {vid for (vid,) in db.query(WebsitePublishEvent.to_version_id)
                         .filter(WebsitePublishEvent.client_id == client_id, WebsitePublishEvent.action.in_(("publish", "rollback"))).all()}
     live = pub.version_id if pub else None
+    cur_env = {r.name: r.value for r in db.query(WebsiteBuildEnv).filter_by(client_id=client_id).all()}
+    cur_hash = website_env.env_hash(cur_env)
     per_version = {}
+    last_ok = None
     for v in version_rows:
         b = builds.get(v.id)
+        if b and b.status == "ready" and b.finished_at and (last_ok is None or b.finished_at > last_ok[1]):
+            last_ok = (v.version_no, b.finished_at)
         per_version[v.id] = {
             "build_status": b.status if b else "not_built", "build_error": b.error if b else None,
             "build_files": b.file_count if b else 0, "build_bytes": b.total_bytes if b else 0,
+            "build_finished_at": b.finished_at.isoformat() if b and b.finished_at else None, "has_build_log": bool(b and b.log),
+            # a source build made with other VITE_* values than the ones stored now: rebuild to apply them
+            "env_stale": bool(b and b.status == "ready" and b.env_sha256 and b.env_sha256 != cur_hash),
             "is_live": v.id == live,
             "deployment_status": "live" if v.id == live else ("previous" if v.id in published_before else "not_deployed"),
         }
     live_v = next((v for v in version_rows if v.id == live), None)
     return {
         "versions": per_version,
+        "last_successful_build": {"version_no": last_ok[0], "finished_at": last_ok[1].isoformat()} if last_ok else None,
         "publication": {
             "live_version_id": live, "live_version_no": live_v.version_no if live_v else None, "revision": pub.revision if pub else None,
             "published_at": pub.published_at.isoformat() if pub and pub.published_at else None, "published_by": pub.published_by if pub else None,

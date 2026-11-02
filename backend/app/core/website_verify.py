@@ -4,7 +4,7 @@ Probe of the REAL serving path of a published custom site (stdlib only, so scrip
 It talks HTTP(S) to a base URL while sending the shop's Host header, exactly like a browser / reverse proxy would, and checks:
   site            GET /                       200 HTML, with the X-Site-Version header of the expected version
   spa_fallback    GET /<unknown>/<route>      the app shell of the same version (client-side routes work after a refresh)
-  missing_file    GET /_next/static/..missing 404 (a missing file is never the shell)
+  missing_file    GET /assets/..missing 404 (a missing file is never the shell)
   health          GET /healthz                200 {"status": "ok"} from the app itself (not the custom site)
   api             GET /api/storefront/public/host-kind   200 JSON from the app (not the custom site) and kind == storefront
   csrf_cookie     the /healthz response sets the csrf_token cookie (needed by the site's POST calls)
@@ -80,7 +80,7 @@ def probe(base_url: str, host: str, expected_version_prefix: str, expect_csrf_co
         add("spa_fallback", st == 200 and h.get("x-site-version", "").startswith(expected_version_prefix), f"status {st}")
 
     def missing():
-        st, _, _, _ = _get(base_url, host, "/_next/static/__verify_missing__.js")
+        st, _, _, _ = _get(base_url, host, "/assets/__verify_missing__.js")
         add("missing_file", st == 404, f"status {st}")
 
     def health():

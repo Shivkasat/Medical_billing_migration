@@ -11,6 +11,9 @@ os.environ["APP_ENV"] = "testing"
 os.environ["SECRET_KEY"] = "test-secret-key-not-for-production"
 os.environ["DATABASE_URL"] = "sqlite:///:memory:"
 os.environ["SENTRY_DSN"] = ""
+# Website Manager: production .env turns these ON; the tests assume the shipped defaults (off) and switch them on explicitly where needed.
+os.environ["WEBSITE_SERVING_ENABLED"] = "false"
+os.environ["WEBSITE_BUILD_RUNNER"] = "off"
 
 import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402

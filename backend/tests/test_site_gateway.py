@@ -131,7 +131,7 @@ def test_spa_routes_fall_back_to_index_but_missing_files_are_404(two_sites, buil
     deep = get(builtin, "shop1", "/catalog/some/route")
     assert deep.status_code == 200 and "SITE-A" in deep.text and "x-site-version" in deep.headers
     assert get(builtin, "shop1", "/product/5").status_code == 200
-    for path in ("/missing.js", "/assets/nope-12345678.css", "/_next/static/chunks/x", "/favicon.ico"):
+    for path in ("/missing.js", "/assets/nope-12345678.css", "/assets/chunk-without-extension", "/_next/static/chunks/x", "/favicon.ico"):
         r = get(builtin, "shop1", path)
         assert r.status_code == 404 and "SITE-A" not in r.text and "x-site-version" in r.headers, path
     assert get(builtin, "shop1", "/robots.txt").text == "User-agent: *"
@@ -162,13 +162,13 @@ def test_security_headers_csp_hashes_and_no_cookies(two_sites, builtin):
     assert f"'{expect}'" in csp
 
 
-def test_next_static_chunks_are_cached_immutably_but_html_and_json_are_revalidated(admin, live, serving, builtin):
+def test_vite_hashed_assets_are_cached_immutably_but_html_and_json_are_revalidated(admin, live, serving, builtin):
     api = sa(admin, live, "shop1")
-    extra = {"_next/static/chunks/0abc123def456.js": "// chunk", "_next/static/BUILDID/_buildManifest.js": "// m", "data.json": "{}", "index.txt": "rsc"}
+    extra = {"assets/index-AbC12345.js": "// chunk", "assets/vendor.Zx98Yw76.css": "a{}", "data.json": "{}", "index.txt": "txt"}
     vid = api.ready_version(raw=site_zip("N", extra))
     assert api.publish(vid, None).status_code == 200
-    for path in ("/_next/static/chunks/0abc123def456.js", "/_next/static/BUILDID/_buildManifest.js"):
-        assert "immutable" in get(builtin, "shop1", path).headers["cache-control"], path        # name has no '-' before the hash: still immutable
+    for path in ("/assets/index-AbC12345.js", "/assets/vendor.Zx98Yw76.css"):
+        assert "immutable" in get(builtin, "shop1", path).headers["cache-control"], path
     for path in ("/", "/data.json", "/index.txt", "/robots.txt", "/assets/site.css"):
         assert get(builtin, "shop1", path).headers["cache-control"] == "no-cache", path
 
@@ -344,7 +344,7 @@ class _FakeSite(http.server.BaseHTTPRequestHandler):
             ctype, body, extra = "application/json", b'{"status": "ok"}', {"Set-Cookie": "csrf_token=abc.def; Path=/"}
         elif path.startswith("/api/"):
             ctype, body = "application/json", b'{"success": true, "kind": "storefront"}'
-        elif path.startswith("/_next/"):
+        elif path.startswith("/assets/"):
             status = 404
         if site and not path.startswith(("/healthz", "/api/")):
             extra["X-Site-Version"] = "v3-abcdef123456"

@@ -105,7 +105,7 @@ class Settings:
     website_max_served_bytes: int = 50 * 1024 * 1024   # cap on the served files of one built version
     website_host_cache_seconds: float = 3.0       # host -> published version lookup cache (publish / rollback is visible within this)
     website_verify_base_url: str = ""             # LOCAL TESTING ONLY: send the verify probe here (e.g. http://127.0.0.1:8000) with the shop Host header
-    website_build_runner: str = "off"             # "local" = build uploaded Next.js / Vite SOURCE in the worker (dev / trusted tenants; see core/website_sandbox.py)
+    website_build_runner: str = "off"             # "local" = build uploaded React + Vite SOURCE in the worker (dev / trusted tenants; see core/website_sandbox.py)
     website_verify_allow_private: bool = False    # let the verify probe reach private / loopback addresses (development only)
 
 
