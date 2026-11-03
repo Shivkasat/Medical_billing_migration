@@ -1,17 +1,36 @@
-feat(website): Custom Website Manager phase 1 - Super Admin frontend ZIP upload, secure inspection, versions
+feat(reports): dashboard upgrade, GST report, dead/slow stock + top sellers, outstanding ageing, expenses + Net Profit (modules 1-5)
 
-Audit (CUSTOM_WEBSITE_MANAGER.md)
-- the Website Builder storefront already serves live products, prices, stock, offers, branches, cart and orders through /api/storefront/public/*; nothing existed for ZIP upload, inspection or versions
-- gaps G1-G4 built here; G5 deployment pipeline, G6 extra presentation settings, G9 content gaps documented, not built
+Dashboard (module 1)
+- core/dashboard_stats.py: today / week / month windows (local days), change vs yesterday / previous 7 days / same days last month, 30-day trend, top 5 products by revenue, all-time udhaar
+- routers/dashboard.py: optional ?period= &local_date= &tz_offset= (bad value = 400); response only adds period_stats, trend, top_products, udhaar - old keys unchanged
+- DashboardPage.tsx + ui/DashboardTrend.tsx: Overview row, trend chart, top 5 table; old cards kept
 
-Backend
-- models/website.py + migration 0020 (additive): website_versions, website_packages - frontend packages only, no business data
-- core/website_zip.py: in-memory inspection (nothing extracted or run): signature / size / file-count / ratio caps, real byte count per member, path traversal / symlink / encrypted / duplicate / nested archive / executable / secret / .git / node_modules checks, web-type allow-list, type detection (built static, static site, Vite React source), advisory warnings
-- routers/website_manager.py: /api/superadmin/clients/{id}/website - overview, upload (raw ZIP body), report, download, select, delete; super admin only (403 before 404), client + version id in every query, audit rows
-- select only records intent: deployment_status stays not_deployed, nothing is live; a refused upload is kept as a report-only row and never touches the current version
+GST report (module 2)
+- core/gst_report.py: sales GST by the bill's rate (credit notes netted, CGST/SGST halves), purchase GST by rate, CSV rows
+- routers/reports.py: GET /api/reports/gst and /gst/export?section=rates|bills|purchases (reports.daily)
+- GstPane.tsx + GST pill in ReportsPage.tsx
+- not tracked by the app, so not built: HSN-wise, customer GSTIN, IGST, purchase-return GST, net payable
 
-Frontend
-- superadmin/SaWebsiteCard.tsx on the client detail page; lib/api.ts uploadFile
+Dead / slow stock + top sellers (module 3)
+- core/stock_movement.py: dead (no net sale in N days), slow (stock lasts 90+ days at the window's pace), top sellers by units / revenue with stock + days of cover; products stocked inside the window are not judged
+- routers/reports.py: GET /api/reports/stock-movement and /stock-movement/export (inventory.view; revenue only with reports.daily)
+- StockMovementPane.tsx + Stock Movement pill in ReportsPage.tsx
+- no migration, read-only queries
 
-Tests
-- tests/test_website_manager.py (+test_models.py 2 tables)
+Outstanding ageing (module 4)
+- core/outstanding_ageing.py: unpaid bills by customer in 0-30 / 31-60 / 61-90 / 90+ day buckets (by bill date); same "owed" rule as Dashboard Total Due and the Ledger; bills without a phone are grouped by name, none hidden
+- routers/reports.py: GET /api/reports/ageing and /ageing/export?section=customers|bills (reports.daily)
+- AgeingPane.tsx + Ageing pill in ReportsPage.tsx: bucket cards act as filters, bills per customer, 2 CSV files
+
+Expenses + Net Profit (module 5) - NEW TABLE, migration 0023
+- models.Expense + alembic 0023_expenses: table `expenses` and permissions expense.view / create / edit / delete (nobody granted; the owner ticks them per role)
+- core/expenses.py + routers/expenses.py: /api/expenses (list with filters and category summary, add, edit, delete, categories, CSV); audit rows; validation = 400; entries follow the active branch
+- core/profit_report.py: `expenses` block (total, count, top categories, net_profit = gross profit - expenses of the same days, net_margin_pct) + comparison; kpis and old keys unchanged
+- ExpensesPage.tsx + Expenses tab; ProfitPane.tsx: Expenses and Net Profit cards
+- stock purchases are not expenses (already in COGS); the Dashboard deliberately does not show expenses
+
+Run after pulling: python -m alembic upgrade head
+
+Tests: test_client_dashboard_period.py, test_client_gst_report.py, test_client_stock_movement.py, test_client_ageing.py, test_client_expenses.py (written, NOT run)
+Checked in the assistant sandbox: tsc --noEmit 0 errors, vite build ok, py_compile ok. NOT run: pytest, the migration, alembic check, browser, PostgreSQL
+Docs: PROJECT_DOCS.md changelog #21-#25, MIGRATION_TRACKER.md, backend/README.md

@@ -32,6 +32,7 @@ PERMISSION_CATALOG: dict[str, list[str]] = {
     "Supplier":       ["view", "create", "edit", "delete"],
     "Customer":       ["view", "create", "edit", "delete"],
     "Doctor":         ["view", "create", "edit", "delete"],
+    "Expense":        ["view", "create", "edit", "delete"],   # shop expenses (rent, salary...) that feed Net Profit; new in migration 0023
     "Reports":        ["daily", "monthly", "profit", "expiry"],
     "Settings":       ["view", "edit"],
     "Backup":         ["export", "import"],
@@ -74,7 +75,7 @@ def _display(module: str, code: str, action: str) -> tuple[str, str]:
 
 # Seeded by older releases (mobile-shop era) but never checked by any route, page or test, and with no matching feature
 # (repair / warranty modules do not exist; GST, discount, price and barcode are plain fields / shared lookups covered by
-# billing.* and inventory.*; expenses are not tracked; there is no import route besides backup.import).
+# billing.* and inventory.*; the old `reports.expense` had no feature behind it (shop expenses now exist as module 5 with their own expense.* codes, migration 0023); there is no import route besides backup.import).
 # seed_defaults() and migration 0016 delete these rows (and any role_permissions pointing at them).
 RETIRED_PERMISSION_CODES: tuple[str, ...] = (
     "reports.expense",

@@ -40,9 +40,18 @@ interface Insights {
   low_margin: ProductRow[];
   low_margin_below_pct: number;
 }
+// Module 5: expenses of the same days (Expenses tab) and Net Profit = gross profit - expenses. Stock purchases are not expenses.
+interface NetBlock {
+  total: number;
+  count: number;
+  top_categories: { category: string; amount: number; count: number }[];
+  net_profit: number;
+  net_margin_pct: number | null;
+}
 interface ProfitData {
   period: { from: string | null; to: string | null; all_time: boolean };
   kpis: Kpis;
+  expenses?: NetBlock;
   series: { granularity: string; points: SeriesPoint[] };
   products: { total: number; page: number; page_size: number; pages: number; rows: ProductRow[] };
   insights: Insights;
@@ -53,6 +62,8 @@ interface ProfitData {
     revenue_change_pct: number | null;
     gross_profit_change_pct: number | null;
     margin_change_pp: number | null;
+    net_profit_change_pct?: number | null;
+    expenses?: NetBlock;
   };
 }
 
@@ -154,6 +165,8 @@ export function ProfitPane() {
     { label: "Cost of Goods Sold", value: fc(k?.cogs), sub: "purchase cost of units sold" },
     { label: "Gross Profit", value: fc(k?.gross_profit), cls: (k?.gross_profit ?? 0) < 0 ? "text-danger" : "text-success", change: c && <Change v={c.gross_profit_change_pct} unit="%" /> },
     { label: "Gross Profit Margin", value: pct(k?.gross_margin_pct), change: c && <Change v={c.margin_change_pp} unit="pp" /> },
+    { label: "Expenses", value: fc(d?.expenses?.total), sub: d?.expenses?.count ? `${d.expenses.count} entr${d.expenses.count > 1 ? "ies" : "y"} (rent, salary...)` : "none entered for this period" },
+    { label: "Net Profit", value: fc(d?.expenses?.net_profit), cls: (d?.expenses?.net_profit ?? 0) < 0 ? "text-danger" : "text-success", sub: `gross profit - expenses${d?.expenses?.net_margin_pct == null ? "" : ` (${d.expenses.net_margin_pct.toFixed(2)}% of revenue)`}`, change: c && <Change v={c.net_profit_change_pct ?? null} unit="%" /> },
     { label: "Total Bills", value: String(k?.bills ?? 0), sub: k?.refunds ? `${k.refunds} return${k.refunds > 1 ? "s" : ""} not counted` : "completed bills" },
     { label: "Average Bill Value", value: k?.avg_bill == null ? "\u2014" : fc(k.avg_bill) },
   ];
@@ -213,7 +226,7 @@ export function ProfitPane() {
       <h6 className="fw-bold mb-1">Profit Report: {range.from || range.to || preset !== "custom" ? spanLabel(range) : "choose a date range"}</h6>
       {preset === "all" && <div className="alert alert-info py-2 small mb-2">All Time: every sale ever recorded for this shop is included, not just the current month.</div>}
       {prev && <div className="small text-muted mb-2">Compared with {spanLabel(prev)}{c && !c.has_data ? " \u2014 no sales in that period, so no change can be shown." : "."}</div>}
-      <div className="small text-muted mb-3">Gross Profit = Net Revenue − Cost of Goods Sold. Operating expenses (rent, salary...) are not tracked here, so this is not Net Profit.</div>
+      <div className="small text-muted mb-3">Gross Profit = Net Revenue − Cost of Goods Sold. Net Profit = Gross Profit − the expenses (rent, salary...) entered in the Expenses tab for the same days.</div>
 
       {query.isError && !d && <div className="alert alert-danger">Could not load the profit report. Change the period or try again.</div>}
       {query.isPending && query.fetchStatus !== "idle" && !d && <div className="text-muted text-center py-4">Loading...</div>}

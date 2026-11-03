@@ -18,6 +18,7 @@ export const NAV_TABS: readonly NavTab[] = [
   { to: "/history", label: "History", perms: ["billing.view", "purchase.view"] },   // Sales history + Purchase history, each with Edit
   { to: "/ledger", label: "Ledger", perms: ["customer.view", "supplier.view"] },   // Customer + Stockist panes
   { to: "/purchases", label: "Purchases", perms: ["purchase.view"] },
+  { to: "/expenses", label: "Expenses", perms: ["expense.view"] },   // module 5: shop expenses -> Net Profit in Reports > Profit
   { to: "/reports", label: "Reports", perms: ["reports.daily", "reports.monthly", "reports.profit", "reports.expiry", "inventory.view"] },   // = every pill of ReportsPage
   { to: "/reminders", label: "Reminders", perms: ["notifications.view"] },   // email invoices + payment reminders
   // Website builder + online orders (routers/storefront_admin.py). Own tab, before Config.

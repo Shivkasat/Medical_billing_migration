@@ -149,6 +149,44 @@ pytest -q          # full suite; baseline 344 + the new file (UNVERIFIED total)
 ```
 Postgres-only (not covered by SQLite): the `clients` row lock (K4 / D25) and `FOR UPDATE` on products / batches.
 
+### 1k-b) Dashboard upgrade, module 1 (period selector, comparison, 30-day trend, top 5 products, total udhaar)
+```powershell
+cd backend
+pytest tests/test_client_dashboard_period.py tests/test_client_dashboard_reports_export.py -v
+```
+`GET /api/dashboard?period=today|week|month&local_date=YYYY-MM-DD&tz_offset=-330` now also returns `period_stats`, `trend`, `top_products`, `udhaar` (definitions: `app/core/dashboard_stats.py`). Old keys unchanged. Written, NOT run in the assistant sandbox. Postgres-only (not covered by SQLite): the `to_char` / `timezone()` day bucket of the trend, the `case` + outer join of the udhaar sum.
+
+### 1k-c) GST report, module 2 (Reports > GST + 3 CSV files)
+```powershell
+cd backend
+pytest tests/test_client_gst_report.py -v
+```
+`GET /api/reports/gst?date_from=&date_to=&tz_offset=-330` (permission `reports.daily`) = sales GST by rate (credit notes netted, CGST / SGST halves) + purchase GST by rate. `GET /api/reports/gst/export?section=rates|bills|purchases` = CSV. Definitions and what is NOT tracked (HSN-wise, customer GSTIN, IGST, purchase-return GST): `app/core/gst_report.py`. Written, NOT run in the assistant sandbox. Postgres-only (not covered by SQLite): GROUP BY on `coalesce(gst_percent, 0)`.
+
+### 1k-d) Dead / slow stock + top sellers, module 3 (Reports > Stock Movement)
+```powershell
+cd backend
+pytest tests/test_client_stock_movement.py -v
+```
+`GET /api/reports/stock-movement?view=dead|slow|top&days=90&cover_days=90&sort=qty|revenue&top_n=10&local_date=&tz_offset=-330` (+ `q`, `category`, `page`, `page_size`) and `/stock-movement/export` (same filters, all rows). Permission `inventory.view`; revenue is returned only with `reports.daily` as well. Definitions: `app/core/stock_movement.py`. Written, NOT run in the assistant sandbox. No database-specific SQL (plain sums + Python), so no Postgres-only gap beyond the usual.
+
+### 1k-e) Outstanding ageing, module 4 (Reports > Ageing)
+```powershell
+cd backend
+pytest tests/test_client_ageing.py -v
+```
+`GET /api/reports/ageing?q=&sort=total|oldest|name&bucket=b0|b31|b61|b90&page=&local_date=&tz_offset=-330` and `/ageing/export?section=customers|bills` (permission `reports.daily`). Buckets 0-30 / 31-60 / 61-90 / 90+ days by BILL date; "owed" is the same rule as the Dashboard Total Due and the Ledger (test asserts the two totals are equal). Definitions: `app/core/outstanding_ageing.py`. Written, NOT run in the assistant sandbox. No database-specific SQL.
+
+### 1k-f) Expenses + Net Profit, module 5 (migration 0023: NEW table `expenses`)
+Back up the database first. From `backend\`:
+```powershell
+python -m alembic upgrade head          # applies 0023 (one new table + 4 permission rows; nothing existing is touched)
+python -m alembic current               # expect 0023 (head)
+python -m alembic check                 # expect: no new upgrade operations detected
+pytest tests/test_client_expenses.py tests/test_permission_catalog.py tests/test_migrations.py -v
+```
+API: `routers/expenses.py` (`/api/expenses`, `/categories`, `/export`; permissions `expense.view / create / edit / delete`, new, granted to nobody except the owner until ticked in Employees & Roles). `GET /api/reports/profit` now also returns an `expenses` block (total, count, top categories, `net_profit`, `net_margin_pct`) and, with a comparison period, `comparison.expenses` + `net_profit_change_pct`; `kpis` and every old key are unchanged. Definitions: `app/core/expenses.py`. Downgrade (`alembic downgrade 0022`) drops the table and the four permission rows. Written, NOT run in the assistant sandbox (migration included). Not in the JSON backup (the backup does not cover doctors, customers or categories either).
+
 ### 1k) Refunds, payments, customers, drafts, dashboard, reports, export tests (Steps 4k–4q)
 ```powershell
 cd backend

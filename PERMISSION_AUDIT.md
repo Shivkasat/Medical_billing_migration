@@ -1,11 +1,12 @@
 # Permission audit (commit e62ab4d)
 
-Catalog: `backend/app/models/tenant.py` (`PERMISSION_CATALOG`, `RETIRED_PERMISSION_CODES`). 12 modules / 41 permissions.
+Catalog: `backend/app/models/tenant.py` (`PERMISSION_CATALOG`, `RETIRED_PERMISSION_CODES`). 12 modules / 41 permissions. **Module 5 (2026-11-03, migration 0023) adds a 13th module: Expense view/create/edit/delete = 45 permissions.**
 
 ## Retained (all enforced by a backend route or a UI guard)
 Billing view/create/edit/delete/print*/whatsapp_invoice, Inventory view/add/edit/delete, Purchase view/create/return,
 Supplier, Customer, Doctor (view/create/edit/delete), Reports daily/monthly/profit/expiry, Settings view/edit,
-Backup export/import, User Management view/create/edit/delete, Export use, Notifications view/invoice_email/send/manage.
+Backup export/import, User Management view/create/edit/delete, Export use, Notifications view/invoice_email/send/manage,
+Expense view/create/edit/delete (routers/expenses.py; Net Profit inside Reports > Profit needs only reports.profit; the Dashboard never shows expenses).
 *billing.print is UI-gated only (printing is `window.print()`; there is no server action to protect). `*.view` for
 customer/doctor is UI-only: the GET lookups are shared with billing by design.
 

@@ -3,6 +3,10 @@ Client dashboard — Step 4o (Flask routes.py L391-L466, `api_dashboard`).
 
   GET /api/dashboard   (login only — Flask has no permission decorator)
 
+Module 1 (Dashboard upgrade) ADDS, never replaces: `period_stats` (today / week / month + previous window + % change), `trend`
+(last 30 local days), `top_products` (top 5 of the period) and `udhaar` (all-time money to collect). Definitions: core/dashboard_stats.py.
+Query: ?period=today|week|month &local_date=YYYY-MM-DD &tz_offset=<minutes>; a bad value is a 400.
+
 Kept 1:1: "today" = server-local `date.today()` compared with `date(sale_date)` (on Postgres `date()` of a timestamptz uses the
 DB session time zone — UNVERIFIED mismatch near midnight, same as Flask); revenue / profit include refund rows (they are
 negative); low stock = `stock_qty < coalesce(low_stock_threshold, 5)`; expired / expiring-soon count batches with stock left
@@ -14,6 +18,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
+from app.core import dashboard_stats as ds
 from app.core.billing import _today, round2
 from app.core.deps import ClientContext, get_tenant, require_client
 from app.core.shop import LOW_STOCK_THRESHOLD
@@ -29,11 +34,18 @@ router = APIRouter(prefix="/api", tags=["dashboard"])
 @router.get("/dashboard")
 def dashboard(
     expiry_days: str = "",
+    period: str = "",        # module 1: today | week | month (blank = today)
+    local_date: str = "",    # the browser's local today, YYYY-MM-DD (blank = server date)
+    tz_offset: int = 0,      # JS getTimezoneOffset(): India = -330
     ctx: ClientContext = Depends(require_client),
     t: TenantScope = Depends(get_tenant),
     db: Session = Depends(get_db),
     scope: Scope = Depends(branch_scope),   # D39: one branch, or (owner only) every branch together
 ):
+    # Checked OUTSIDE the try below: its catch-all would turn a bad value into a 500.
+    period = ds.parse_period(period)
+    local_today = ds.parse_local_date(local_date, _today())
+    tz_offset = ds.check_tz_offset(tz_offset)
     try:
         cid = t.client_id
         today = _today()
@@ -118,6 +130,7 @@ def dashboard(
             "expiry_days": window,
             "recent_sales": [sale_dict(s) for s in recent_sales],
             "low_stock_products": [prod_dict(p) for p in low_products],
+            **ds.build(db, cid, period, local_today, tz_offset, scope),   # period_stats, trend, top_products, udhaar
         }
     except Exception:
         raise HTTPException(status_code=500, detail="Something went wrong. Please try again.")

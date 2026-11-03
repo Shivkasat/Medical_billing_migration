@@ -54,6 +54,7 @@ from app.routers import export as export_router
 from app.routers import manufacturers as manufacturers_router
 from app.routers import customer_records as customer_records_router
 from app.routers import doctors as doctors_router
+from app.routers import expenses as expenses_router
 from app.routers import products as products_router
 from app.routers import payments as payments_router
 from app.routers import purchases as purchases_router
@@ -258,6 +259,7 @@ def create_app(frontend_dist: Optional[Path] = None) -> FastAPI:
     app.include_router(manufacturers_router.router)   # Config B2 — /api/manufacturers
     app.include_router(customer_records_router.router)   # D34 — /api/customers (POST / {id} / merged); old customers.py untouched
     app.include_router(doctors_router.router)   # D34 — /api/doctors
+    app.include_router(expenses_router.router)   # module 5 — /api/expenses
     app.include_router(whatsapp_router.router)   # WhatsApp enquiry bot — /api/whatsapp/* (webhook = Meta, signature-checked; settings = client portal)
     app.include_router(sale_edit_router.router)   # Edit a saved bill — PUT /api/sales/{id}
     app.include_router(purchase_edit_router.router)   # Edit a purchase bill — PUT /api/purchases/bill

@@ -21,8 +21,11 @@ DEFINITIONS
   Avg bill      = Net revenue / Bills   (None when no bills)
   Product row   = per product_name: qty = sum(sign * qty), cost = sum(sign * purchase_price * qty),
                   revenue = sum(line total less the line's pro-rata share of the bill discount) - the same split refunds use.
-NOT TRACKED in this app (so not invented): cancelled bills (no such status), branches, operating expenses -> label is
-"Gross Profit", never "Net Profit".
+  Net profit    = Gross profit - Expenses (module 5: the `expenses` table, rows whose day lies in [date_from, date_to]; no dates = all
+                  time; same branch scope). Returned in the separate `expenses` block, `kpis` keeps the gross figures. Stock purchases are
+                  not expenses (their cost is already in COGS), so nothing is counted twice.
+NOT TRACKED in this app (so not invented): cancelled bills (no such status), branches. The KPI cards stay "Gross Profit"; only
+the `expenses.net_profit` figure is called Net Profit.
 """
 from datetime import date, timedelta
 from typing import Optional
@@ -31,6 +34,7 @@ from fastapi import HTTPException
 from sqlalchemy import case, func, literal_column, or_
 from sqlalchemy.orm import Session
 
+from app.core import expenses as expense_core
 from app.core.billing import round2
 from app.core.date_filter import filter_sales_by_bounds, sale_date_bounds
 from app.models.business import Product, Sale, SaleItem
@@ -101,6 +105,15 @@ def kpis(db: Session, cid: int, start, end, scope=None) -> dict:
         "returns_value": round2(-row.returns),     # positive number = money returned in the period (already inside revenue)
         "avg_bill": round2(revenue / bills) if bills else None,
     }
+
+
+def net_block(db: Session, cid: int, date_from: Optional[date], date_to: Optional[date], k: dict, scope=None) -> dict:
+    """Expenses of the same calendar days (plain dates, ends included; no dates = all time) and Net Profit = gross profit - expenses.
+    Stock purchases are not expenses (their cost is already in cost of goods sold), so nothing is counted twice."""
+    exp = expense_core.totals(db, cid, date_from, date_to, scope)
+    net = expense_core.net_profit(k["gross_profit"], exp["total"])
+    return {"total": exp["total"], "count": exp["count"], "top_categories": exp["by_category"][:5],
+            "net_profit": net, "net_margin_pct": _pct(net, k["revenue"])}
 
 
 def comparison(cur: dict, prev: dict) -> dict:
@@ -324,12 +337,18 @@ def build_report(db: Session, cid: int, *, date_from: Optional[date], date_to: O
                      "pages": max(1, -(-prods["total"] // page_size)), "rows": prods["rows"]},
         "insights": insights(db, cid, start, end, scope),
         "categories": categories(db, cid),
+        "expenses": net_block(db, cid, date_from, date_to, cur, scope),     # module 5: expenses of the same days + Net Profit
         "comparison": None,
         # legacy keys (the old endpoint's shape) so nothing that read them breaks
         "total_revenue": cur["revenue"], "total_cost": cur["cogs"], "total_profit": cur["gross_profit"],
         "report": prods["rows"],
     }
     if cmp_bounds:
-        out["comparison"] = comparison(cur, kpis(db, cid, cmp_bounds[0], cmp_bounds[1], scope))
+        prev = kpis(db, cid, cmp_bounds[0], cmp_bounds[1], scope)
+        out["comparison"] = comparison(cur, prev)
         out["comparison"]["period"] = {"from": compare_from.isoformat(), "to": compare_to.isoformat()}
+        prev_net = net_block(db, cid, compare_from, compare_to, prev, scope)
+        out["comparison"]["expenses"] = prev_net
+        out["comparison"]["net_profit_change_pct"] = (_change_pct(out["expenses"]["net_profit"], prev_net["net_profit"])
+                                                       if out["comparison"]["has_data"] else None)
     return out

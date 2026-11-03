@@ -78,6 +78,29 @@ class Customer(Base, TenantMixin):
     __table_args__ = (UniqueConstraint("client_id", "mobile", name="uq_customer_mobile_per_client"),)
 
 
+class Expense(Base, TenantMixin):
+    """Money the shop spends that is NOT stock (rent, salary, electricity, transport...). Module 5, migration 0023.
+    Stock purchases live in `purchases` (their cost already reaches profit through cost of goods sold), so they must not be entered
+    here or they would be counted twice in Net Profit. `expense_date` is a plain calendar day typed by the user (no time zone);
+    `branch_id` = the branch the entry was made in (NULL = legacy / default branch, like every other branch-aware table).
+    Net Profit = gross profit (core/profit_report) - the sum of these rows for the same days.
+    """
+    __tablename__ = "expenses"
+
+    id           = Column(Integer, primary_key=True)
+    branch_id    = Column(Integer, ForeignKey("branches.id", ondelete="SET NULL"), nullable=True, index=True)
+    expense_date = Column(Date, nullable=False)
+    category     = Column(String(60), nullable=False)
+    amount       = Column(Float, nullable=False)
+    payment_mode = Column(String(20), default="Cash")
+    note         = Column(Text)
+    created_by   = Column(String(120))
+    created_at   = Column(DateTime(timezone=True), default=_now)
+    updated_at   = Column(DateTime(timezone=True))
+
+    __table_args__ = (Index("ix_expenses_client_date", "client_id", "expense_date"),)
+
+
 class Doctor(Base, TenantMixin):
     """Doctors list (Config, migration 0004). sales.doctor_name / doctor_reg_no are plain strings (no foreign key).
     `registration_no` is optional, stored UPPER-case; a blank one is NULL, so the unique constraint only bites when it is filled.

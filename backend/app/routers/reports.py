@@ -8,6 +8,12 @@ Client reports router — Step 4g (expiring stock, Flask routes.py L1092) + Step
   GET /api/reports/sales-summary    (reports.daily for day/week, reports.monthly for month)  ONE report, grouped day | week | month, date range + pagination
   GET /api/reports/billwise         (reports.daily)   one row per bill, filters + pagination, totals over ALL matching bills
   GET /api/reports/billwise/export  (reports.daily)   same filters, CSV
+  GET /api/reports/gst              (reports.daily)   GST by rate: output (sales less credit notes) + input (purchases), core/gst_report.py
+  GET /api/reports/gst/export       (reports.daily)   CSV: section=rates | bills | purchases
+  GET /api/reports/stock-movement   (inventory.view) dead / slow stock + top sellers, core/stock_movement.py
+  GET /api/reports/stock-movement/export (inventory.view) CSV of the same view
+  GET /api/reports/ageing           (reports.daily)   outstanding (udhaar) ageing by customer, core/outstanding_ageing.py
+  GET /api/reports/ageing/export    (reports.daily)   CSV: section=customers | bills
   GET /api/reports/low-stock        (login only)      q / category filters + pagination
   GET /api/reports/stock-valuation  (login only)      q / category / stock filters, product-wise or category-wise, pagination
   GET /api/reports/stock-categories (login only)      category names for the filter dropdown
@@ -24,12 +30,13 @@ from fastapi import APIRouter, Depends, HTTPException, Response
 from sqlalchemy import DateTime, Numeric, and_, case, cast, func, or_
 from sqlalchemy.orm import Session
 
-from app.core import profit_report
+from app.core import gst_report, profit_report, stock_movement as sm
+from app.core import outstanding_ageing as oa
 from app.core import branch_stock as bs
 from app.core.batches import _batch
 from app.core.branches import Scope, branch_scope
 from app.core.billing import round2
-from app.core.date_filter import filter_sales_by_bounds, sale_date_bounds
+from app.core.date_filter import MAX_TZ_OFFSET_MIN, filter_sales_by_bounds, sale_date_bounds
 from app.core.deps import ClientContext, get_tenant, require_client, require_permission
 from app.core.shop import LOW_STOCK_THRESHOLD
 from app.core.tenancy import TenantScope
@@ -728,6 +735,241 @@ def billwise_export(
                         s.status or "", round2(s.subtotal), round2(s.discount), round2(s.gst_amount), round2(s.grand_total),
                         round2(pd), round2(du), round2(s.profit)])
         headers = {"Content-Disposition": f"attachment; filename=billwise_{d1 or 'start'}_{d2 or 'today'}.csv"}
+        if truncated:
+            headers["X-Rows-Truncated"] = "1"
+        return Response(out.getvalue(), media_type="text/csv; charset=utf-8", headers=headers)
+    except Exception:
+        raise HTTPException(status_code=500, detail=_GENERIC)
+
+
+# ── GST report (module 2) ────────────────────────────────────────────────────
+
+GST_SECTIONS = ("rates", "bills", "purchases")
+
+
+def _gst_args(date_from: str, date_to: str, tz_offset: int):
+    """Validated OUTSIDE the try blocks (their catch-all would turn a 400 into a 500)."""
+    d1 = profit_report.parse_day(date_from, "From")
+    d2 = profit_report.parse_day(date_to, "To")
+    start, end = sale_date_bounds(d1, d2, tz_offset)      # 400 for a reversed range / impossible offset
+    return d1, d2, start, end
+
+
+@router.get("/gst")
+def gst_report_endpoint(
+    date_from: str = "",
+    date_to: str = "",
+    tz_offset: int = 0,
+    ctx: ClientContext = Depends(require_permission("reports.daily")),
+    t: TenantScope = Depends(get_tenant),
+    db: Session = Depends(get_db),
+    scope: Scope = Depends(branch_scope),
+):
+    """GST by rate for the chosen local days: output = sales less credit notes (CGST / SGST halves), input = purchase lines."""
+    d1, d2, start, end = _gst_args(date_from, date_to, tz_offset)
+    try:
+        data = gst_report.build(db, t.client_id, start, end, d1, d2, scope)
+        return {"success": True, "period": {"from": d1.isoformat() if d1 else None, "to": d2.isoformat() if d2 else None,
+                                            "all_time": not (d1 or d2)}, **data}
+    except Exception:
+        raise HTTPException(status_code=500, detail=_GENERIC)
+
+
+@router.get("/gst/export")
+def gst_export(
+    section: str = "rates",
+    date_from: str = "",
+    date_to: str = "",
+    tz_offset: int = 0,
+    ctx: ClientContext = Depends(require_permission("reports.daily")),
+    t: TenantScope = Depends(get_tenant),
+    db: Session = Depends(get_db),
+    scope: Scope = Depends(branch_scope),
+):
+    """CSV of the GST report. section=rates (summary by rate) | bills (one row per sale / credit note) | purchases (one row per line)."""
+    if section not in GST_SECTIONS:
+        raise HTTPException(status_code=400, detail="section must be rates, bills or purchases.")
+    d1, d2, start, end = _gst_args(date_from, date_to, tz_offset)
+    try:
+        out = io.StringIO()
+        out.write("\ufeff")        # BOM so Excel reads UTF-8 names correctly
+        w = csv.writer(out)
+        truncated = False
+        if section == "rates":
+            header, rows = gst_report.rates_csv_rows(gst_report.build(db, t.client_id, start, end, d1, d2, scope))
+            w.writerow(header)
+            w.writerows(rows)
+        elif section == "bills":
+            q = profit_report._scoped_sales(db, t.client_id, start, end, scope).order_by(Sale.sale_date.asc(), Sale.id.asc())
+            rows = q.limit(MAX_EXPORT_ROWS + 1).all()
+            truncated = len(rows) > MAX_EXPORT_ROWS
+            w.writerow(gst_report.BILL_HEADER)
+            for s in rows[:MAX_EXPORT_ROWS]:
+                r = gst_report.bill_csv_row(s, tz_offset)
+                w.writerow([_csv_safe(v) for v in r])
+        else:
+            rows = gst_report.purchase_lines(db, t.client_id, d1, d2, scope)
+            truncated = len(rows) > MAX_EXPORT_ROWS
+            w.writerow(gst_report.PURCHASE_HEADER)
+            for p, supplier, gstin in rows[:MAX_EXPORT_ROWS]:
+                w.writerow([_csv_safe(v) for v in gst_report.purchase_csv_row(p, supplier, gstin)])
+        headers = {"Content-Disposition": f"attachment; filename=gst_{section}_{d1 or 'start'}_{d2 or 'today'}.csv"}
+        if truncated:
+            headers["X-Rows-Truncated"] = "1"
+        return Response(out.getvalue(), media_type="text/csv; charset=utf-8", headers=headers)
+    except Exception:
+        raise HTTPException(status_code=500, detail=_GENERIC)
+
+
+# ── dead / slow stock + top sellers (module 3) ───────────────────────────────
+
+def _movement_args(view, days, cover_days, sort, top_n, tz_offset, local_date, ctx):
+    """Validated OUTSIDE the try blocks (their catch-all would turn a 400 / 403 into a 500)."""
+    view, days, cover_days = sm.check_view(view), sm.check_days(days), sm.check_cover(cover_days)
+    sort, top_n = sm.check_sort(sort), sm.check_top_n(top_n)
+    if abs(tz_offset) > MAX_TZ_OFFSET_MIN:
+        raise HTTPException(status_code=400, detail="Invalid time zone offset.")
+    today = profit_report.parse_day(local_date, "local_date") or date.today()
+    include_revenue = ctx.user.has_permission("reports.daily")
+    if sort == "revenue" and not include_revenue:
+        raise HTTPException(status_code=403, detail="Missing permission: reports.daily")      # revenue = sales money
+    return view, days, cover_days, sort, top_n, today, include_revenue
+
+
+@router.get("/stock-movement")
+def stock_movement_report(
+    view: str = "dead",            # dead | slow | top
+    days: int = sm.DEFAULT_DAYS,
+    cover_days: int = sm.DEFAULT_COVER,
+    sort: str = "qty",             # top sellers: qty | revenue
+    top_n: int = sm.TOP_DEFAULT,
+    q: str = "",
+    category: str = "",
+    page: int = 1,
+    page_size: int = LIST_PAGE_SIZE,
+    tz_offset: int = 0,
+    local_date: str = "",
+    ctx: ClientContext = Depends(require_permission("inventory.view")),
+    t: TenantScope = Depends(get_tenant),
+    scope: Scope = Depends(branch_scope),
+):
+    """The three cards (dead / slow / too-new) always cover every matching product; `rows` is the chosen view, one page for dead / slow."""
+    view, days, cover_days, sort, top_n, today, include_revenue = _movement_args(view, days, cover_days, sort, top_n, tz_offset, local_date, ctx)
+    page, page_size = _paging(page, page_size)
+    try:
+        data = sm.analyse(t.db, t.client_id, _product_conds(t.client_id, q, category), days=days, cover_days=cover_days,
+                          local_today=today, tz_offset=tz_offset, scope=scope)
+        out = {"success": True, "view": view, "window": data["window"], "cover_days": cover_days, "summary": data["summary"],
+               "can_see_revenue": include_revenue}
+        if view == "top":
+            rows = sm.top_sellers(data["sellers"], sort, top_n, include_revenue)
+            return {**out, "sort": sort, "top_n": top_n, "rows": rows, **_page_meta(len(rows), 1, max(len(rows), 1))}
+        allrows = data[view]
+        page = min(page, _page_meta(len(allrows), 1, page_size)["pages"])
+        return {**out, "rows": allrows[(page - 1) * page_size: page * page_size], **_page_meta(len(allrows), page, page_size)}
+    except Exception:
+        raise HTTPException(status_code=500, detail=_GENERIC)
+
+
+@router.get("/stock-movement/export")
+def stock_movement_export(
+    view: str = "dead",
+    days: int = sm.DEFAULT_DAYS,
+    cover_days: int = sm.DEFAULT_COVER,
+    sort: str = "qty",
+    top_n: int = sm.TOP_DEFAULT,
+    q: str = "",
+    category: str = "",
+    tz_offset: int = 0,
+    local_date: str = "",
+    ctx: ClientContext = Depends(require_permission("inventory.view")),
+    t: TenantScope = Depends(get_tenant),
+    scope: Scope = Depends(branch_scope),
+):
+    """CSV of the chosen view with the same filters: every row (not just the visible page), capped at 50,000."""
+    view, days, cover_days, sort, top_n, today, include_revenue = _movement_args(view, days, cover_days, sort, top_n, tz_offset, local_date, ctx)
+    try:
+        data = sm.analyse(t.db, t.client_id, _product_conds(t.client_id, q, category), days=days, cover_days=cover_days,
+                          local_today=today, tz_offset=tz_offset, scope=scope)
+        header, rows = sm.csv_table(view, data, sort, top_n, include_revenue)
+        truncated = len(rows) > sm.MAX_EXPORT_ROWS
+        out = io.StringIO()
+        out.write("\ufeff")
+        w = csv.writer(out)
+        w.writerow(header)
+        for r in rows[:sm.MAX_EXPORT_ROWS]:
+            w.writerow([_csv_safe(v) for v in r])
+        headers = {"Content-Disposition": f"attachment; filename=stock_{view}_{days}d_{today}.csv"}
+        if truncated:
+            headers["X-Rows-Truncated"] = "1"
+        return Response(out.getvalue(), media_type="text/csv; charset=utf-8", headers=headers)
+    except Exception:
+        raise HTTPException(status_code=500, detail=_GENERIC)
+
+
+# ── outstanding ageing (module 4) ────────────────────────────────────────────
+
+def _ageing_args(sort, bucket, tz_offset, local_date):
+    """Validated OUTSIDE the try blocks (their catch-all would turn a 400 into a 500)."""
+    sort, bucket = oa.check_sort(sort), oa.check_bucket(bucket)
+    if abs(tz_offset) > MAX_TZ_OFFSET_MIN:
+        raise HTTPException(status_code=400, detail="Invalid time zone offset.")
+    return sort, bucket, profit_report.parse_day(local_date, "local_date") or date.today()
+
+
+@router.get("/ageing")
+def ageing_report(
+    q: str = "",                 # customer name / phone
+    sort: str = "total",         # total | oldest | name
+    bucket: str = "",            # b0 | b31 | b61 | b90 = only customers owing in that age bucket
+    page: int = 1,
+    page_size: int = LIST_PAGE_SIZE,
+    tz_offset: int = 0,
+    local_date: str = "",
+    ctx: ClientContext = Depends(require_permission("reports.daily")),
+    t: TenantScope = Depends(get_tenant),
+    scope: Scope = Depends(branch_scope),
+):
+    """Who owes how much, by how old the bills are. The summary covers every customer matching `q`; `customers` is one page."""
+    sort, bucket, today = _ageing_args(sort, bucket, tz_offset, local_date)
+    page, page_size = _paging(page, page_size)
+    try:
+        data = oa.build(t.db, t.client_id, local_today=today, tz_offset=tz_offset, q=q, sort=sort, bucket=bucket, scope=scope)
+        rows = data["customers"]
+        page = min(page, _page_meta(len(rows), 1, page_size)["pages"])
+        return {"success": True, "as_of": today.isoformat(), "summary": data["summary"],
+                "customers": rows[(page - 1) * page_size: page * page_size], **_page_meta(len(rows), page, page_size)}
+    except Exception:
+        raise HTTPException(status_code=500, detail=_GENERIC)
+
+
+@router.get("/ageing/export")
+def ageing_export(
+    section: str = "customers",  # customers | bills
+    q: str = "",
+    sort: str = "total",
+    bucket: str = "",
+    tz_offset: int = 0,
+    local_date: str = "",
+    ctx: ClientContext = Depends(require_permission("reports.daily")),
+    t: TenantScope = Depends(get_tenant),
+    scope: Scope = Depends(branch_scope),
+):
+    """CSV with the same filters: one row per customer, or one row per unpaid bill. Every row (not just a page), capped at 50,000."""
+    if section not in ("customers", "bills"):
+        raise HTTPException(status_code=400, detail="section must be customers or bills.")
+    sort, bucket, today = _ageing_args(sort, bucket, tz_offset, local_date)
+    try:
+        data = oa.build(t.db, t.client_id, local_today=today, tz_offset=tz_offset, q=q, sort=sort, bucket=bucket, scope=scope)
+        header, rows = oa.csv_table(section, data["customers"])
+        truncated = len(rows) > oa.MAX_EXPORT_ROWS
+        out = io.StringIO()
+        out.write("\ufeff")
+        w = csv.writer(out)
+        w.writerow(header)
+        for r in rows[:oa.MAX_EXPORT_ROWS]:
+            w.writerow([_csv_safe(v) for v in r])
+        headers = {"Content-Disposition": f"attachment; filename=ageing_{section}_{today}.csv"}
         if truncated:
             headers["X-Rows-Truncated"] = "1"
         return Response(out.getvalue(), media_type="text/csv; charset=utf-8", headers=headers)
