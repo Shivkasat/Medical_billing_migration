@@ -1,5 +1,5 @@
 """
-Purchase-bill scan with the Gemini API (Bill Entry -> "Scan Bill").
+Purchase-bill scan with the Gemini API (model + thinking selectable for testing; Bill Entry -> "Scan Bill").
 
 The browser sends ONE photo of a wholesaler bill to our backend (`POST /api/purchases/scan`, routers/purchase_scan.py).
 The backend asks Gemini to read it as JSON (`call_gemini`), cleans the answer (`normalize_scan`) and returns it in the
@@ -24,6 +24,7 @@ import base64
 import binascii
 import json
 import re
+import time
 import urllib.error
 import urllib.request
 from datetime import date
@@ -32,6 +33,8 @@ from typing import Any
 from app.config import settings
 
 GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+GEMINI_RETRY_DELAYS = (2.0, 5.0)    # wait before retry 1 / 2 when Gemini says busy (a failed request is not billed)
+GEMINI_RETRY_CODES = (429, 500, 502, 503, 504)
 
 ALLOWED_MIME = {"image/jpeg", "image/png", "image/webp"}
 MAX_IMAGE_BYTES = 8 * 1024 * 1024   # decoded image; the browser shrinks photos to ~0.5 MB first
@@ -41,10 +44,12 @@ MAX_ITEMS = 200                     # same cap as /api/purchases/bulk
 class ScanError(Exception):
     """A scan problem that should reach the user as a plain message. `status` is the HTTP status to answer with."""
 
-    def __init__(self, message: str, status: int = 502):
+    def __init__(self, message: str, status: int = 502, *, retryable: bool = False, http: int = 0):
         super().__init__(message)
         self.message = message
         self.status = status
+        self.retryable = retryable   # busy / quota / network: another model may still answer
+        self.http = http             # the raw Gemini HTTP status (0 = none)
 
 
 PROMPT = """You read ONE photo of a pharmacy wholesaler's TAX INVOICE (India) and return the data as JSON.
@@ -113,6 +118,87 @@ RESPONSE_SCHEMA: dict[str, Any] = {
 }
 
 
+# ── models you can pick (testing) + rough prices ─────────────────────────────────
+# id -> (label, USD per 1M input tokens, USD per 1M output tokens; output includes "thinking" tokens).
+# Prices are APPROXIMATE (third-party list, Oct 2026 — check ai.google.dev/pricing); they only drive the "≈ cost" shown
+# after a scan so models can be compared. Any id can be added through GEMINI_MODELS in .env (price then shows blank).
+MODEL_INFO: dict[str, tuple[str, float, float]] = {
+    "gemini-3.8-flash": ("3.8 Flash (best accuracy so far)", 0.75, 3.75),
+    "gemini-3.6-flash": ("3.6 Flash", 0.75, 3.75),
+    "gemini-3.5-flash-lite": ("3.5 Flash-Lite (cheaper)", 0.30, 2.50),
+    "gemini-3.1-flash-lite": ("3.1 Flash-Lite (cheaper)", 0.25, 1.50),
+    "gemini-2.5-flash-lite": ("2.5 Flash-Lite (cheapest)", 0.10, 0.40),
+    "gemini-2.5-flash": ("2.5 Flash", 0.30, 2.50),
+    "gemini-4-argon": ("4 Argon (flagship, costliest)", 2.00, 10.00),
+}
+THINKING_CHOICES = ("default", "low", "minimal")   # default = model decides (nothing sent); minimal = cheapest
+
+
+def _csv(v: str) -> list[str]:
+    return [m.strip() for m in (v or "").split(",") if m.strip()]
+
+
+def allowed_models() -> list[str]:
+    """The default model first, then GEMINI_MODELS (or the built-in list). Only these may be asked for by the browser."""
+    out = [settings.gemini_model]
+    for m in _csv(settings.gemini_models) or list(MODEL_INFO):
+        if m not in out:
+            out.append(m)
+    return out
+
+
+def model_options() -> dict:
+    return {
+        "default": settings.gemini_model,
+        "thinking_default": resolve_thinking(None),
+        "thinking": list(THINKING_CHOICES),
+        "models": [
+            {"id": m, "label": MODEL_INFO[m][0] if m in MODEL_INFO else m,
+             "price_in": MODEL_INFO[m][1] if m in MODEL_INFO else None, "price_out": MODEL_INFO[m][2] if m in MODEL_INFO else None}
+            for m in allowed_models()
+        ],
+    }
+
+
+def resolve_model(model: Any) -> str:
+    m = str(model or "").strip()
+    if not m:
+        return settings.gemini_model
+    if m not in allowed_models():
+        raise ScanError("Yeh model allowed list mein nahi hai (backend/.env GEMINI_MODELS).", 400)
+    return m
+
+
+def resolve_thinking(thinking: Any) -> str:
+    t = str(thinking or "").strip().lower() or (settings.gemini_thinking or "default").strip().lower()
+    if t not in THINKING_CHOICES:
+        raise ScanError("Thinking option galat hai (default / low / minimal).", 400)
+    return t
+
+
+_THINK_OK: dict[tuple[str, str], int] = {}   # (model, thinking) -> index of the thinkingConfig variant Gemini accepted
+
+
+def _thinking_candidates(model: str, thinking: str) -> list:
+    """thinkingConfig variants to try, best first, ending with None (= send nothing). Gemini 2.5 takes a token budget,
+    newer models a level; a model that rejects one is retried with the next (a rejected request costs nothing)."""
+    if thinking == "default":
+        return [None]
+    if "2.5" in model:
+        budget = 0 if thinking == "minimal" else 1024
+        if "pro" in model:
+            budget = max(budget, 128)           # 2.5 Pro cannot switch thinking off
+        return [{"thinkingBudget": budget}, None]
+    return [{"thinkingLevel": thinking}, {"thinkingLevel": thinking.upper()}, None]
+
+
+def _cost_usd(model: str, usage: dict) -> float | None:
+    info = MODEL_INFO.get(model)
+    if not info or not usage:
+        return None
+    return round((usage.get("in", 0) * info[1] + (usage.get("out", 0) + usage.get("thinking", 0)) * info[2]) / 1e6, 5)
+
+
 # ── the Gemini call ──────────────────────────────────────────────────────────────
 
 def decode_image(image_base64: str) -> bytes:
@@ -141,53 +227,92 @@ def _gemini_error_text(body: bytes) -> str:
     return str(msg)[:200]
 
 
-def call_gemini(image: bytes, mime_type: str) -> dict:
+def _gemini_post(model: str, payload: dict) -> bytes:
+    """One generateContent request (retried twice when Gemini is busy). Raises ScanError (with .http / .retryable)."""
+    data = json.dumps(payload).encode("utf-8")
+    for attempt in range(len(GEMINI_RETRY_DELAYS) + 1):
+        req = urllib.request.Request(
+            GEMINI_URL.format(model=model), data=data,
+            headers={"Content-Type": "application/json", "x-goog-api-key": settings.gemini_api_key}, method="POST",
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=settings.gemini_timeout_seconds) as resp:  # noqa: S310 (fixed https URL)
+                return resp.read()
+        except urllib.error.HTTPError as e:
+            detail = _gemini_error_text(e.read())
+            if e.code in GEMINI_RETRY_CODES and attempt < len(GEMINI_RETRY_DELAYS):
+                time.sleep(GEMINI_RETRY_DELAYS[attempt])
+                continue
+            if e.code in (400, 401, 403):
+                raise ScanError(f"Gemini ne request reject ki ({e.code}). Key / API access check karo. {detail}".strip(), 502, http=e.code)
+            if e.code == 404:
+                raise ScanError(f"Gemini model '{model}' nahi mila. backend/.env mein GEMINI_MODEL / GEMINI_MODELS badlo. {detail}".strip(), 502, http=404)
+            if e.code == 429:
+                raise ScanError("Gemini ki limit / quota khatam. Thodi der baad try karo.", 429, retryable=True, http=429)
+            raise ScanError(f"Gemini error {e.code}. Dobara try karo. {detail}".strip(), 502, retryable=e.code in GEMINI_RETRY_CODES, http=e.code)
+        except (urllib.error.URLError, TimeoutError, OSError):
+            if attempt < len(GEMINI_RETRY_DELAYS):
+                time.sleep(GEMINI_RETRY_DELAYS[attempt])
+                continue
+            raise ScanError("Gemini tak pahunch nahi paye (internet / timeout). Dobara try karo.", 502, retryable=True)
+    raise ScanError("Gemini jawab nahi de raha. Dobara try karo.", 502, retryable=True)   # unreachable
+
+
+def call_gemini(image: bytes, mime_type: str, model: str | None = None, thinking: str = "default", meta: dict | None = None) -> dict:
     """Send the photo + PROMPT to Gemini and return its JSON answer (a dict). Raises ScanError with a readable message.
 
+    `model` defaults to GEMINI_MODEL. `thinking` = default | low | minimal (see _thinking_candidates; less thinking = fewer
+    billed output tokens). When `meta` is given it receives {"usage": {in, out, thinking, total}}.
     The key goes in the `x-goog-api-key` header (not the URL), so it can never end up in an access log or error text.
     """
     if not settings.gemini_api_key:
         raise ScanError("Gemini key set nahi hai. backend/.env mein GEMINI_API_KEY daalo aur server restart karo.", 503)
-    payload = {
-        "contents": [{
-            "parts": [
-                {"text": PROMPT},
-                {"inline_data": {"mime_type": mime_type, "data": base64.b64encode(image).decode("ascii")}},
-            ],
-        }],
-        "generationConfig": {
+    model = model or settings.gemini_model
+    cands = _thinking_candidates(model, thinking)
+    body = b""
+    for ci in range(_THINK_OK.get((model, thinking), 0), len(cands)):
+        gen: dict[str, Any] = {
             "temperature": 0,
             "responseMimeType": "application/json",
             "responseSchema": RESPONSE_SCHEMA,
-        },
-    }
-    req = urllib.request.Request(
-        GEMINI_URL.format(model=settings.gemini_model),
-        data=json.dumps(payload).encode("utf-8"),
-        headers={"Content-Type": "application/json", "x-goog-api-key": settings.gemini_api_key},
-        method="POST",
-    )
-    try:
-        with urllib.request.urlopen(req, timeout=settings.gemini_timeout_seconds) as resp:  # noqa: S310 (fixed https URL)
-            body = resp.read()
-    except urllib.error.HTTPError as e:
-        detail = _gemini_error_text(e.read())
-        if e.code in (400, 401, 403):
-            raise ScanError(f"Gemini ne request reject ki ({e.code}). Key / API access check karo. {detail}".strip(), 502)
-        if e.code == 404:
-            raise ScanError(f"Gemini model '{settings.gemini_model}' nahi mila. backend/.env mein GEMINI_MODEL badlo. {detail}".strip(), 502)
-        if e.code == 429:
-            raise ScanError("Gemini ki limit / quota khatam. Thodi der baad try karo.", 429)
-        raise ScanError(f"Gemini error {e.code}. Dobara try karo. {detail}".strip(), 502)
-    except (urllib.error.URLError, TimeoutError, OSError):
-        raise ScanError("Gemini tak pahunch nahi paye (internet / timeout). Dobara try karo.", 502)
+            "maxOutputTokens": settings.gemini_max_output_tokens,   # runaway-cost guard (thinking tokens count in it too)
+        }
+        if cands[ci] is not None:
+            gen["thinkingConfig"] = cands[ci]
+        payload = {
+            "contents": [{
+                "parts": [
+                    {"text": PROMPT},
+                    {"inline_data": {"mime_type": mime_type, "data": base64.b64encode(image).decode("ascii")}},
+                ],
+            }],
+            "generationConfig": gen,
+        }
+        try:
+            body = _gemini_post(model, payload)
+            _THINK_OK[(model, thinking)] = ci
+            break
+        except ScanError as e:
+            if e.http == 400 and cands[ci] is not None and ci < len(cands) - 1:
+                continue            # this model does not like that thinking setting: try the next variant
+            raise
 
     try:
         outer = json.loads(body.decode("utf-8"))
         cand = (outer.get("candidates") or [None])[0] or {}
         text = "".join(p.get("text", "") for p in (cand.get("content") or {}).get("parts", []))
+        um = outer.get("usageMetadata") or {}
+        if meta is not None:
+            meta["usage"] = {
+                "in": int(um.get("promptTokenCount") or 0),
+                "out": int(um.get("candidatesTokenCount") or 0),
+                "thinking": int(um.get("thoughtsTokenCount") or 0),
+                "total": int(um.get("totalTokenCount") or 0),
+            }
     except (ValueError, AttributeError, TypeError):
         raise ScanError("Gemini ka jawab samajh nahi aaya. Dobara try karo.", 502)
+    if cand.get("finishReason") == "MAX_TOKENS":
+        raise ScanError("Bill bahut lamba hai / jawab beech mein kat gaya. Bill ko 2 photo mein todkar scan karo.", 422)
     if not text.strip():
         raise ScanError("Gemini ne bill se kuch nahi padha (photo saaf nahi ho sakti). Dobara photo lo.", 502)
     return parse_json_text(text)
@@ -360,6 +485,31 @@ def normalize_scan(raw: dict) -> dict:
     }
 
 
-def scan_bill(image: bytes, mime_type: str) -> dict:
-    """Photo bytes -> cleaned bill dict (see normalize_scan). Raises ScanError."""
-    return normalize_scan(call_gemini(image, mime_type))
+def scan_bill(image: bytes, mime_type: str, model: str | None = None, thinking: str | None = None) -> tuple[dict, dict]:
+    """Photo bytes -> (cleaned bill dict (see normalize_scan), info). Raises ScanError.
+
+    info = {model, thinking, fallback_used, seconds, usage{in,out,thinking,total}, cost_usd}.
+    A busy / quota-limited DEFAULT model hands over to GEMINI_FALLBACK_MODELS. When a model was picked on purpose
+    (testing) there is no fallback, so the result really is that model's.
+    """
+    chosen = resolve_model(model)
+    think = resolve_thinking(thinking)
+    chain = [chosen]
+    if not str(model or "").strip():          # no model picked = normal use: allow the fallback chain
+        chain += [m for m in _csv(settings.gemini_fallback_models) if m != chosen]
+    first_err: ScanError | None = None
+    for m in chain:
+        meta: dict[str, Any] = {}
+        t0 = time.monotonic()
+        try:
+            raw = call_gemini(image, mime_type, model=m, thinking=think, meta=meta)
+        except ScanError as e:
+            first_err = first_err or e
+            if e.retryable and m != chain[-1]:
+                continue
+            raise first_err
+        usage = meta.get("usage") or {}
+        info = {"model": m, "thinking": think, "fallback_used": m != chosen,
+                "seconds": round(time.monotonic() - t0, 1), "usage": usage, "cost_usd": _cost_usd(m, usage)}
+        return normalize_scan(raw), info
+    raise first_err or ScanError("Scan nahi ho paaya.", 502)   # unreachable

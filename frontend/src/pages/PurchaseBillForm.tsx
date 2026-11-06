@@ -1,12 +1,28 @@
 import { useMemo, useRef, useState } from "react";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, errorMessage } from "../lib/api";
-import { matchSupplier, normName, scanBillPhoto, type ScanBill } from "../lib/billScan";
+import { fetchScanModels, matchSupplier, normName, scanBillPhoto, type ScanBill, type ScanInfo } from "../lib/billScan";
 import { fc, r2, todayStr } from "../lib/format";
 import { FULL_PAY_MODES, type PurchaseBillRow } from "../lib/purchaseBills";
 import { useManufacturersAll, type Manufacturer, type Product, type Supplier } from "../lib/queries";
 import { useToast } from "../ui/Toast";
 import TypeAhead from "../ui/TypeAhead";
+
+// Remembered scan model / thinking choice (per browser; blank when storage is unavailable).
+function readPref(k: string): string {
+  try {
+    return window.localStorage.getItem(k) ?? "";
+  } catch {
+    return "";
+  }
+}
+function savePref(k: string, v: string) {
+  try {
+    window.localStorage.setItem(k, v);
+  } catch {
+    /* private mode: the choice just is not remembered */
+  }
+}
 
 // Bill Entry: one screen = one wholesaler bill (many lines), saved with POST /api/purchases/bulk (existing endpoint:
 // stock += qty + free, batch row per line, unknown item name = new product). Columns follow the printed bill:
@@ -158,6 +174,11 @@ export default function PurchaseBillForm({
   const [scanNotes, setScanNotes] = useState<string[]>([]); // shown above the grid after a scan
   const [scanned, setScanned] = useState(false); // rows came from a scan -> saved with source "bill_scan_gemini"
   const photoInput = useRef<HTMLInputElement>(null);
+  // Model test options (Scan Bill): "" = server default (cheapest safe path, falls back when the default model is busy).
+  const modelsQ = useQuery({ queryKey: ["scan-models"], queryFn: fetchScanModels, staleTime: Infinity, retry: false });
+  const [scanModel, setScanModel] = useState<string>(() => readPref("scanModel"));
+  const [scanThinking, setScanThinking] = useState<string>(() => readPref("scanThinking"));
+  const [scanInfo, setScanInfo] = useState<ScanInfo | null>(null);
 
   const byName = useMemo(() => {
     const m = new Map<string, Product>();
@@ -261,7 +282,9 @@ export default function PurchaseBillForm({
     if (lines.some((l) => !isBlankLine(l)) && !window.confirm("Scan ki rows daalne se abhi bhari hui rows hat jaayengi. Aage badhein?")) return;
     setScanning(true);
     try {
-      const bill = await scanBillPhoto(file);
+      setScanInfo(null);
+      const { bill, info } = await scanBillPhoto(file, { model: scanModel, thinking: scanThinking });
+      setScanInfo(info);
       applyScan(bill);
       toast(`Bill padh liya: ${bill.items.length} item. Har row bill se match karke check karo, phir Save.`);
     } catch (err) {
@@ -413,8 +436,48 @@ export default function PurchaseBillForm({
         <button type="button" className="btn btn-sm" style={{ color: "#7c3aed", borderColor: "#7c3aed" }} onClick={() => photoInput.current?.click()} disabled={scanning || saving}>
           {scanning ? "Bill padh raha hai… (10-30 sec)" : "📷 Scan Bill (Gemini)"}
         </button>
+        {modelsQ.data && (
+          <>
+            <select
+              className="form-select form-select-sm w-auto"
+              aria-label="Scan model"
+              title="Model chuno (test ke liye). Khaali = default + busy hone par fallback."
+              value={scanModel}
+              onChange={(e) => { setScanModel(e.target.value); savePref("scanModel", e.target.value); }}
+              disabled={scanning}
+            >
+              <option value="">Default: {modelsQ.data.default}</option>
+              {modelsQ.data.models.filter((m) => m.id !== modelsQ.data.default).map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.label}{m.price_in != null && m.price_out != null ? ` — $${m.price_in}/$${m.price_out} per 1M` : ""}
+                </option>
+              ))}
+            </select>
+            <select
+              className="form-select form-select-sm w-auto"
+              aria-label="Thinking"
+              title="Thinking ke tokens bhi paise lete hain. minimal = sabse sasta, default = model khud tay kare."
+              value={scanThinking}
+              onChange={(e) => { setScanThinking(e.target.value); savePref("scanThinking", e.target.value); }}
+              disabled={scanning}
+            >
+              <option value="">Thinking: default ({modelsQ.data.thinking_default})</option>
+              {modelsQ.data.thinking.map((t) => (
+                <option key={t} value={t}>Thinking: {t}</option>
+              ))}
+            </select>
+          </>
+        )}
         <span className="text-muted small">Bill ki saaf photo chuno / kheencho — neeche ke fields apne aap bhar jaayenge. Save se pehle sab check karo.</span>
       </div>
+      {scanInfo && (
+        <div className="small text-muted mb-2" data-testid="scan-info">
+          Model: <strong>{scanInfo.model}</strong>
+          {scanInfo.fallback_used ? " (default busy tha, fallback chala)" : ""} · thinking {scanInfo.thinking} · {scanInfo.seconds}s ·{" "}
+          tokens in {scanInfo.usage.in ?? 0} / out {scanInfo.usage.out ?? 0} / thinking {scanInfo.usage.thinking ?? 0}
+          {scanInfo.cost_usd != null ? ` · ≈ $${scanInfo.cost_usd} (~₹${(scanInfo.cost_usd * 90).toFixed(2)})` : ""}
+        </div>
+      )}
       {scanNotes.length > 0 && (
         <div className="alert alert-warning py-2 small mb-3 d-flex justify-content-between align-items-start gap-2" role="alert">
           <ul className="mb-0 ps-3">

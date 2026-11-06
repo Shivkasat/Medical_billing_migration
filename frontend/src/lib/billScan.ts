@@ -28,6 +28,32 @@ export interface ScanBill {
   warnings: string[];
 }
 
+/** What one scan cost / which model answered (shown under the Scan button so models can be compared). */
+export interface ScanInfo {
+  model: string;
+  thinking: string; // default | low | minimal
+  fallback_used: boolean; // the default model was busy and the fallback answered
+  seconds: number;
+  usage: { in?: number; out?: number; thinking?: number; total?: number };
+  cost_usd: number | null; // approximate, from the price list in the backend
+}
+
+export interface ScanModelOption {
+  id: string;
+  label: string;
+  price_in: number | null; // USD per 1M input tokens (approx)
+  price_out: number | null; // USD per 1M output tokens (approx)
+}
+
+export interface ScanModels {
+  default: string;
+  thinking_default: string;
+  thinking: string[];
+  models: ScanModelOption[];
+}
+
+export const fetchScanModels = () => api.get<ScanModels>("/api/purchases/scan/models");
+
 const MAX_SIDE = 2000; // dot-matrix print needs the pixels; 2000 px long side is ~0.4-0.8 MB as JPEG
 const SENDABLE = ["image/jpeg", "image/png", "image/webp"];
 
@@ -81,10 +107,13 @@ export async function prepareBillImage(file: File): Promise<{ image_base64: stri
   }
 }
 
-export async function scanBillPhoto(file: File): Promise<ScanBill> {
-  const body = await prepareBillImage(file);
-  const res = await api.post<{ bill: ScanBill }>("/api/purchases/scan", body);
-  return res.bill;
+/** `opts.model` / `opts.thinking` empty = server defaults (with fallback when the default model is busy). */
+export async function scanBillPhoto(file: File, opts: { model?: string; thinking?: string } = {}): Promise<{ bill: ScanBill; info: ScanInfo | null }> {
+  const body: Record<string, string> = { ...(await prepareBillImage(file)) };
+  if (opts.model) body.model = opts.model;
+  if (opts.thinking) body.thinking = opts.thinking;
+  const res = await api.post<{ bill: ScanBill; scan?: ScanInfo }>("/api/purchases/scan", body);
+  return { bill: res.bill, info: res.scan ?? null };
 }
 
 const norm = (s: string): string => s.toLowerCase().replace(/[^a-z0-9]+/g, "");

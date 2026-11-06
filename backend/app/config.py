@@ -68,6 +68,13 @@ class Settings:
     gemini_api_key: str = ""
     gemini_model: str = "gemini-3.8-flash"        # override with GEMINI_MODEL in .env if your key has another model
     gemini_timeout_seconds: int = 90
+    # Cost / testing knobs (all optional). GEMINI_MODELS = comma list the Bill Entry dropdown may pick from (blank = built-in list).
+    # GEMINI_FALLBACK_MODELS = tried in order when the default model is busy. GEMINI_THINKING = default | low | minimal
+    # (less thinking = fewer billed output tokens; "default" = model decides = old behaviour).
+    gemini_models: str = ""
+    gemini_fallback_models: str = "gemini-3.6-flash"
+    gemini_thinking: str = "default"
+    gemini_max_output_tokens: int = 32768
     # WhatsApp enquiry bot (one Meta app for the whole platform; each shop connects its own number in the UI).
     # verify token = the string you type into Meta's "Verify token" box; app secret = Meta app -> Settings -> Basic.
     # Blank app secret = webhook POSTs are rejected (fail closed). Dry run = log replies instead of calling Meta.
@@ -145,6 +152,10 @@ def _load() -> Settings:
         gemini_api_key=os.environ.get("GEMINI_API_KEY", "").strip(),
         gemini_model=os.environ.get("GEMINI_MODEL", "").strip() or "gemini-3.8-flash",
         gemini_timeout_seconds=int(os.environ.get("GEMINI_TIMEOUT_SECONDS", "90")),
+        gemini_models=os.environ.get("GEMINI_MODELS", "").strip(),
+        gemini_fallback_models=os.environ.get("GEMINI_FALLBACK_MODELS", "gemini-3.6-flash").strip(),
+        gemini_thinking=os.environ.get("GEMINI_THINKING", "").strip().lower() or "default",
+        gemini_max_output_tokens=int(os.environ.get("GEMINI_MAX_OUTPUT_TOKENS", "32768")),
         whatsapp_verify_token=os.environ.get("WHATSAPP_VERIFY_TOKEN", "").strip(),
         whatsapp_app_secret=os.environ.get("WHATSAPP_APP_SECRET", "").strip(),
         whatsapp_graph_version=os.environ.get("WHATSAPP_GRAPH_VERSION", "").strip() or "v23.0",

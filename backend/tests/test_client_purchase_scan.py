@@ -202,6 +202,12 @@ class _Resp:
         return False
 
 
+@pytest.fixture(autouse=True)
+def _no_sleep(monkeypatch):
+    monkeypatch.setattr(gemini_ocr.time, "sleep", lambda s: None)
+    gemini_ocr._THINK_OK.clear()
+
+
 def _with_key(monkeypatch, key="SECRET-KEY-123", model="test-model"):
     monkeypatch.setattr(gemini_ocr, "settings", replace(gemini_ocr.settings, gemini_api_key=key, gemini_model=model))
 
@@ -310,7 +316,7 @@ def test_endpoint_requires_login(client, make_tenant):
 
 def test_endpoint_needs_purchase_create(client, db, make_tenant, monkeypatch):
     c, _ = make_tenant()
-    monkeypatch.setattr(gemini_ocr, "call_gemini", lambda *a: pytest.fail("must not call Gemini"))
+    monkeypatch.setattr(gemini_ocr, "call_gemini", lambda *a, **k: pytest.fail("must not call Gemini"))
     _employee(db, c, ["purchase.view"])
     _login(client, "emp", "pw-12345678")
     r = _post(client)
@@ -321,7 +327,7 @@ def test_endpoint_returns_the_cleaned_bill_and_saves_nothing(client, db, make_te
     make_tenant()
     seen = {}
 
-    def fake(image, mime):
+    def fake(image, mime, **k):
         seen["image"], seen["mime"] = image, mime
         return shree_bill()
 
@@ -340,7 +346,7 @@ def test_endpoint_returns_the_cleaned_bill_and_saves_nothing(client, db, make_te
 def test_endpoint_accepts_data_url_and_image_jpg_alias(client, make_tenant, monkeypatch):
     make_tenant()
     seen = {}
-    monkeypatch.setattr(gemini_ocr, "call_gemini", lambda image, mime: seen.update(mime=mime) or shree_bill())
+    monkeypatch.setattr(gemini_ocr, "call_gemini", lambda image, mime, **k: seen.update(mime=mime) or shree_bill())
     _login(client)
     r = _post(client, image_base64="data:image/jpeg;base64," + PNG, mime_type="image/jpg")
     assert r.status_code == 200 and seen["mime"] == "image/jpeg"
@@ -355,7 +361,7 @@ def test_endpoint_accepts_data_url_and_image_jpg_alias(client, make_tenant, monk
 ])
 def test_endpoint_bad_input_is_400(client, make_tenant, monkeypatch, body, msg):
     make_tenant()
-    monkeypatch.setattr(gemini_ocr, "call_gemini", lambda *a: pytest.fail("must not call Gemini"))
+    monkeypatch.setattr(gemini_ocr, "call_gemini", lambda *a, **k: pytest.fail("must not call Gemini"))
     _login(client)
     r = _post(client, **body)
     assert r.status_code == 400 and msg in r.json()["error"]
@@ -372,7 +378,7 @@ def test_endpoint_non_object_body_is_400(client, make_tenant):
 def test_endpoint_passes_scan_error_status_and_message(client, make_tenant, monkeypatch, status):
     make_tenant()
 
-    def fail(*a):
+    def fail(*a, **k):
         raise ScanError("bad thing", status)
 
     monkeypatch.setattr(gemini_ocr, "call_gemini", fail)
@@ -395,3 +401,141 @@ def test_bulk_and_single_routes_still_work_next_to_scan(client, db, make_tenant)
     r = client.post("/api/purchases/bulk", json={"items": [{"name": "Aspirin 75", "quantity": 10, "purchase_cost": 5}]})
     assert r.status_code == 200 and r.json()["new_products"] == 1
     assert client.get("/api/purchases").status_code == 200
+
+
+# ── model choice, thinking (cost), usage, fallback ───────────────────────────────
+
+def _cfg(monkeypatch, **kw):
+    kw.setdefault("gemini_api_key", "KEY")
+    kw.setdefault("gemini_model", "gemini-3.8-flash")
+    monkeypatch.setattr(gemini_ocr, "settings", replace(gemini_ocr.settings, **kw))
+
+
+def _capture(monkeypatch, replies):
+    """urlopen replaced: replies = list of dicts (success) or ints (HTTP error). Returns the list of request bodies/urls."""
+    sent = []
+
+    def fake(req, timeout=None):
+        sent.append((req.full_url, json.loads(req.data)))
+        r = replies[min(len(sent) - 1, len(replies) - 1)]
+        if isinstance(r, int):
+            raise _http_error(r, "thinking level not supported" if r == 400 else "boom")
+        return _Resp(r)
+
+    monkeypatch.setattr(gemini_ocr.urllib.request, "urlopen", fake)
+    return sent
+
+
+def test_default_thinking_sends_no_thinking_config_and_caps_output(monkeypatch):
+    _cfg(monkeypatch, gemini_max_output_tokens=4000)
+    sent = _capture(monkeypatch, [_gemini_reply({"ok": 1})])
+    gemini_ocr.call_gemini(b"IMG", "image/png")
+    gen = sent[0][1]["generationConfig"]
+    assert "thinkingConfig" not in gen and gen["maxOutputTokens"] == 4000
+
+
+def test_minimal_thinking_uses_level_for_new_models_and_budget_zero_for_25(monkeypatch):
+    _cfg(monkeypatch)
+    sent = _capture(monkeypatch, [_gemini_reply({"ok": 1})])
+    gemini_ocr.call_gemini(b"IMG", "image/png", model="gemini-3.5-flash-lite", thinking="minimal")
+    assert sent[-1][1]["generationConfig"]["thinkingConfig"] == {"thinkingLevel": "minimal"}
+    assert sent[-1][0].endswith("/models/gemini-3.5-flash-lite:generateContent")
+    gemini_ocr.call_gemini(b"IMG", "image/png", model="gemini-2.5-flash-lite", thinking="minimal")
+    assert sent[-1][1]["generationConfig"]["thinkingConfig"] == {"thinkingBudget": 0}
+    gemini_ocr.call_gemini(b"IMG", "image/png", model="gemini-2.5-pro", thinking="minimal")
+    assert sent[-1][1]["generationConfig"]["thinkingConfig"] == {"thinkingBudget": 128}   # Pro cannot go to 0
+
+
+def test_a_model_that_rejects_the_thinking_setting_is_retried_with_the_next_variant_and_remembered(monkeypatch):
+    _cfg(monkeypatch)
+    sent = _capture(monkeypatch, [400, 400, _gemini_reply({"ok": 1})])
+    assert gemini_ocr.call_gemini(b"IMG", "image/png", model="m-x", thinking="low") == {"ok": 1}
+    cfgs = [b["generationConfig"].get("thinkingConfig") for _, b in sent]
+    assert cfgs == [{"thinkingLevel": "low"}, {"thinkingLevel": "LOW"}, None]
+    gemini_ocr.call_gemini(b"IMG", "image/png", model="m-x", thinking="low")     # remembered: goes straight to "nothing"
+    assert sent[-1][1]["generationConfig"].get("thinkingConfig") is None and len(sent) == 4
+
+
+def test_usage_and_cost_are_reported(monkeypatch):
+    _cfg(monkeypatch)
+    reply = _gemini_reply(shree_bill())
+    reply["usageMetadata"] = {"promptTokenCount": 2000, "candidatesTokenCount": 1000, "thoughtsTokenCount": 500, "totalTokenCount": 3500}
+    _capture(monkeypatch, [reply])
+    bill, info = gemini_ocr.scan_bill(b"IMG", "image/png")
+    assert info["usage"] == {"in": 2000, "out": 1000, "thinking": 500, "total": 3500}
+    assert info["cost_usd"] == round((2000 * 0.75 + 1500 * 3.75) / 1e6, 5) and info["model"] == "gemini-3.8-flash"
+    assert bill["items"]
+
+
+def test_truncated_answer_is_a_clear_error(monkeypatch):
+    _cfg(monkeypatch)
+    reply = _gemini_reply({"x": 1})
+    reply["candidates"][0]["finishReason"] = "MAX_TOKENS"
+    _capture(monkeypatch, [reply])
+    with pytest.raises(ScanError) as e:
+        gemini_ocr.call_gemini(b"IMG", "image/png")
+    assert e.value.status == 422
+
+
+def test_busy_default_model_falls_back_but_a_picked_model_does_not(monkeypatch):
+    _cfg(monkeypatch, gemini_fallback_models="gemini-3.6-flash")
+
+    def fake_call(image, mime, model=None, thinking="default", meta=None):
+        if model == "gemini-3.8-flash":
+            raise ScanError("busy", 502, retryable=True)
+        return shree_bill()
+
+    monkeypatch.setattr(gemini_ocr, "call_gemini", fake_call)
+    bill, info = gemini_ocr.scan_bill(b"IMG", "image/png")
+    assert info["model"] == "gemini-3.6-flash" and info["fallback_used"] is True and bill["items"]
+    with pytest.raises(ScanError) as e:                                   # tested model is really tested: no silent switch
+        gemini_ocr.scan_bill(b"IMG", "image/png", "gemini-3.8-flash")
+    assert e.value.message == "busy" or e.value.status == 502
+
+
+def test_fallback_not_used_for_non_retryable_errors(monkeypatch):
+    _cfg(monkeypatch)
+    calls = []
+
+    def fake_call(image, mime, model=None, **k):
+        calls.append(model)
+        raise ScanError("Key galat", 502, http=403)
+
+    monkeypatch.setattr(gemini_ocr, "call_gemini", fake_call)
+    with pytest.raises(ScanError):
+        gemini_ocr.scan_bill(b"IMG", "image/png")
+    assert calls == ["gemini-3.8-flash"]
+
+
+def test_unknown_model_or_thinking_is_rejected(monkeypatch):
+    _cfg(monkeypatch)
+    for kw in ({"model": "evil-model-9000"}, {"thinking": "ultra"}):
+        with pytest.raises(ScanError) as e:
+            gemini_ocr.scan_bill(b"IMG", "image/png", **kw)
+        assert e.value.status == 400
+
+
+def test_model_list_endpoint_and_picking_a_model_through_the_endpoint(client, make_tenant, monkeypatch):
+    make_tenant()
+    _login(client)
+    r = client.get("/api/purchases/scan/models")
+    assert r.status_code == 200
+    j = r.json()
+    assert j["default"] == gemini_ocr.settings.gemini_model and j["models"][0]["id"] == j["default"]
+    assert "gemini-2.5-flash-lite" in [m["id"] for m in j["models"]] and "KEY" not in json.dumps(j).upper().replace("KEYWORD", "")
+    seen = {}
+
+    def fake(image, mime, model=None, thinking="default", meta=None):
+        seen.update(model=model, thinking=thinking)
+        meta["usage"] = {"in": 10, "out": 5, "thinking": 0, "total": 15}
+        return shree_bill()
+
+    monkeypatch.setattr(gemini_ocr, "call_gemini", fake)
+    r = _post(client, model="gemini-2.5-flash-lite", thinking="minimal")
+    assert r.status_code == 200 and seen == {"model": "gemini-2.5-flash-lite", "thinking": "minimal"}
+    assert r.json()["model"] == "gemini-2.5-flash-lite" and r.json()["scan"]["usage"]["in"] == 10
+    assert _post(client, model="nope").status_code == 400
+
+
+def test_model_list_needs_login(client):
+    assert client.get("/api/purchases/scan/models").status_code in (401, 403)

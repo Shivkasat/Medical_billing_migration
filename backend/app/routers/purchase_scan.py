@@ -1,8 +1,9 @@
 """
 Purchase bill scan — Bill Entry "Scan Bill" button (Gemini).
 
-    POST /api/purchases/scan   body {"image_base64": "<jpeg/png/webp, base64>", "mime_type": "image/jpeg"}
-      -> {"success": true, "model": "<gemini model>", "bill": {supplier_name, invoice_no, invoice_date,
+    POST /api/purchases/scan   body {"image_base64": "<jpeg/png/webp, base64>", "mime_type": "image/jpeg", "model": "<optional, from GET /scan/models>",
+          "thinking": "<optional default|low|minimal>"}
+      -> {"success": true, "model": "<gemini model used>", "scan": {seconds, usage{in,out,thinking}, cost_usd, fallback_used}, "bill": {supplier_name, invoice_no, invoice_date,
           cash_discount_percent, printed_total, items[], warnings[]}}      (see core/gemini_ocr.py:normalize_scan)
       -> 400 no / bad / too big photo or unsupported type, 403 missing `purchase.create`, 422 no item rows found,
          429 Gemini quota, 502 Gemini unreachable / rejected, 503 GEMINI_API_KEY not set
@@ -15,13 +16,18 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 
-from app.config import settings
 from app.core.body import lenient_json
 from app.core.deps import ClientContext, require_permission
-from app.core.gemini_ocr import ALLOWED_MIME, ScanError, decode_image, scan_bill
+from app.core.gemini_ocr import ALLOWED_MIME, ScanError, decode_image, model_options, scan_bill
 from app.core.ratelimit import limiter
 
 router = APIRouter(prefix="/api/purchases", tags=["purchases"])
+
+
+@router.get("/scan/models")
+def scan_models(ctx: ClientContext = Depends(require_permission("purchase.create"))):
+    """Models / thinking options for the Bill Entry test dropdown (ids + approx prices; no key)."""
+    return {"success": True, **model_options()}
 
 
 @router.post("/scan")
@@ -39,7 +45,7 @@ def scan_purchase_bill(
         raise HTTPException(status_code=400, detail="Sirf JPG / PNG / WEBP photo chalegi.")
     try:
         image = decode_image(str(body.get("image_base64") or ""))
-        bill = scan_bill(image, mime)
+        bill, info = scan_bill(image, mime, body.get("model"), body.get("thinking"))
     except ScanError as e:
         raise HTTPException(status_code=e.status, detail=e.message)
-    return {"success": True, "model": settings.gemini_model, "bill": bill}
+    return {"success": True, "model": info["model"], "scan": info, "bill": bill}
