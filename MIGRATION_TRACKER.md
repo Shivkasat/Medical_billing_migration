@@ -256,6 +256,8 @@ User ka decision (2026-10-16): pehle saare features banenge, **uske baad** heavy
 ---
 
 ## 5. Done log
+
+- 2026-11-06: Super Admin Reset Client Data - `core/client_reset.py`, `POST /api/superadmin/clients/{id}/reset-data`, UI card, `tests/test_client_reset.py`. Keeps client + owner login + payments + default branch + default roles. Decisions to confirm: shop_settings and the default branch's own edits are cleared/kept as described in PROJECT_DOCS #26. NOT run: pytest, tsc, PostgreSQL.
 | Date | What |
 |---|---|
 | 2026-11-03 | **Expenses + Net Profit (module 5/5)** code + migration 0023 + tests written. Sandbox: `tsc --noEmit` 0 errors, `vite build` ok, `py_compile` ok. **pytest NOT run, migration NOT run (SQLite or PostgreSQL), alembic check NOT run, browser NOT run.** |

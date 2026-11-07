@@ -33,6 +33,7 @@ export default function SaClientDetailPage() {
   const [extendDays, setExtendDays] = useState("30");
   const [convPlan, setConvPlan] = useState("");
   const [convDays, setConvDays] = useState("30");
+  const [resetCode, setResetCode] = useState("");
 
   const client = q.data?.client;
   const plans = q.data?.plans;
@@ -223,6 +224,37 @@ export default function SaClientDetailPage() {
             >
               Delete Client Permanently
             </button>
+          </div>
+        </div>
+
+        <div className="col-md-6">
+          <div className="card p-3 h-100 border-danger">
+            <h6 className="fw-bold text-danger">Reset Client Data</h6>
+            <p className="small text-muted mb-2">
+              Deletes ALL of this shop's data (bills, products, stock, customers, suppliers, expenses, staff, website, settings…).
+              Only the client record, subscription, payments and the owner login are kept. This cannot be undone.
+            </p>
+            <form
+              className="d-flex gap-2"
+              onSubmit={(e) =>
+                form(e, async () => {
+                  if (!confirmAction(`Reset ALL data of ${client.shop_name}? This cannot be undone.`)) return false;
+                  return run(() => api.post<Msg>(`${base}/reset-data`, { confirm_code: resetCode.trim() }), () => setResetCode(""));
+                })
+              }
+            >
+              <input
+                className="form-control"
+                name="confirm_code"
+                placeholder={`Type ${client.client_code} to confirm`}
+                autoComplete="off"
+                value={resetCode}
+                onChange={(e) => setResetCode(e.target.value)}
+              />
+              <button className="btn btn-danger" disabled={busy || resetCode.trim().toUpperCase() !== client.client_code.toUpperCase()}>
+                Reset
+              </button>
+            </form>
           </div>
         </div>
       </div>

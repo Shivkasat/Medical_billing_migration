@@ -24,6 +24,7 @@ NEW (**D28**); the rules, the order of checks, the audit rows and the message te
     POST /api/superadmin/clients/{id}/extend-subscription   <- extend_subscription
     POST /api/superadmin/clients/{id}/convert-trial         <- convert_trial_to_paid
     POST /api/superadmin/clients/{id}/delete                <- delete_client   (POST kept 1:1)
+    POST /api/superadmin/clients/{id}/reset-data            NEW (2026-11-06): wipe the shop's data, keep client + owner login (core/client_reset.py)
     POST /api/superadmin/clients/{id}/suspend               <- suspend_client
     POST /api/superadmin/clients/{id}/activate              <- activate_client
 
@@ -125,7 +126,7 @@ from typing import Any, Optional
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import RedirectResponse
 from pydantic import BaseModel
-from sqlalchemy import func, or_
+from sqlalchemy import func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -133,10 +134,12 @@ from app.config import settings
 from app.core import auth as core_auth
 from app.core.audit import get_client_ip
 from app.core.body import lenient_json
+from app.core.client_reset import ResetError, reset_client_data
 from app.core.deps import DENIED, get_session, require_superadmin
 from app.core.provisioning import ProvisioningError, create_client_with_owner
 from app.core.ratelimit import limiter
 from app.core.session import SessionData
+from app.core.site_gateway import invalidate_cache as invalidate_site_cache
 from app.database import get_db
 from app.models.business import Product, Sale
 from app.models.platform import (
@@ -693,6 +696,48 @@ def delete_client(
             detail=f"{name} could not be deleted: it still has data that depends on it. Suspend it instead.",
         )
     return {"success": True, "message": f"{name} deleted permanently."}
+
+
+@router.post("/clients/{client_id:int}/reset-data")
+def reset_client_data_route(
+    client_id: int,
+    request: Request,
+    data: Any = Depends(lenient_json),
+    admin: SuperAdmin = Depends(require_superadmin),
+    db: Session = Depends(get_db),
+):
+    """
+    Wipes everything the shop entered and keeps only the client record + owner login (see core/client_reset.py).
+    Body: {"confirm_code": "<the client's own client_code>"} - anything else is a 400 and nothing is touched. IRREVERSIBLE.
+    One transaction: any failure rolls everything back. All sessions of the shop are logged out (force_logout_after).
+    """
+    client = _get_client_or_404(db, client_id)
+    code = _text(_as_dict(data), "confirm_code")
+    if code.upper() != client.client_code.upper():
+        raise HTTPException(status_code=400, detail=f"Type the client code {client.client_code} exactly to confirm the reset.")
+    name = client.shop_name
+    try:
+        db.execute(select(Client.id).where(Client.id == client.id).with_for_update())   # serialise two resets of the same shop
+        result = reset_client_data(db, client)
+        _log(db, request, admin, "client.reset_data", client.id, f"Reset all data of {name} ({client.client_code}): {result.summary()}")
+        db.commit()
+    except ResetError as e:
+        db.rollback()
+        raise HTTPException(status_code=409, detail=str(e))
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(
+            status_code=409,
+            detail=f"{name} could not be reset: some data is still in use. Nothing was changed. Try again in a minute.",
+        )
+    invalidate_site_cache()   # the shop's storefront domains / published site are gone: do not serve them from the host cache
+    return {
+        "success": True,
+        "message": f"All data of {name} was reset. Owner login ({', '.join(result.owner_usernames)}) and subscription were kept.",
+        "removed": result.removed,
+        "total_removed": result.total,
+        "client": _client_full(client),
+    }
 
 
 @router.post("/clients/{client_id:int}/suspend")

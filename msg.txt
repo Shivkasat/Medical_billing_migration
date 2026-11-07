@@ -1,36 +1,7 @@
-feat(reports): dashboard upgrade, GST report, dead/slow stock + top sellers, outstanding ageing, expenses + Net Profit (modules 1-5)
+feat(superadmin): Reset Client Data - wipe a shop's data, keep client + owner login
 
-Dashboard (module 1)
-- core/dashboard_stats.py: today / week / month windows (local days), change vs yesterday / previous 7 days / same days last month, 30-day trend, top 5 products by revenue, all-time udhaar
-- routers/dashboard.py: optional ?period= &local_date= &tz_offset= (bad value = 400); response only adds period_stats, trend, top_products, udhaar - old keys unchanged
-- DashboardPage.tsx + ui/DashboardTrend.tsx: Overview row, trend chart, top 5 table; old cards kept
-
-GST report (module 2)
-- core/gst_report.py: sales GST by the bill's rate (credit notes netted, CGST/SGST halves), purchase GST by rate, CSV rows
-- routers/reports.py: GET /api/reports/gst and /gst/export?section=rates|bills|purchases (reports.daily)
-- GstPane.tsx + GST pill in ReportsPage.tsx
-- not tracked by the app, so not built: HSN-wise, customer GSTIN, IGST, purchase-return GST, net payable
-
-Dead / slow stock + top sellers (module 3)
-- core/stock_movement.py: dead (no net sale in N days), slow (stock lasts 90+ days at the window's pace), top sellers by units / revenue with stock + days of cover; products stocked inside the window are not judged
-- routers/reports.py: GET /api/reports/stock-movement and /stock-movement/export (inventory.view; revenue only with reports.daily)
-- StockMovementPane.tsx + Stock Movement pill in ReportsPage.tsx
-- no migration, read-only queries
-
-Outstanding ageing (module 4)
-- core/outstanding_ageing.py: unpaid bills by customer in 0-30 / 31-60 / 61-90 / 90+ day buckets (by bill date); same "owed" rule as Dashboard Total Due and the Ledger; bills without a phone are grouped by name, none hidden
-- routers/reports.py: GET /api/reports/ageing and /ageing/export?section=customers|bills (reports.daily)
-- AgeingPane.tsx + Ageing pill in ReportsPage.tsx: bucket cards act as filters, bills per customer, 2 CSV files
-
-Expenses + Net Profit (module 5) - NEW TABLE, migration 0023
-- models.Expense + alembic 0023_expenses: table `expenses` and permissions expense.view / create / edit / delete (nobody granted; the owner ticks them per role)
-- core/expenses.py + routers/expenses.py: /api/expenses (list with filters and category summary, add, edit, delete, categories, CSV); audit rows; validation = 400; entries follow the active branch
-- core/profit_report.py: `expenses` block (total, count, top categories, net_profit = gross profit - expenses of the same days, net_margin_pct) + comparison; kpis and old keys unchanged
-- ExpensesPage.tsx + Expenses tab; ProfitPane.tsx: Expenses and Net Profit cards
-- stock purchases are not expenses (already in COGS); the Dashboard deliberately does not show expenses
-
-Run after pulling: python -m alembic upgrade head
-
-Tests: test_client_dashboard_period.py, test_client_gst_report.py, test_client_stock_movement.py, test_client_ageing.py, test_client_expenses.py (written, NOT run)
-Checked in the assistant sandbox: tsc --noEmit 0 errors, vite build ok, py_compile ok. NOT run: pytest, the migration, alembic check, browser, PostgreSQL
-Docs: PROJECT_DOCS.md changelog #21-#25, MIGRATION_TRACKER.md, backend/README.md
+- core/client_reset.py: deletes every row with a client_id (table list from Base.metadata, children first, one transaction) except payments; keeps owner login(s), Owner role, default branch; Manager/Cashier/Worker roles kept or re-created with all permissions
+- routers/superadmin.py: POST /api/superadmin/clients/{id}/reset-data, body confirm_code = client_code (wrong = 400, no owner = 409), audit row client.reset_data, force_logout_after set, site host cache cleared
+- SaClientDetailPage.tsx: red Reset Client Data card (type the client code + confirm box)
+- tests/test_client_reset.py (written, NOT run)
+- no migration
