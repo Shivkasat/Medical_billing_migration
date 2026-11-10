@@ -114,6 +114,10 @@ class Settings:
     website_verify_base_url: str = ""             # LOCAL TESTING ONLY: send the verify probe here (e.g. http://127.0.0.1:8000) with the shop Host header
     website_build_runner: str = "off"             # "local" = build uploaded React + Vite SOURCE in the worker (dev / trusted tenants; see core/website_sandbox.py)
     website_verify_allow_private: bool = False    # let the verify probe reach private / loopback addresses (development only)
+    # Medverse marketing (landing) site - served by core/marketing_site.py. OFF unless MARKETING_HOSTS / MARKETING_GUEST_ROOT_HOSTS is set.
+    marketing_hosts: tuple = ()                   # a dedicated marketing host (all paths); not needed for the app.<domain> setup; empty = off
+    marketing_dist: str = ""                      # folder of the built landing site; empty = <repo>/website/dist
+    marketing_guest_root_hosts: tuple = ()        # hosts where "/" shows the landing page to visitors WITHOUT a login session (e.g. localhost); logged-in users still get the app
 
 
 def _csv(name: str, default: tuple) -> tuple:
@@ -187,6 +191,9 @@ def _load() -> Settings:
         website_host_cache_seconds=float(os.environ.get("WEBSITE_HOST_CACHE_SECONDS", "3")),
         website_verify_base_url=os.environ.get("WEBSITE_VERIFY_BASE_URL", "").strip().rstrip("/"),
         website_build_runner="local" if os.environ.get("WEBSITE_BUILD_RUNNER", "").strip().lower() == "local" else "off",
+        marketing_hosts=_csv("MARKETING_HOSTS", ()),
+        marketing_dist=os.environ.get("MARKETING_DIST", "").strip(),
+        marketing_guest_root_hosts=_csv("MARKETING_GUEST_ROOT_HOSTS", ()),
         website_verify_allow_private=debug and os.environ.get("WEBSITE_VERIFY_ALLOW_PRIVATE", "").strip().lower() in ("1", "true", "yes"),
     )
 

@@ -38,6 +38,7 @@ from app.core.csrf import csrf_middleware
 from app.core.ratelimit import limiter, rate_limit_handler
 from app.core.session import session_middleware
 from app.core.site_gateway import CustomSiteGateway
+from app.core.marketing_site import MarketingSiteGateway
 from app.core.spa import mount_frontend
 from app.database import get_db
 from app.routers import audit_logs as audit_logs_router
@@ -192,6 +193,9 @@ def create_app(frontend_dist: Optional[Path] = None) -> FastAPI:
     # Custom Website Manager: serves a shop host's PUBLISHED uploaded site. Added LAST = outermost, so it answers before the /assets mount
     # and the SPA fallback; /api, /healthz and every host without a verified, ready publication pass straight through. Off by default.
     app.add_middleware(CustomSiteGateway)
+
+    # Medverse landing website: answers only for the hosts in MARKETING_HOSTS (off when empty); added after = outermost.
+    app.add_middleware(MarketingSiteGateway)
 
 
     # ── Error contract: every error is {"success": false, "error": "<message>"} ──

@@ -23,3 +23,10 @@ backups/
 *.dump
 # mutation_d31.py safety copies (only exist while a mutation run is in progress)
 *.mutbak
+
+# standalone voice input testing (Phase 1 isolated deliverables)
+Voice_Input_Testing/
+Voice_Input_Testing.zip
+Voice_Input_Testing_Local/
+Voice_Input_Testing_Local.zip
+
