@@ -23,6 +23,7 @@ const StatusPage = lazy(() => import("./pages/StatusPage"));
 const SuperAdminApp = lazy(() => import("./superadmin/SuperAdminApp"));
 const SalesApp = lazy(() => import("./sales/SalesApp"));
 const WebsitePane = lazy(() => import("./pages/WebsitePane"));
+const MarketingPage = lazy(() => import("./pages/MarketingPage"));
 
 // Route map = the three portals of the old Flask app (tracker D10).
 // Client portal (Step 7b/7c): everything under <RequireAuth> + <AppLayout>. Super Admin = Step 9a (src/superadmin/), Sales Executive = Step 9b (src/sales/).
@@ -38,6 +39,7 @@ const PAGES: Record<string, ReactNode> = {
   "/expenses": <ExpensesPage />,
   "/reminders": <ReminderPage />,
   "/website": <WebsitePane />,
+  "/marketing": <MarketingPage />,
   "/config": <ConfigPage />,
   "/employees": <EmployeesPage />,
   "/audit-logs": <AuditLogsPage />,

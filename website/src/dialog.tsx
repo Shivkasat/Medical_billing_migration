@@ -1,5 +1,5 @@
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
-import { X } from 'lucide-react'
+import { Check, Copy, X } from 'lucide-react'
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
 import { CONTACT_EMAIL } from './config'
@@ -74,7 +74,7 @@ function DialogHost({ kind, onClose }: { kind: DialogKind | null; onClose: () =>
             role="dialog"
             aria-modal="true"
             aria-labelledby="dialog-title"
-            className="relative max-h-[92vh] w-full max-w-[520px] overflow-y-auto rounded-t-[28px] bg-ivory p-6 shadow-float sm:rounded-[28px] sm:p-9"
+            className="relative max-h-[92vh] w-full max-w-[540px] overflow-y-auto rounded-t-[28px] bg-ivory p-6 shadow-float sm:rounded-[28px] sm:p-9"
             initial={reduce ? false : { opacity: 0, y: 24 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: 16 }}
@@ -96,9 +96,25 @@ function DialogHost({ kind, onClose }: { kind: DialogKind | null; onClose: () =>
   )
 }
 
+const focusTopics = [
+  'Counter & Voice Billing',
+  'AI Purchase Entry',
+  'Batch & Expiry',
+  'Online Storefront',
+  'WhatsApp Bot',
+  'Multi-branch',
+]
+
 function DemoForm() {
   const [sent, setSent] = useState(false)
   const [copied, setCopied] = useState(false)
+  const [copiedBody, setCopiedBody] = useState(false)
+  const [selectedTopics, setSelectedTopics] = useState<string[]>(['Counter & Voice Billing'])
+  const [summaryText, setSummaryText] = useState('')
+
+  const toggleTopic = (topic: string) => {
+    setSelectedTopics((prev) => (prev.includes(topic) ? prev.filter((item) => item !== topic) : [...prev, topic]))
+  }
 
   const onSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
@@ -109,9 +125,13 @@ function DemoForm() {
       `Name: ${get('name')}`,
       `Pharmacy: ${get('shop')}`,
       `Phone: ${get('phone')}`,
+      selectedTopics.length > 0 ? `Interested in: ${selectedTopics.join(', ')}` : '',
       '',
       get('note') || 'I would like to see a Medverse demo.',
-    ].join('\n')
+    ]
+      .filter(Boolean)
+      .join('\n')
+    setSummaryText(body)
     window.location.href = `mailto:${CONTACT_EMAIL}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`
     setSent(true)
   }
@@ -126,6 +146,16 @@ function DemoForm() {
     }
   }
 
+  const copyRequest = async () => {
+    try {
+      await navigator.clipboard.writeText(summaryText)
+      setCopiedBody(true)
+      window.setTimeout(() => setCopiedBody(false), 2000)
+    } catch {
+      setCopiedBody(false)
+    }
+  }
+
   const field =
     'mt-1.5 w-full rounded-xl border border-line bg-white px-4 py-3 text-[15px] text-ink outline-none transition placeholder:text-muted/60 focus:border-forest focus:ring-4 focus:ring-forest/10'
 
@@ -136,8 +166,8 @@ function DemoForm() {
           Almost there.
         </h2>
         <p className="mt-4 text-[15px] leading-relaxed text-muted">
-          Your mail app should have opened with your request filled in. Press send there and we will reply to
-          schedule your walkthrough. If nothing opened, write to us directly.
+          Your mail app should have opened with your request filled in. Press send there and we will reply to schedule
+          your walkthrough. If nothing opened, copy the email address or request details below.
         </p>
         <div className="mt-6 flex flex-wrap items-center gap-3">
           <a
@@ -149,9 +179,18 @@ function DemoForm() {
           <button
             type="button"
             onClick={copyAddress}
-            className="rounded-full border border-line px-5 py-3 text-sm font-semibold text-ink transition hover:border-forest"
+            className="inline-flex items-center gap-1.5 rounded-full border border-line px-4 py-3 text-sm font-semibold text-ink transition hover:border-forest"
           >
+            {copied ? <Check size={14} /> : <Copy size={14} />}
             {copied ? 'Address copied' : 'Copy address'}
+          </button>
+          <button
+            type="button"
+            onClick={copyRequest}
+            className="inline-flex items-center gap-1.5 rounded-full border border-line px-4 py-3 text-sm font-semibold text-ink transition hover:border-forest"
+          >
+            {copiedBody ? <Check size={14} /> : <Copy size={14} />}
+            {copiedBody ? 'Request copied' : 'Copy request'}
           </button>
         </div>
       </div>
@@ -166,7 +205,29 @@ function DemoForm() {
       <p className="mt-3 text-[15px] leading-relaxed text-muted">
         Tell us about your pharmacy and we will arrange a walkthrough built around your workflow.
       </p>
-      <div className="mt-6 grid gap-4">
+
+      <div className="mt-5">
+        <div className="text-xs font-semibold uppercase tracking-wider text-muted">What would you like to see?</div>
+        <div className="mt-2 flex flex-wrap gap-1.5">
+          {focusTopics.map((topic) => {
+            const on = selectedTopics.includes(topic)
+            return (
+              <button
+                key={topic}
+                type="button"
+                onClick={() => toggleTopic(topic)}
+                className={`rounded-full px-3 py-1 text-[12.5px] font-medium transition ${
+                  on ? 'bg-forest text-ivory' : 'border border-line bg-white text-muted hover:text-ink'
+                }`}
+              >
+                {topic}
+              </button>
+            )
+          })}
+        </div>
+      </div>
+
+      <div className="mt-5 grid gap-4">
         <label className="block text-sm font-medium">
           Your name
           <input name="name" required autoComplete="name" className={field} placeholder="Full name" />
@@ -181,7 +242,7 @@ function DemoForm() {
         </label>
         <label className="block text-sm font-medium">
           Anything we should know? <span className="font-normal text-muted">(optional)</span>
-          <textarea name="note" rows={3} className={field} placeholder="Number of counters, current software, questions" />
+          <textarea name="note" rows={2} className={field} placeholder="Number of counters, current software, questions" />
         </label>
       </div>
       <button
@@ -190,7 +251,7 @@ function DemoForm() {
       >
         Request a demo
       </button>
-      <p className="mt-3 text-center text-xs text-muted">This opens your email app with the request ready to send.</p>
+      <p className="mt-3 text-center text-xs text-muted">Opens your email app with the request ready to send.</p>
     </form>
   )
 }
@@ -203,8 +264,8 @@ function LegalNotice({ kind, onClose }: { kind: 'privacy' | 'terms'; onClose: ()
         {title}
       </h2>
       <p className="mt-4 text-[15px] leading-relaxed text-muted">
-        The full {title.toLowerCase()} is being prepared and will be published here before general release. To request
-        a copy in the meantime, write to{' '}
+        The full {title.toLowerCase()} is being prepared and will be published here before general release. To request a
+        copy in the meantime, write to{' '}
         <a className="font-semibold text-forest underline underline-offset-4" href={`mailto:${CONTACT_EMAIL}`}>
           {CONTACT_EMAIL}
         </a>

@@ -1,9 +1,15 @@
 import { motion, useReducedMotion, useScroll, useTransform } from 'framer-motion'
 import { Check, Package, ScanLine, TriangleAlert } from 'lucide-react'
-import { useRef } from 'react'
+import { useRef, useState } from 'react'
 import type { ReactNode } from 'react'
+import { Eyebrow, Reveal } from './primitives'
 
-type Stage = { title: string; text: string; visual: ReactNode }
+type Stage = {
+  title: string
+  text: string
+  outcome: string
+  visual: ReactNode
+}
 
 const barWidths = [88, 62, 80, 54, 72, 66, 84, 58]
 
@@ -84,7 +90,7 @@ function EntryVisual() {
       </div>
       <div className="mt-3 flex items-center justify-between rounded-md bg-forest px-3 py-2 text-ivory">
         <span className="text-[11px]">Stock added</span>
-        <span className="text-[13px] font-semibold">+200</span>
+        <span className="num text-[13px] font-semibold">+200</span>
       </div>
     </div>
   )
@@ -94,21 +100,25 @@ const stages: Stage[] = [
   {
     title: 'Invoice',
     text: 'Photograph or upload the supplier’s bill as it arrives.',
+    outcome: 'Works with distributor PDFs and clear counter photos.',
     visual: <InvoiceVisual />,
   },
   {
     title: 'Intelligent extraction',
     text: 'AI reads the supplier, items, batches, expiry dates and rates.',
+    outcome: 'No manually typing 40-line wholesale bills line by line.',
     visual: <ExtractionVisual />,
   },
   {
     title: 'Verification',
     text: 'Unusual values are highlighted, so you review only what matters.',
+    outcome: 'Flags mismatched purchase rates, free-scheme qty or odd expiry dates.',
     visual: <VerificationVisual />,
   },
   {
     title: 'Purchase entry',
     text: 'Save once. Stock and batch records update, with payments tracked against the supplier.',
+    outcome: 'Updates branch inventory, GST input credit and supplier ledger together.',
     visual: <EntryVisual />,
   },
 ]
@@ -116,19 +126,21 @@ const stages: Stage[] = [
 export function PurchaseFlow() {
   const ref = useRef<HTMLDivElement>(null)
   const reduce = useReducedMotion()
+  const [selected, setSelected] = useState(0)
   const { scrollYProgress } = useScroll({ target: ref, offset: ['start 0.75', 'end 0.7'] })
   const scaleX = useTransform(scrollYProgress, [0, 1], [0, 1])
 
   return (
     <section className="bg-paper py-24 sm:py-32">
       <div className="wrap" ref={ref}>
-        <div className="max-w-[46rem]">
-          <h2 className="display text-[clamp(2.8rem,6vw,5.2rem)]">From invoice to inventory. Effortlessly.</h2>
+        <Reveal className="max-w-[46rem]">
+          <Eyebrow>AI purchase workflow</Eyebrow>
+          <h2 className="display mt-4 text-[clamp(2.8rem,6vw,5.2rem)]">From invoice to inventory. Effortlessly.</h2>
           <p className="mt-6 max-w-[34rem] text-[17px] leading-relaxed text-muted sm:text-[19px]">
             Purchase entry is the slowest part of most pharmacies. Medverse reads the bill, so your team checks instead of
             typing.
           </p>
-        </div>
+        </Reveal>
 
         <div className="relative mt-16 sm:mt-24">
           <div aria-hidden="true" className="absolute inset-x-[12.5%] top-[18px] hidden h-px bg-line lg:block">
@@ -137,26 +149,51 @@ export function PurchaseFlow() {
               style={reduce ? { transform: 'scaleX(1)' } : { scaleX }}
             />
           </div>
-          <ol className="grid gap-12 sm:grid-cols-2 lg:grid-cols-4 lg:gap-8">
-            {stages.map((stage, index) => (
-              <li key={stage.title} className="flex flex-col items-center text-center">
-                <span className="relative z-10 grid h-9 w-9 place-items-center rounded-full border border-forest bg-paper text-[13px] font-semibold text-forest">
-                  {index + 1}
-                </span>
-                <div className="mt-8 flex h-[170px] w-full items-center justify-center rounded-[24px] bg-mist/70 px-3">
-                  {stage.visual}
-                </div>
-                <h3 className="mt-6 text-[18px] font-semibold tracking-tight">{stage.title}</h3>
-                <p className="mt-2 max-w-[17rem] text-[15px] leading-relaxed text-muted">{stage.text}</p>
-              </li>
-            ))}
+          <ol className="grid gap-8 sm:grid-cols-2 lg:grid-cols-4 lg:gap-8">
+            {stages.map((stage, index) => {
+              const active = selected === index
+              return (
+                <li key={stage.title} className="flex flex-col items-center text-center">
+                  <button
+                    type="button"
+                    onClick={() => setSelected(index)}
+                    className={`relative z-10 grid h-9 w-9 place-items-center rounded-full border text-[13px] font-semibold transition ${
+                      active
+                        ? 'border-forest bg-forest text-ivory shadow-soft'
+                        : 'border-forest bg-paper text-forest hover:bg-mist'
+                    }`}
+                  >
+                    {index + 1}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSelected(index)}
+                    className={`mt-6 flex h-[176px] w-full items-center justify-center rounded-[24px] px-3 transition ${
+                      active ? 'bg-mist ring-1 ring-forest/25 shadow-soft' : 'bg-mist/60 hover:bg-mist/90'
+                    }`}
+                  >
+                    {stage.visual}
+                  </button>
+                  <h3 className="mt-6 text-[18px] font-semibold tracking-tight">{stage.title}</h3>
+                  <p className="mt-2 max-w-[17rem] text-[15px] leading-relaxed text-muted">{stage.text}</p>
+                </li>
+              )
+            })}
           </ol>
         </div>
 
-        <p className="mt-14 flex items-center justify-center gap-2 text-center text-[13.5px] text-muted">
-          <ScanLine size={15} className="shrink-0 text-forest" />
-          Always review the extracted values against the paper bill before saving. Accuracy depends on bill quality.
-        </p>
+        <div className="mt-10 flex flex-col items-center justify-between gap-4 rounded-2xl border border-line bg-white/80 px-5 py-4 text-center sm:flex-row sm:text-left">
+          <div className="flex items-center gap-2.5 text-[14px] text-ink">
+            <span className="rounded-full bg-forest px-2.5 py-0.5 text-[11px] font-semibold text-ivory">
+              Step {selected + 1} · {stages[selected].title}
+            </span>
+            <span className="font-medium">{stages[selected].outcome}</span>
+          </div>
+          <p className="flex items-center gap-2 text-[12.5px] text-muted">
+            <ScanLine size={14} className="shrink-0 text-forest" />
+            Always verify extracted rates against the paper bill before saving.
+          </p>
+        </div>
       </div>
     </section>
   )

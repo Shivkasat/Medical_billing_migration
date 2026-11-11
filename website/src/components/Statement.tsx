@@ -14,6 +14,12 @@ function Word({ children, progress, range }: { children: string; progress: Motio
 const lineOne = ['More', 'than', 'billing.']
 const lineTwo = ['A', 'smarter', 'way', 'to', 'grow.']
 
+const surfaces = [
+  { num: '01', name: 'At the counter', detail: 'Scan barcodes or speak items in English, Hindi or Marathi — bills finish in seconds.' },
+  { num: '02', name: 'In the stockroom', detail: 'FEFO picks the earliest expiry batch first and flags slow or expiring stock early.' },
+  { num: '03', name: 'At the supplier desk', detail: 'AI reads distributor bills into purchase entries and keeps every payment reconciled.' },
+]
+
 export function Statement() {
   const ref = useRef<HTMLDivElement>(null)
   const reduce = useReducedMotion()
@@ -46,11 +52,20 @@ export function Statement() {
           <span className="block">{renderWords(lineOne, 0)}</span>
           <span className="block">{renderWords(lineTwo, lineOne.length)}</span>
         </h2>
-        <div className="mt-12 grid gap-6 border-t border-line pt-8 sm:mt-16 lg:grid-cols-12">
-          <p className="max-w-[30rem] text-[17px] leading-relaxed text-muted sm:text-[19px] lg:col-span-5 lg:col-start-8">
+        <div className="mt-12 grid gap-8 border-t border-line pt-10 sm:mt-16 lg:grid-cols-12">
+          <p className="max-w-[30rem] text-[17px] leading-relaxed text-muted sm:text-[19px] lg:col-span-5">
             Medverse connects the counter, the stockroom and the supplier desk, so every sale, purchase and batch lands
             exactly where it should.
           </p>
+          <div className="grid gap-6 sm:grid-cols-3 lg:col-span-7">
+            {surfaces.map((item) => (
+              <div key={item.num} className="border-l border-line pl-4">
+                <div className="text-[11px] font-semibold tracking-[0.18em] text-forest">{item.num}</div>
+                <div className="mt-1.5 text-[15px] font-semibold text-ink">{item.name}</div>
+                <p className="mt-1.5 text-[13.5px] leading-relaxed text-muted">{item.detail}</p>
+              </div>
+            ))}
+          </div>
         </div>
       </div>
     </section>

@@ -135,8 +135,54 @@ export function ScaledStage({
 }
 
 /* ------------------------------------------------------------------ */
-/* Motion helpers                                                      */
+/* Motion & editorial helpers                                          */
 /* ------------------------------------------------------------------ */
+
+export function Eyebrow({
+  children,
+  dark = false,
+  className = '',
+}: {
+  children: ReactNode
+  dark?: boolean
+  className?: string
+}) {
+  return (
+    <div
+      className={`inline-flex items-center gap-2 text-[11.5px] font-semibold uppercase tracking-[0.2em] ${
+        dark ? 'text-sage' : 'text-forest/80'
+      } ${className}`}
+    >
+      <span className={`h-1.5 w-1.5 rounded-full ${dark ? 'bg-sage' : 'bg-forest'}`} />
+      <span>{children}</span>
+    </div>
+  )
+}
+
+export function Reveal({
+  children,
+  delay = 0,
+  y = 24,
+  className = '',
+}: {
+  children: ReactNode
+  delay?: number
+  y?: number
+  className?: string
+}) {
+  const reduce = useReducedMotion()
+  return (
+    <motion.div
+      className={className}
+      initial={reduce ? false : { opacity: 0, y }}
+      whileInView={{ opacity: 1, y: 0 }}
+      viewport={{ once: true, amount: 0.16 }}
+      transition={{ duration: 0.75, delay, ease: [0.22, 1, 0.36, 1] }}
+    >
+      {children}
+    </motion.div>
+  )
+}
 
 export function Parallax({
   children,
