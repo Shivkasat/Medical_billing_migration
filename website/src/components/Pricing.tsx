@@ -156,7 +156,7 @@ export function Pricing() {
         <div className="mt-10 flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-line bg-paper/70 px-6 py-4">
           <div className="flex items-center gap-2 text-[13.5px] font-semibold text-ink">
             <ShieldCheck size={17} className="text-forest" />
-            Included with every Medverse plan
+            Included with every Mediverse plan
           </div>
           <ul className="flex flex-wrap gap-x-6 gap-y-2 text-[13.5px] text-muted">
             {included.map((item) => (

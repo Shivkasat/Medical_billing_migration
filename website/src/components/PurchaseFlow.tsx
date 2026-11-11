@@ -137,7 +137,7 @@ export function PurchaseFlow() {
           <Eyebrow>AI purchase workflow</Eyebrow>
           <h2 className="display mt-4 text-[clamp(2.8rem,6vw,5.2rem)]">From invoice to inventory. Effortlessly.</h2>
           <p className="mt-6 max-w-[34rem] text-[17px] leading-relaxed text-muted sm:text-[19px]">
-            Purchase entry is the slowest part of most pharmacies. Medverse reads the bill, so your team checks instead of
+            Purchase entry is the slowest part of most pharmacies. Mediverse reads the bill, so your team checks instead of
             typing.
           </p>
         </Reveal>

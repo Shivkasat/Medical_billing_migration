@@ -57,7 +57,7 @@ export function Connected() {
           <Tile
             className="lg:col-span-7"
             title="Desktop & voice billing"
-            text="The complete Medverse workspace on your counter computer, in the browser today. A dedicated Windows installer is planned."
+            text="The complete Mediverse workspace on your counter computer, in the browser today. A dedicated Windows installer is planned."
             status={
               <>
                 <Status available>Available</Status>
@@ -100,7 +100,7 @@ export function Connected() {
           <Tile
             className="lg:col-span-7"
             title="On every device you use"
-            text="We are extending Medverse beyond the counter. These capabilities are in planning and are not yet released."
+            text="We are extending Mediverse beyond the counter. These capabilities are in planning and are not yet released."
             status={<Status available={false}>Upcoming</Status>}
           >
             <ul className="grid w-full gap-3 sm:grid-cols-2">

@@ -107,6 +107,12 @@
     background-size: 64px 64px;
   }
 
+  .footer-obsidian {
+    background:
+      radial-gradient(75% 55% at 50% 0%, rgba(167, 184, 168, 0.12) 0%, rgba(44, 48, 46, 0) 70%),
+      linear-gradient(180deg, #2b2f2d 0%, #1b1e1d 32%, #0e100f 68%, #070808 100%);
+  }
+
   .scan-beam {
     animation: scan 3.2s ease-in-out infinite;
   }

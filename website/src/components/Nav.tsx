@@ -9,7 +9,7 @@ const links = [
   { label: 'Home', href: '#home' },
   { label: 'Platform', href: '#platform' },
   { label: 'Features', href: '#features' },
-  { label: 'Why Medverse', href: '#why' },
+  { label: 'Why Mediverse', href: '#why' },
   { label: 'Pricing', href: '#pricing' },
   { label: 'Contact', href: '#contact' },
 ]
@@ -86,7 +86,7 @@ export function Nav() {
           />
         ) : null}
 
-        <a href="#home" aria-label="Medverse home" onClick={() => setMenuOpen(false)}>
+        <a href="#home" aria-label="Mediverse home" onClick={() => setMenuOpen(false)}>
           <Logo />
         </a>
 

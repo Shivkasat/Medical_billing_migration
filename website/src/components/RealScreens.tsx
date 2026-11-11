@@ -25,50 +25,50 @@ export type ScreenKey =
 export const SCREEN_MAP: Record<ScreenKey, { src: string; alt: string; title: string; badge: string }> = {
   Dashboard: {
     src: dashboardImg,
-    alt: 'Medverse pharmacy dashboard showing live sales, profit, bills, 30-day revenue chart and stock alerts',
-    title: 'Medverse · Dashboard',
+    alt: 'Mediverse pharmacy dashboard showing live sales, profit, bills, 30-day revenue chart and stock alerts',
+    title: 'Mediverse · Dashboard',
     badge: 'Live Overview',
   },
   Billing: {
     src: billingImg,
-    alt: 'Medverse POS billing counter with voice-added items, UPI payment mode and real-time GST grand total',
-    title: 'Medverse · Counter Billing',
+    alt: 'Mediverse POS billing counter with voice-added items, UPI payment mode and real-time GST grand total',
+    title: 'Mediverse · Counter Billing',
     badge: 'POS & GST',
   },
   VoiceBilling: {
     src: voiceBillingImg,
-    alt: 'Medverse offline Voice Billing modal showing transcribed order matched against pharmacy inventory',
-    title: 'Medverse · Voice Billing',
+    alt: 'Mediverse offline Voice Billing modal showing transcribed order matched against pharmacy inventory',
+    title: 'Mediverse · Voice Billing',
     badge: 'Offline STT',
   },
   Inventory: {
     src: inventoryImg,
-    alt: 'Medverse inventory screen displaying medicines, barcodes, stock levels, GST and suppliers',
-    title: 'Medverse · Inventory',
+    alt: 'Mediverse inventory screen displaying medicines, barcodes, stock levels, GST and suppliers',
+    title: 'Mediverse · Inventory',
     badge: 'Batch & Stock',
   },
   Purchases: {
     src: purchasesImg,
-    alt: 'Medverse purchase bill entry screen with Gemini AI bill scan, batch, expiry and discount breakdown',
-    title: 'Medverse · Smart Purchases',
+    alt: 'Mediverse purchase bill entry screen with Gemini AI bill scan, batch, expiry and discount breakdown',
+    title: 'Mediverse · Smart Purchases',
     badge: 'AI Bill Entry',
   },
   Reports: {
     src: reportsImg,
-    alt: 'Medverse sales, GST and profit reports broken down by date',
-    title: 'Medverse · Business Reports',
+    alt: 'Mediverse sales, GST and profit reports broken down by date',
+    title: 'Mediverse · Business Reports',
     badge: 'Profit & GST',
   },
   Reminders: {
     src: remindersImg,
-    alt: 'Medverse payment reminders view listing outstanding customers, balances and overdue days',
-    title: 'Medverse · Payment Reminders',
+    alt: 'Mediverse payment reminders view listing outstanding customers, balances and overdue days',
+    title: 'Mediverse · Payment Reminders',
     badge: 'Auto Follow-ups',
   },
   Storefront: {
     src: storefrontDesktopImg,
-    alt: 'Medverse online pharmacy storefront for Lotus Medical Store with home delivery and pickup options',
-    title: 'lotus.medverse · Online Storefront',
+    alt: 'Mediverse online pharmacy storefront for Lotus Medical Store with home delivery and pickup options',
+    title: 'lotus.mediverse · Online Storefront',
     badge: 'Live Store',
   },
 }
@@ -257,15 +257,15 @@ export function RealPhoneStore() {
         <div className="pointer-events-none absolute left-1/2 top-2 z-10 h-4 w-20 -translate-x-1/2 rounded-full bg-deep" />
         <img
           src={storefrontMobileImg}
-          alt="Medverse mobile online pharmacy storefront screenshot"
+          alt="Mediverse mobile online pharmacy storefront screenshot"
           className="h-full w-full rounded-[30px] object-cover object-top"
         />
       </button>
       <Lightbox
         open={zoomed}
         src={storefrontMobileImg}
-        alt="Medverse mobile online pharmacy storefront screenshot"
-        title="Medverse · Mobile Pharmacy Storefront"
+        alt="Mediverse mobile online pharmacy storefront screenshot"
+        title="Mediverse · Mobile Pharmacy Storefront"
         onClose={() => setZoomed(false)}
       />
     </>

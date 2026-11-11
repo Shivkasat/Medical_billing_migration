@@ -38,7 +38,7 @@ export function FinalCta() {
         </p>
         <div className="mt-10 flex flex-col items-center justify-center gap-4 sm:flex-row">
           <Btn variant="light" onClick={() => open('demo')} className="w-full sm:w-auto">
-            Experience Medverse
+            Experience Mediverse
           </Btn>
           <div className="inline-flex items-center gap-2 rounded-full border border-ivory/25 px-4 py-2.5 text-[14px]">
             <a href={`mailto:${CONTACT_EMAIL}`} className="font-medium text-ivory/90 transition hover:text-ivory">

@@ -8,8 +8,8 @@ type Category = 'All' | 'Billing & Voice' | 'Inventory & AI' | 'Setup & Plans'
 const items: Array<{ q: string; a: string; category: Exclude<Category, 'All'> }> = [
   {
     category: 'Billing & Voice',
-    q: 'What is Medverse?',
-    a: 'Medverse is a platform for pharmacies that brings billing, batch-wise inventory, purchasing, reporting and customer follow-ups into one connected workspace.',
+    q: 'What is Mediverse?',
+    a: 'Mediverse is a platform for pharmacies that brings billing, batch-wise inventory, purchasing, reporting and customer follow-ups into one connected workspace.',
   },
   {
     category: 'Billing & Voice',
@@ -23,12 +23,12 @@ const items: Array<{ q: string; a: string; category: Exclude<Category, 'All'> }>
   },
   {
     category: 'Inventory & AI',
-    q: 'What can Medverse do for purchasing and stock?',
+    q: 'What can Mediverse do for purchasing and stock?',
     a: 'It tracks batch-wise stock with FEFO (first expiry, first out) at billing, highlights low-stock and near-expiry items, and uses AI bill reading to convert supplier invoices into verified purchase entries.',
   },
   {
     category: 'Setup & Plans',
-    q: 'Who is Medverse built for?',
+    q: 'Who is Mediverse built for?',
     a: 'Retail pharmacies and medical stores. Owners, managers and counter staff each get the tools and permissions that fit their role.',
   },
   {
@@ -39,12 +39,12 @@ const items: Array<{ q: string; a: string; category: Exclude<Category, 'All'> }>
   {
     category: 'Setup & Plans',
     q: 'Which platforms are supported?',
-    a: 'Medverse runs in a modern web browser today. A dedicated Windows installer, including shared-network setups for stores with several counters, is planned and will be announced when it is ready.',
+    a: 'Mediverse runs in a modern web browser today. A dedicated Windows installer, including shared-network setups for stores with several counters, is planned and will be announced when it is ready.',
   },
   {
     category: 'Inventory & AI',
     q: 'Does it work without an internet connection?',
-    a: 'Medverse is delivered as a web application today, while local/offline-ready desktop capabilities are on our roadmap. Tell us about your connectivity during a demo and we will be straightforward about what fits.',
+    a: 'Mediverse is delivered as a web application today, while local/offline-ready desktop capabilities are on our roadmap. Tell us about your connectivity during a demo and we will be straightforward about what fits.',
   },
   {
     category: 'Setup & Plans',
@@ -68,7 +68,7 @@ export function Faq() {
           <Eyebrow>FAQ</Eyebrow>
           <h2 className="display mt-4 text-[clamp(2.8rem,5vw,4.4rem)]">Questions, answered.</h2>
           <p className="mt-5 max-w-[22rem] text-[16.5px] leading-relaxed text-muted">
-            Anything else you would like to know? A demo is the quickest way to see Medverse with your own workflow in
+            Anything else you would like to know? A demo is the quickest way to see Mediverse with your own workflow in
             mind.
           </p>
           <div className="mt-7 flex flex-wrap gap-2">

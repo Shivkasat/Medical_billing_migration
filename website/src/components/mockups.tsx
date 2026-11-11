@@ -49,7 +49,7 @@ function Chip({ tone = 'neutral', children }: { tone?: Tone; children: ReactNode
 export function Window({
   children,
   className = '',
-  label = 'Medverse',
+  label = 'Mediverse',
   rightSlot,
 }: {
   children: ReactNode
@@ -113,7 +113,7 @@ function Sidebar({
     <aside className="flex shrink-0 flex-col border-r border-line bg-paper/70 p-4" style={{ width }}>
       <div className="flex items-center gap-2 px-1 pb-4">
         <LogoMark size={22} />
-        <span className="text-[11px] font-bold tracking-[0.2em]">MEDVERSE</span>
+        <span className="text-[11px] font-bold tracking-[0.2em]">MEDIVERSE</span>
       </div>
       <nav className="flex flex-col gap-1">
         {navItems.map((item) => {
@@ -404,7 +404,7 @@ export function DashboardMock({
   return (
     <Window
       className="select-none"
-      label={`Medverse · ${module}`}
+      label={`Mediverse · ${module}`}
       rightSlot={
         <span className="rounded-full bg-forest/10 px-2 py-0.5 text-[10px] font-semibold text-forest">
           Interactive
@@ -768,7 +768,7 @@ function BillingCanvas() {
 
 export function BillingMock() {
   return (
-    <Window className="select-none" label="Medverse · Billing">
+    <Window className="select-none" label="Mediverse · Billing">
       <div style={{ width: 560, height: 404 }}>
         <BillingCanvas />
       </div>
@@ -897,7 +897,7 @@ function InventoryCanvas() {
 
 export function InventoryMock() {
   return (
-    <Window className="select-none" label="Medverse · Inventory">
+    <Window className="select-none" label="Mediverse · Inventory">
       <div style={{ width: 560, height: 404 }}>
         <InventoryCanvas />
       </div>
@@ -1043,7 +1043,7 @@ function PurchaseCanvas() {
 
 export function PurchaseMock() {
   return (
-    <Window className="select-none" label="Medverse · Purchases">
+    <Window className="select-none" label="Mediverse · Purchases">
       <div style={{ width: 560, height: 404 }}>
         <PurchaseCanvas />
       </div>
@@ -1179,7 +1179,7 @@ function AnalyticsCanvas() {
 
 export function AnalyticsMock() {
   return (
-    <Window className="select-none" label="Medverse · Reports">
+    <Window className="select-none" label="Mediverse · Reports">
       <div style={{ width: 560, height: 404 }}>
         <AnalyticsCanvas />
       </div>
@@ -1303,7 +1303,7 @@ export function AutomationMock() {
   ]
 
   return (
-    <Window className="select-none" label="Medverse · Reminders">
+    <Window className="select-none" label="Mediverse · Reminders">
       <div className="flex flex-col bg-ivory p-4" style={{ width: 560, height: 404 }}>
         <div className="flex items-center justify-between">
           <div className="flex gap-2 text-[11.5px]">

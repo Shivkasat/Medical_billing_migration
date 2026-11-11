@@ -91,7 +91,7 @@ export function Hero() {
           transition={{ duration: 0.9, delay: 0.8, ease }}
         >
           <Btn href="#platform" className="w-full sm:w-auto">
-            Explore Medverse <ArrowRight size={16} />
+            Explore Mediverse <ArrowRight size={16} />
           </Btn>
           <Btn variant="outline" onClick={() => open('demo')} className="w-full sm:w-auto">
             Get a Demo

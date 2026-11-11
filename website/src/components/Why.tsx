@@ -5,7 +5,7 @@ const statements = [
   {
     num: '01',
     title: 'Designed around your workflow.',
-    text: 'Medverse follows how a pharmacy really runs: scan or speak, bill, restock, reconcile. Nothing is bolted on, and nothing asks your team to work around the software.',
+    text: 'Mediverse follows how a pharmacy really runs: scan or speak, bill, restock, reconcile. Nothing is bolted on, and nothing asks your team to work around the software.',
   },
   {
     num: '02',
@@ -48,7 +48,7 @@ export function Why() {
       <div className="wrap">
         <Reveal>
           <Eyebrow>Built for pharmacy reality</Eyebrow>
-          <h2 className="display mt-4 text-[clamp(2.8rem,6vw,5.2rem)]">Why Medverse.</h2>
+          <h2 className="display mt-4 text-[clamp(2.8rem,6vw,5.2rem)]">Why Mediverse.</h2>
         </Reveal>
 
         <div className="mt-14 sm:mt-20">

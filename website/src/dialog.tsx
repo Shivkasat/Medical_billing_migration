@@ -120,14 +120,14 @@ function DemoForm() {
     event.preventDefault()
     const data = new FormData(event.currentTarget)
     const get = (key: string) => String(data.get(key) ?? '').trim()
-    const subject = `Medverse demo request - ${get('shop') || get('name')}`
+    const subject = `Mediverse demo request - ${get('shop') || get('name')}`
     const body = [
       `Name: ${get('name')}`,
       `Pharmacy: ${get('shop')}`,
       `Phone: ${get('phone')}`,
       selectedTopics.length > 0 ? `Interested in: ${selectedTopics.join(', ')}` : '',
       '',
-      get('note') || 'I would like to see a Medverse demo.',
+      get('note') || 'I would like to see a Mediverse demo.',
     ]
       .filter(Boolean)
       .join('\n')
@@ -200,7 +200,7 @@ function DemoForm() {
   return (
     <form onSubmit={onSubmit} className="pr-6">
       <h2 id="dialog-title" className="display text-[2.4rem]">
-        See Medverse in action.
+        See Mediverse in action.
       </h2>
       <p className="mt-3 text-[15px] leading-relaxed text-muted">
         Tell us about your pharmacy and we will arrange a walkthrough built around your workflow.

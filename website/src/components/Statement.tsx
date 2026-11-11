@@ -54,7 +54,7 @@ export function Statement() {
         </h2>
         <div className="mt-12 grid gap-8 border-t border-line pt-10 sm:mt-16 lg:grid-cols-12">
           <p className="max-w-[30rem] text-[17px] leading-relaxed text-muted sm:text-[19px] lg:col-span-5">
-            Medverse connects the counter, the stockroom and the supplier desk, so every sale, purchase and batch lands
+            Mediverse connects the counter, the stockroom and the supplier desk, so every sale, purchase and batch lands
             exactly where it should.
           </p>
           <div className="grid gap-6 sm:grid-cols-3 lg:col-span-7">
