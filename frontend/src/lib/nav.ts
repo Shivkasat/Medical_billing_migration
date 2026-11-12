@@ -47,4 +47,4 @@ export const NAV_BUTTONS: readonly NavButton[] = [
 // Legacy: Settings is a modal (#settingsModal, opened by the navbar gear button, data-perm="settings.view") — Step 8c.
 export const SETTINGS_PERMS: readonly string[] = ["settings.view"];
 
-export const DEFAULT_SHOP_NAME = "Mobile Shop"; // placeholder text of #headerShopName (L112) until /api/settings loads
+export const DEFAULT_SHOP_NAME = "Mediverse"; // placeholder text of #headerShopName until /api/settings loads

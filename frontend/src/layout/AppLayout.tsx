@@ -33,7 +33,7 @@ function Shell() {
   const [settingsOpen, setSettingsOpen] = useState(false);
 
   useEffect(() => {
-    document.title = "Mobile Shop Manager v3"; // legacy <title> (index.html L6)
+    document.title = "Mediverse v3";
   }, []);
 
   // Legacy init (L3315): shop name from GET /api/settings goes into the header and the footer.
@@ -41,7 +41,7 @@ function Shell() {
     queryKey: ["shop", "settings"],
     queryFn: () => api.get<SettingsResponse>("/api/settings"),
   });
-  const shopName = settings.data?.settings.name || (settings.isSuccess ? "Mobile Shop Manager" : DEFAULT_SHOP_NAME);
+  const shopName = settings.data?.settings.name || (settings.isSuccess ? "Mediverse" : DEFAULT_SHOP_NAME);
 
   async function onLogout() {
     setLoggingOut(true);
@@ -122,7 +122,7 @@ function Shell() {
 
       {settingsOpen && <SettingsModal onClose={() => setSettingsOpen(false)} />}
 
-      <div className="footer-bar">{shopName} · v3</div>
+      <div className="footer-bar">Mediverse · v3</div>
     </>
   );
 }
