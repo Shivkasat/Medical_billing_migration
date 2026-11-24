@@ -1,0 +1,187 @@
+[
+  {
+    "name": "S1 8 billers x 100 sales, FEFO + invoice uniqueness",
+    "ok": true,
+    "numbers": {
+      "sales": 100,
+      "billers": 8,
+      "seconds": 2.3,
+      "sales_per_second": 43.2,
+      "statuses": {
+        "200": 100
+      },
+      "batches_left": {
+        "A": 0,
+        "B": 0,
+        "C": 20
+      },
+      "distinct_invoices": 100
+    },
+    "violations": [],
+    "notes": "",
+    "seconds": 4.6
+  },
+  {
+    "name": "S2 12 billers race for 5 units",
+    "ok": true,
+    "numbers": {
+      "statuses": {
+        "400": 7,
+        "200": 5
+      },
+      "stock_left": 0
+    },
+    "violations": [],
+    "notes": "",
+    "seconds": 56.7
+  },
+  {
+    "name": "S3 20 refunds + 20 sales at once",
+    "ok": true,
+    "numbers": {
+      "statuses": {
+        "200": 40
+      },
+      "stock_left": 280,
+      "expected": 280
+    },
+    "violations": [],
+    "notes": "",
+    "seconds": 1.9
+  },
+  {
+    "name": "S4 10 purchases + 40 sales at once",
+    "ok": true,
+    "numbers": {
+      "statuses": {
+        "200": 50
+      },
+      "stock_left": 110,
+      "expected": 110,
+      "NEWB_rows": 1
+    },
+    "violations": [],
+    "notes": "",
+    "seconds": 1.3
+  },
+  {
+    "name": "S5 12 requests, ONE Idempotency-Key",
+    "ok": true,
+    "numbers": {
+      "statuses": {
+        "200": 1,
+        "409": 11
+      },
+      "sales_created": 1,
+      "later_retry_status": 200
+    },
+    "violations": [],
+    "notes": "",
+    "seconds": 0.2
+  },
+  {
+    "name": "S6 every bill double-clicked (160 requests, 80 bills)",
+    "ok": true,
+    "numbers": {
+      "requests": 160,
+      "sales_created": 80,
+      "statuses": {
+        "409": 80,
+        "200": 80
+      }
+    },
+    "violations": [],
+    "notes": "",
+    "seconds": 2.6
+  },
+  {
+    "name": "S7 owner ends one PC's session while 7 PCs bill",
+    "ok": true,
+    "numbers": {
+      "sessions_listed": 21,
+      "sales_made": 136,
+      "ended": 1
+    },
+    "violations": [],
+    "notes": "",
+    "seconds": 60.6
+  },
+  {
+    "name": "D1 service kill -9 while 6 PCs bill",
+    "ok": true,
+    "numbers": {
+      "bills_confirmed": 329,
+      "confirmed_before_event": 74,
+      "sales_in_db": 329,
+      "failed_attempts_during_outage": 18,
+      "unknown_outcomes_checked_by_hand": 4,
+      "seconds_until_healthy_again": 1.7
+    },
+    "violations": [],
+    "notes": "",
+    "seconds": 9.8
+  },
+  {
+    "name": "D2 PostgreSQL stopped under the running service",
+    "ok": true,
+    "numbers": {
+      "bills_confirmed": 329,
+      "confirmed_before_event": 81,
+      "sales_in_db": 329,
+      "failed_attempts_during_outage": 94,
+      "unknown_outcomes_checked_by_hand": 6,
+      "seconds_until_healthy_again": 6.8
+    },
+    "violations": [],
+    "notes": "",
+    "seconds": 15.0
+  },
+  {
+    "name": "D3 PostgreSQL kill -9 (crash recovery)",
+    "ok": true,
+    "numbers": {
+      "bills_confirmed": 332,
+      "confirmed_before_event": 74,
+      "sales_in_db": 332,
+      "failed_attempts_during_outage": 102,
+      "unknown_outcomes_checked_by_hand": 5,
+      "seconds_until_healthy_again": 7.2
+    },
+    "violations": [],
+    "notes": "",
+    "seconds": 15.4
+  },
+  {
+    "name": "D4 power cut: service and PostgreSQL killed together",
+    "ok": true,
+    "numbers": {
+      "bills_confirmed": 314,
+      "confirmed_before_event": 77,
+      "sales_in_db": 314,
+      "failed_attempts_during_outage": 36,
+      "unknown_outcomes_checked_by_hand": 5,
+      "seconds_until_healthy_again": 2.8
+    },
+    "violations": [],
+    "notes": "",
+    "seconds": 11.0
+  },
+  {
+    "name": "D5 server PC gets a new IP address",
+    "ok": true,
+    "numbers": {
+      "ca_kept": true,
+      "ips_before": [
+        "127.0.0.1"
+      ],
+      "ips_after": [
+        "127.0.0.1",
+        "192.168.77.200"
+      ],
+      "billing_after": 200
+    },
+    "violations": [],
+    "notes": "",
+    "seconds": 32.6
+  }
+]

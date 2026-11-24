@@ -9,17 +9,9 @@
  * mutating call — otherwise the very first login POST would be rejected with 400.
  */
 import { NO_BRANCH_HEADER, getActiveBranchId } from "./branch";
-
-export class ApiError extends Error {
-  status: number;
-  /** Parsed JSON body of a failed answer, when there was one (see uploadFile). */
-  body?: unknown;
-  constructor(message: string, status: number) {
-    super(message);
-    this.name = "ApiError";
-    this.status = status;
-  }
-}
+export { ApiError } from "./apiError";
+import { ApiError } from "./apiError";
+import { desktopRequest } from "./desktopRequest";
 
 type JsonBody = Record<string, unknown> | unknown[];
 
@@ -41,40 +33,45 @@ async function ensureCsrfCookie(): Promise<void> {
 }
 
 async function request<T>(method: string, path: string, body?: JsonBody): Promise<T> {
-  const headers: Record<string, string> = { Accept: "application/json" };
-  if (body !== undefined) headers["Content-Type"] = "application/json";
-  if (method !== "GET" && method !== "HEAD") {
-    await ensureCsrfCookie();
-    const csrf = getCookie("csrf_token");
-    if (csrf) headers["X-CSRF-Token"] = csrf;
-  }
-
-  const branchId = getActiveBranchId();
-  if (branchId && path.startsWith("/api/") && !NO_BRANCH_HEADER.some((p) => path.startsWith(p))) {
-    headers["X-Branch-Id"] = String(branchId); // D38: the backend validates it against the user's branches
-  }
-
-  const res = await fetch(path, {
-    method,
-    headers,
-    credentials: "include",
-    body: body === undefined ? undefined : JSON.stringify(body),
-  });
-
-  let data: { success?: boolean; error?: string } | null = null;
-  const text = await res.text();
-  if (text) {
-    try {
-      data = JSON.parse(text);
-    } catch {
-      /* non-JSON response (e.g. proxy error page) */
+  const send = async (extraHeaders: Record<string, string>): Promise<T> => {
+    const headers: Record<string, string> = { Accept: "application/json", ...extraHeaders };
+    if (body !== undefined) headers["Content-Type"] = "application/json";
+    if (method !== "GET" && method !== "HEAD") {
+      await ensureCsrfCookie();
+      const csrf = getCookie("csrf_token");
+      if (csrf) headers["X-CSRF-Token"] = csrf;
     }
-  }
 
-  if (!res.ok || data?.success === false) {
-    throw new ApiError(data?.error ?? `Request failed (${res.status})`, res.status);
-  }
-  return data as T;
+    const branchId = getActiveBranchId();
+    if (branchId && path.startsWith("/api/") && !NO_BRANCH_HEADER.some((p) => path.startsWith(p))) {
+      headers["X-Branch-Id"] = String(branchId); // D38: the backend validates it against the user's branches
+    }
+
+    const res = await fetch(path, {
+      method,
+      headers,
+      credentials: "include",
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+
+    let data: { success?: boolean; error?: string; code?: string } | null = null;
+    const text = await res.text();
+    if (text) {
+      try {
+        data = JSON.parse(text);
+      } catch {
+        /* non-JSON response (e.g. proxy error page) */
+      }
+    }
+
+    if (!res.ok || data?.success === false) {
+      throw new ApiError(data?.error ?? `Request failed (${res.status})`, res.status, data?.code);
+    }
+    return data as T;
+  };
+  // Cloud bundle: exactly the request above. Desktop bundle (compile-time flag, dead code in the cloud build): friendly errors + safe LAN writes (S4b).
+  if (__MEDVERSE_DESKTOP__) return desktopRequest<T>(method, path, body === undefined ? "" : JSON.stringify(body), send);
+  return send({});
 }
 
 export const api = {

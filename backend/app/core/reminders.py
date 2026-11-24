@@ -477,6 +477,24 @@ def _whatsapp_send(db: Session, client_id: int, phone: str, text: str) -> tuple[
     return "sent", None, out_id
 
 
+def _whatsapp_send_desktop(db: Session, client_id: int, phone: str, name: str | None, total) -> tuple[str, str | None, str | None]:
+    """Desktop: the reminder is a pre-approved TEMPLATE sent through the Medverse cloud (a free-form text is not allowed outside the 24 h
+    window and the inbound webhook that would open it does not exist on a desktop). Params: shop name, customer name, amount due."""
+    from app.core.whatsapp_invoice import _money
+    t = TenantScope(db, client_id)
+    to = normalize_phone(phone)
+    if not to:
+        return "skipped", "no_valid_phone", None
+    client = db.get(Client, client_id)
+    try:
+        out_id = wa.send_via_gateway(to, template="reminder", params=[(client.shop_name if client else "") or "Your pharmacy", name or "Customer", _money(total or 0)])
+    except wa.WhatsAppError as e:
+        return "failed", str(e)[:250], None
+    t.create(WhatsAppMessage, wa_message_id=f"out:{out_id}", direction="out", customer_wa_id=to, body="[Reminder]", outcome="reminder")
+    db.commit()
+    return "sent", None, out_id
+
+
 def _process_one(rid: int, session_factory, now: datetime, sleep) -> None:
     with session_factory() as db:
         plan = _plan(db, rid, now)
@@ -516,7 +534,10 @@ def _process_one(rid: int, session_factory, now: datetime, sleep) -> None:
         sleep(settings.email_send_interval_seconds)                      # Resend rate limit
     else:
         with session_factory() as wdb:
-            status, reason, mid = _whatsapp_send(wdb, client_id, phone, plan.text)
+            if settings.is_desktop:
+                status, reason, mid = _whatsapp_send_desktop(wdb, client_id, phone, plan.name, plan.total)
+            else:
+                status, reason, mid = _whatsapp_send(wdb, client_id, phone, plan.text)
 
     with session_factory() as db:
         log, r = db.get(NotificationLog, log_id), db.get(ReminderRecipient, rid)

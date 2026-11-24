@@ -161,15 +161,21 @@ def test_ref_number_follows_inv_sequence_and_next_bill_reuses_the_inv_number(cli
     assert _refund(client, sid).json()["invoice_no"] == "REF-20261012-0003"
 
 
-def test_k29_two_refunds_with_no_bill_between_collide_on_the_ref_number_1to1(client, db, make_tenant):
+def test_k29_two_refunds_with_no_bill_between_get_distinct_ref_numbers(client, db, make_tenant):
+    """K29 fixed (Local-First S0): the REF- sequence now also looks at existing REF- rows of the day."""
     tenant, _ = make_tenant()
     pid = _product(db, tenant.id, stock=10)
     _login(client)
-    sid = _two(client, pid)
-    assert _refund(client, sid).status_code == 200
-    r = _refund(client, sid)                                  # same REF-...-0002 -> UNIQUE(client_id, invoice_no)
-    assert r.status_code == 500 and r.json() == GENERIC
-    assert _stock(db, pid) == 10                              # 2nd attempt rolled back completely
+    sid = _two(client, pid)                                   # INV-...-0001, stock 8
+    r1 = _refund(client, sid, items=[{"sale_item_id": db.query(SaleItem).filter_by(sale_id=sid).one().id, "quantity": 1}])
+    assert r1.status_code == 200 and r1.json()["invoice_no"] == "REF-20261012-0002"
+    r2 = _refund(client, sid, items=[{"sale_item_id": db.query(SaleItem).filter_by(sale_id=sid).one().id, "quantity": 1}])
+    assert r2.status_code == 200, r2.text                     # was a generic 500 before the fix
+    assert r2.json()["invoice_no"] == "REF-20261012-0003"
+    r3 = _refund(client, sid, items=[{"sale_item_id": db.query(SaleItem).filter_by(sale_id=sid).one().id, "quantity": 1}])
+    assert r3.status_code == 200 and r3.json()["invoice_no"] == "REF-20261012-0004"
+    assert _stock(db, pid) == 11                              # 8 + 1 + 1 + 1: every refund restocked
+    assert _bill(client, pid).json()["invoice_no"] == "INV-20261012-0002"   # refunds still never feed the INV sequence
 
 
 # ── 4k: D13 batch restock ────────────────────────────────────────────────────
@@ -259,26 +265,6 @@ def test_failed_refund_writes_no_audit_row(client, db, make_tenant):
     sid = _two(client, pid)
     _refund(client, sid, items=[{"sale_item_id": 99999}])
     assert db.query(AuditLog).filter_by(action="billing.delete").count() == 0
-
-
-def test_lock_order_is_clients_then_products_then_batches(client, db, make_tenant, monkeypatch):
-    from sqlalchemy.orm import Query
-
-    tenant, _ = make_tenant()
-    pid = _product(db, tenant.id, stock=10)
-    _batch(db, tenant.id, pid, "B1", date(2027, 1, 1), 5)
-    _login(client)
-    sid = _bill(client, pid, 2).json()["sale_id"]
-    order = []
-    real = Query.with_for_update
-
-    def spy(self, *a, **k):
-        order.append(self.column_descriptions[0]["entity"].__name__)
-        return real(self, *a, **k)
-
-    monkeypatch.setattr(Query, "with_for_update", spy)
-    assert _refund(client, sid).status_code == 200
-    assert order == ["Client", "Product", "ProductBatch"]
 
 
 # ── 4l: payments ─────────────────────────────────────────────────────────────

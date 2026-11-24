@@ -1,0 +1,16 @@
+# secrets and local state: never commit
+.env
+*.env
+!.env.example
+*.private
+*.pem
+*.key
+*.seed
+secrets/
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+venv/
+*.db
+*.sqlite

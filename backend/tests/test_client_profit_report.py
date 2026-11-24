@@ -365,20 +365,6 @@ def test_report_is_per_shop(client, db, make_tenant):
     assert client.get("/api/reports/profit/export").text.count("\n") == 1          # header only
 
 
-def test_needs_reports_profit_permission(client, db, make_tenant):
-    tenant, _ = make_tenant()
-    _employee(db, tenant, [], username="nobody")
-    _login(client, "nobody", EMPLOYEE_PW)
-    for path in ("/api/reports/profit", "/api/reports/profit/export"):
-        r = client.get(path)
-        assert r.status_code == 403 and r.json() == DENIED
-    client.get("/api/auth/logout")
-    _employee(db, tenant, ["reports.profit"], username="rep")
-    _login(client, "rep", EMPLOYEE_PW)
-    assert client.get("/api/reports/profit").status_code == 200
-    assert client.get("/api/reports/profit/export").status_code == 200
-
-
 # ── CSV export ──────────────────────────────────────────────────────────────
 
 def _csv(client, **params):

@@ -1,102 +1,62 @@
 import { AnimatePresence, motion } from 'framer-motion'
 import { Plus } from 'lucide-react'
 import { useState } from 'react'
-import { Eyebrow, Reveal } from './primitives'
 
-type Category = 'All' | 'Billing & Voice' | 'Inventory & AI' | 'Setup & Plans'
-
-const items: Array<{ q: string; a: string; category: Exclude<Category, 'All'> }> = [
+const items = [
   {
-    category: 'Billing & Voice',
-    q: 'What is Mediverse?',
-    a: 'Mediverse is a platform for pharmacies that brings billing, batch-wise inventory, purchasing, reporting and customer follow-ups into one connected workspace.',
+    q: 'What is Medverse?',
+    a: 'Medverse is a platform for pharmacies that brings billing, batch-wise inventory, purchasing, reporting and customer follow-ups into one connected workspace.',
   },
   {
-    category: 'Billing & Voice',
-    q: 'How does Voice Billing work, and is my audio kept private?',
-    a: 'Voice Billing runs on a local speech model inside your deployment — no customer audio is sent to third-party speech APIs. Staff can speak items in English, Hindi/Hinglish or Marathi, review matched medicines and branch stock in a confirmation table, and add them to the bill.',
-  },
-  {
-    category: 'Billing & Voice',
-    q: 'Does it handle GST?',
-    a: 'Yes. GST is applied on every bill, and a GST report summarises the tax you collected and the input tax on your purchases.',
-  },
-  {
-    category: 'Inventory & AI',
-    q: 'What can Mediverse do for purchasing and stock?',
-    a: 'It tracks batch-wise stock with FEFO (first expiry, first out) at billing, highlights low-stock and near-expiry items, and uses AI bill reading to convert supplier invoices into verified purchase entries.',
-  },
-  {
-    category: 'Setup & Plans',
-    q: 'Who is Mediverse built for?',
+    q: 'Who is Medverse built for?',
     a: 'Retail pharmacies and medical stores. Owners, managers and counter staff each get the tools and permissions that fit their role.',
   },
   {
-    category: 'Setup & Plans',
+    q: 'What can Medverse do today?',
+    a: 'Counter billing with GST, batch and expiry tracking, purchase entry with AI bill reading, supplier and customer ledgers, sales and profit reports, payment reminders, an online pharmacy storefront and WhatsApp stock enquiries.',
+  },
+  {
+    q: 'Does it handle GST?',
+    a: 'Yes. GST is applied on every bill, and a GST report summarises the tax you collected and the tax on your purchases.',
+  },
+  {
     q: 'Can my whole team use it?',
-    a: 'Yes. Owners can create staff accounts with granular roles and permissions, and sensitive actions are recorded in an audit trail.',
+    a: 'Yes. Owners can create staff accounts with roles and permissions, and sensitive actions are recorded in an audit trail.',
   },
   {
-    category: 'Setup & Plans',
     q: 'Which platforms are supported?',
-    a: 'Mediverse runs in a modern web browser today. A dedicated Windows installer, including shared-network setups for stores with several counters, is planned and will be announced when it is ready.',
+    a: 'Medverse runs in a modern web browser today. A dedicated Windows installer, including shared-network setups for stores with several counters, is planned and will be announced when it is ready.',
   },
   {
-    category: 'Inventory & AI',
     q: 'Does it work without an internet connection?',
-    a: 'Mediverse is delivered as a web application today, while local/offline-ready desktop capabilities are on our roadmap. Tell us about your connectivity during a demo and we will be straightforward about what fits.',
+    a: 'Medverse is delivered as a web application today, so it needs a connection. An offline-ready desktop edition is part of our roadmap. Tell us about your connectivity during a demo and we will be straightforward about what fits.',
   },
   {
-    category: 'Setup & Plans',
-    q: 'How does setup and getting a demo work?',
-    a: 'Choose Get a Demo anywhere on this page, share a few details about your pharmacy, and we will arrange a walkthrough tailored to your workflow, team roles and inventory.',
+    q: 'How does setup work?',
+    a: 'Start with a demo. We look at how your pharmacy works today and agree the setup that fits, including your users and roles.',
+  },
+  {
+    q: 'How can I get a demo?',
+    a: 'Choose Get a Demo anywhere on this page, share a few details about your pharmacy and we will arrange a walkthrough.',
   },
 ]
 
-const categories: Category[] = ['All', 'Billing & Voice', 'Inventory & AI', 'Setup & Plans']
-
 export function Faq() {
-  const [category, setCategory] = useState<Category>('All')
-  const [openQuestion, setOpenQuestion] = useState<string | null>(items[0].q)
-
-  const filtered = category === 'All' ? items : items.filter((item) => item.category === category)
+  const [openIndex, setOpenIndex] = useState<number | null>(0)
 
   return (
     <section id="faq" className="bg-paper py-24 sm:py-32">
       <div className="wrap grid gap-12 lg:grid-cols-12 lg:gap-16">
-        <Reveal className="lg:col-span-4">
-          <Eyebrow>FAQ</Eyebrow>
-          <h2 className="display mt-4 text-[clamp(2.8rem,5vw,4.4rem)]">Questions, answered.</h2>
+        <div className="lg:col-span-4">
+          <h2 className="display text-[clamp(2.8rem,5vw,4.4rem)]">Questions, answered.</h2>
           <p className="mt-5 max-w-[22rem] text-[16.5px] leading-relaxed text-muted">
-            Anything else you would like to know? A demo is the quickest way to see Mediverse with your own workflow in
-            mind.
+            Anything else you would like to know? A demo is the quickest way to see Medverse with your own workflow in mind.
           </p>
-          <div className="mt-7 flex flex-wrap gap-2">
-            {categories.map((cat) => (
-              <button
-                key={cat}
-                type="button"
-                onClick={() => {
-                  setCategory(cat)
-                  const first = cat === 'All' ? items[0] : items.find((i) => i.category === cat)
-                  setOpenQuestion(first?.q ?? null)
-                }}
-                className={`rounded-full px-3.5 py-1.5 text-[12.5px] font-semibold transition ${
-                  category === cat
-                    ? 'bg-forest text-ivory'
-                    : 'border border-line bg-white text-muted hover:border-forest/40 hover:text-ink'
-                }`}
-              >
-                {cat}
-              </button>
-            ))}
-          </div>
-        </Reveal>
-
+        </div>
         <div className="lg:col-span-8">
           <div className="border-t border-ink/15">
-            {filtered.map((item, index) => {
-              const open = openQuestion === item.q
+            {items.map((item, index) => {
+              const open = openIndex === index
               return (
                 <div key={item.q} className="border-b border-ink/15">
                   <h3>
@@ -105,10 +65,10 @@ export function Faq() {
                       aria-expanded={open}
                       aria-controls={`faq-panel-${index}`}
                       id={`faq-button-${index}`}
-                      onClick={() => setOpenQuestion(open ? null : item.q)}
+                      onClick={() => setOpenIndex(open ? null : index)}
                       className="flex w-full items-center justify-between gap-6 py-6 text-left text-[18px] font-medium tracking-tight transition-colors hover:text-forest sm:text-[20px]"
                     >
-                      <span>{item.q}</span>
+                      {item.q}
                       <span
                         className={`grid h-8 w-8 shrink-0 place-items-center rounded-full border border-ink/15 transition duration-300 ${
                           open ? 'rotate-45 border-forest bg-forest text-ivory' : ''

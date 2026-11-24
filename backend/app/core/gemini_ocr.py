@@ -148,6 +148,9 @@ def allowed_models() -> list[str]:
 
 
 def model_options() -> dict:
+    if settings.is_desktop:        # the cloud gateway picks the model; the desktop shows one automatic choice
+        return {"default": "auto", "thinking_default": "default", "thinking": ["default"],
+                "models": [{"id": "auto", "label": "Automatic (Medverse cloud)", "price_in": None, "price_out": None}]}
     return {
         "default": settings.gemini_model,
         "thinking_default": resolve_thinking(None),
@@ -265,6 +268,8 @@ def call_gemini(image: bytes, mime_type: str, model: str | None = None, thinking
     billed output tokens). When `meta` is given it receives {"usage": {in, out, thinking, total}}.
     The key goes in the `x-goog-api-key` header (not the URL), so it can never end up in an access log or error text.
     """
+    if settings.is_desktop:           # belt and braces: a desktop build never calls Gemini itself
+        raise ScanError("Bill scan Medverse cloud ke through chalta hai; direct Gemini call desktop par band hai.", 503)
     if not settings.gemini_api_key:
         raise ScanError("Gemini key set nahi hai. backend/.env mein GEMINI_API_KEY daalo aur server restart karo.", 503)
     model = model or settings.gemini_model
@@ -492,6 +497,8 @@ def scan_bill(image: bytes, mime_type: str, model: str | None = None, thinking: 
     A busy / quota-limited DEFAULT model hands over to GEMINI_FALLBACK_MODELS. When a model was picked on purpose
     (testing) there is no fallback, so the result really is that model's.
     """
+    if settings.is_desktop:
+        return _scan_via_gateway(image, mime_type)
     chosen = resolve_model(model)
     think = resolve_thinking(thinking)
     chain = [chosen]
@@ -513,3 +520,38 @@ def scan_bill(image: bytes, mime_type: str, model: str | None = None, thinking: 
                 "seconds": round(time.monotonic() - t0, 1), "usage": usage, "cost_usd": _cost_usd(m, usage)}
         return normalize_scan(raw), info
     raise first_err or ScanError("Scan nahi ho paaya.", 502)   # unreachable
+
+
+# ── desktop modes: the Medverse cloud gateway does the Gemini call (S3d) ─────────────────────────────────────
+
+_SCAN_TEXT = {   # gateway error code -> Hinglish message in the same style as the cloud product
+    "no_internet": "Internet nahi hai ya Medverse cloud tak pahunch nahi paye. Bill haath se enter karo; baaki billing normal chal rahi hai.",
+    "licence_unavailable": "Licence active nahi hai, isliye Bill Scan abhi band hai. Bill haath se enter karo.",
+    "not_configured": "Medverse cloud ka address set nahi hai (MEDVERSE_GATEWAY_URL). Bill haath se enter karo.",
+    "quota_exceeded": "Medverse cloud ki scan limit khatam ho gayi. Baad mein try karo ya bill haath se enter karo.",
+    "rate_limited": "Bahut jaldi jaldi scan ho raha hai. Thodi der ruko aur dobara try karo.",
+    "scan_truncated": "Bill bahut lamba hai / jawab beech mein kat gaya. Bill ko 2 photo mein todkar scan karo.",
+    "scan_empty": "Bill se kuch nahi padha ja saka (photo saaf nahi). Dobara photo lo.",
+    "vendor_busy": "Scan service abhi busy hai. Thodi der baad try karo.",
+    "vendor_unavailable": "Scan service abhi available nahi hai. Thodi der baad try karo.",
+    "payload_too_large": "Photo bahut badi hai (max 8 MB). Chhoti photo lo.",
+}
+
+
+def _scan_via_gateway(image: bytes, mime_type: str) -> tuple[dict, dict]:
+    from app.gateway.client import GatewayError
+    from app.gateway.factory import get_client
+
+    try:
+        out = get_client().bill_scan(base64.b64encode(image).decode("ascii"), mime_type)
+    except GatewayError as e:
+        text = _SCAN_TEXT.get(e.code) or e.quota_text()
+        status = 429 if e.code in ("quota_exceeded", "rate_limited") else (422 if e.code == "scan_truncated" else 503 if e.transient or e.code in ("no_internet", "licence_unavailable", "not_configured") else 502)
+        raise ScanError(text, status, retryable=e.transient)
+    raw = out.get("raw")
+    if not isinstance(raw, dict):
+        raise ScanError("Medverse cloud ka jawab samajh nahi aaya. Dobara try karo.", 502, retryable=True)
+    usage = out.get("usage") if isinstance(out.get("usage"), dict) else {}
+    info = {"model": str(out.get("model") or "cloud"), "thinking": str(out.get("thinking") or "default"), "fallback_used": bool(out.get("fallback_used")),
+            "seconds": out.get("seconds") if isinstance(out.get("seconds"), (int, float)) else 0.0, "usage": usage, "cost_usd": out.get("cost_usd")}
+    return normalize_scan(raw), info

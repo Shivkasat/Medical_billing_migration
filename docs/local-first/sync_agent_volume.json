@@ -1,0 +1,21 @@
+{
+  "events": 30000,
+  "make_seconds": 182.0,
+  "outbox_rows_on_A": 30004,
+  "push": {
+    "events": 30004,
+    "seconds": 35.6,
+    "events_per_second": 843
+  },
+  "pull_and_apply_on_B": {
+    "pages": 61,
+    "seconds": 139.0,
+    "events_per_second": 216
+  },
+  "states_equal": true,
+  "ledger_integrity_B": true,
+  "stock_B": 100,
+  "sales_B": 30000,
+  "second_cycle_noop": true,
+  "ok": true
+}

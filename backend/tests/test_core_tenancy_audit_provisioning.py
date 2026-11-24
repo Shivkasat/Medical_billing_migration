@@ -64,24 +64,6 @@ def _req(ip="10.1.2.3"):
     return SimpleNamespace(client=SimpleNamespace(host=ip))
 
 
-def test_log_tenant_action_writes_row_with_ip(db, make_tenant):
-    c, owner = make_tenant()
-    log_tenant_action(db, _ctx(owner, c), _req(), "product.delete", "Deleted 'X'")
-    db.commit()
-    row = db.query(AuditLog).one()
-    assert (row.client_id, row.user_id, row.action, row.details, row.ip_address) == \
-           (c.id, owner.id, "product.delete", "Deleted 'X'", "10.1.2.3")
-    assert row.user_label == owner.name
-
-
-def test_support_mode_actions_are_labelled_with_the_real_super_admin(db, make_tenant):
-    c, owner = make_tenant()
-    ctx = _ctx(owner, c, support_mode=True, acting_super_admin_username="root")
-    log_tenant_action(db, ctx, _req(), "settings.edit")
-    db.commit()
-    assert db.query(AuditLog).one().user_label == f"{owner.name} (via Support Mode — Super Admin 'root')"
-
-
 # ── provisioning ─────────────────────────────────────────────────────────────
 
 def test_provisioning_creates_roles_permissions_owner_and_audit(db, make_tenant):

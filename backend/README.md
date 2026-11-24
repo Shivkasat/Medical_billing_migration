@@ -296,6 +296,25 @@ First run: a missing `backend\.env` is created from `.env.example` and the scrip
 Cloud: the root `Procfile` is `web: cd backend && uvicorn app.main:app --host 0.0.0.0 --port $PORT --workers 4` (the platform sets `PORT`; locally it fails with an "invalid --port" error). Behind a proxy see K36 (`FORWARDED_ALLOW_IPS`); the platform must also install `backend/requirements.txt` and build `frontend/dist` (A97).
 > Assistant sandbox: `tests/test_deploy_files.py` 8 passed; the Procfile command was run with `sh` (4 processes, `/healthz` 200, SPA shell). **`run_offline.ps1` / `.bat` were NOT run (no PowerShell there), nor any real platform, Postgres or Redis.**
 
+### 1q-2) Desktop install: one service, one launcher (local-first S2c; replaces `run_offline.ps1` for customers)
+`run_offline.ps1` (1q above) stays for DEVELOPMENT only (it needs Node, `.env`, an external database). A shop PC uses the service:
+```powershell
+# Administrator PowerShell, project NOT under C:\Users, Python installed for all users, PostgreSQL 16 zip unzipped, WinSW exe downloaded
+cd C:\MedverseDev\backend
+.\scripts\service\medverse_service.ps1 -Action install -WinSwExe C:\tools\WinSW-x64.exe -PgBin C:\pgsql\pgsql\bin   # -Mode single|lan_server|sync
+.\scripts\service\medverse_service.ps1 -Action start      # starts PostgreSQL, migrates (backup first), web server, jobs, backups
+.\scripts\service\medverse_service.ps1 -Action status | restart | stop | uninstall      # uninstall keeps the shop data
+# normal user: open the app
+.\.venv\Scripts\python.exe -m pip install -r requirements-desktop.txt
+.\.venv\Scripts\python.exe -m app.desktop.launcher       # waits for the service, then the Medverse window (default browser as fallback)
+```
+Without Windows (development, Linux/macOS or a console): `DEPLOY_MODE=single MEDVERSE_PG_BIN=<pg bin> python -m app.desktop.medverse_service run --console` (Ctrl+C stops it cleanly; `python -m app.desktop.medverse_service status|stop`). Exit codes: 0 clean, 1 error, 2 config, 3 database update failed (the app is NOT started), 4 already running. Logs: `<ProgramData>\Medverse\logs\service.log` (rotating), `service_status.json`, `winsw\`, `postgres\`. `/healthz` in desktop modes also returns `version`, `mode`, `database {status, revision}`.
+```
+pytest tests/test_desktop_supervisor.py tests/test_desktop_launcher.py tests/test_healthz_modes.py tests/test_desktop_service_files.py -q      # no PostgreSQL needed
+MEDVERSE_TEST_PG_BIN=/usr/lib/postgresql/16/bin pytest tests/test_desktop_supervisor_real.py -q    # real PostgreSQL, not as root, not on Windows
+```
+> Assistant sandbox (12 Nov 2026): the above tests passed (see docs/local-first/PROGRESS.md). **The service scripts, WinSW and the launcher window were NOT run on Windows.**
+
 ### 1r) End-to-end journeys (Step 10c)
 ```powershell
 cd backend

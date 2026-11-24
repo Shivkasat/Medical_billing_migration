@@ -11,16 +11,54 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 
+from app import runtime
+
 BASE_DIR = Path(__file__).resolve().parent.parent  # backend/
-load_dotenv(BASE_DIR / ".env")
 
 _REQUIRED_ENV = ["SECRET_KEY", "DATABASE_URL"]
-_missing = [k for k in _REQUIRED_ENV if not os.environ.get(k)]
-if _missing:
-    raise RuntimeError(
-        f"Missing required environment variables: {', '.join(_missing)}\n"
-        f"Copy backend/.env.example to backend/.env and fill in the values."
-    )
+
+
+def _prepare_environment() -> str:
+    """Load the right env file for the DEPLOY_MODE, make sure SECRET_KEY exists, return the mode.
+
+    * cloud (default, no DEPLOY_MODE): EXACTLY the old behaviour - load backend/.env, crash if a required variable is missing.
+    * desktop modes: load <config dir>/medverse.env instead (real environment variables still win), and on the first run
+      generate + persist SECRET_KEY in <config dir>/secret.key. backend/.env is NOT read, so a developer's cloud secrets
+      can never leak into a desktop run.
+    DEPLOY_MODE itself must come from the real process environment (the service sets it), never from backend/.env.
+    """
+    mode = runtime.parse_mode(os.environ.get("DEPLOY_MODE"))
+    if mode == runtime.CLOUD:
+        load_dotenv(BASE_DIR / ".env")
+        if runtime.parse_mode(os.environ.get("DEPLOY_MODE")) != runtime.CLOUD:
+            raise RuntimeError(
+                "DEPLOY_MODE is set in backend/.env. Set it in the process environment (or the service settings) instead: "
+                "the env file to load depends on the mode."
+            )
+        where = "Copy backend/.env.example to backend/.env and fill in the values."
+    else:
+        runtime.require_backend_mode(mode)
+        paths = runtime.resolve_paths()
+        paths.ensure()
+        load_dotenv(paths.env_file)
+        if not os.environ.get("SECRET_KEY"):
+            os.environ["SECRET_KEY"] = runtime.load_or_create_secret_key(paths.secret_key_file)
+        if not os.environ.get("DATABASE_URL"):
+            # The managed local PostgreSQL (app/desktop/pg_manager.py, S2b) keeps its password in <config dir>/db.key.
+            # An explicit DATABASE_URL (environment or medverse.env) still wins. Read-only: nothing is created here.
+            from app.desktop.pg_manager import read_database_url
+
+            managed_url = read_database_url(paths)
+            if managed_url:
+                os.environ["DATABASE_URL"] = managed_url
+        where = f"Set them in {paths.env_file} (see backend/medverse.env.example) or in the service environment."
+    missing = [k for k in _REQUIRED_ENV if not os.environ.get(k)]
+    if missing:
+        raise RuntimeError(f"Missing required environment variables: {', '.join(missing)}\n{where}")
+    return mode
+
+
+_prepare_environment()
 
 
 def _normalize_db_url(url: str) -> str:
@@ -56,6 +94,10 @@ class Settings:
     sentry_dsn: str
     sentry_environment: str
     sentry_traces_sample_rate: float
+
+    # Deployment mode (app/runtime.py). cloud = the SaaS, unchanged. HSTS is sent only in cloud (see runtime.hsts_for).
+    deploy_mode: str = "cloud"
+    hsts_enabled: bool = True
 
     cookie_samesite: str = "lax"
     session_lifetime_seconds: int = 60 * 60 * 8   # 8 hours absolute
@@ -106,6 +148,8 @@ class Settings:
     email_max_attempts: int = 4                   # transient failures retried with exponential backoff, then marked failed
     email_bulk_confirm_threshold: int = 25        # a campaign to more customers than this needs an explicit confirmation
     resend_webhook_secret: str = ""               # Resend -> Webhooks -> signing secret (whsec_...); blank = webhook rejected
+    # Cloud gateway (desktop modes only, S3d): Gemini / Resend / WhatsApp are reached through it with the licence token. No vendor key here.
+    gateway_url: str = ""                         # MEDVERSE_GATEWAY_URL, empty until the hosting is decided (H1/H2); https required
     public_base_url: str = ""                     # e.g. https://app.example.com ; used for the unsubscribe link in emails
     # Custom Website Manager - serving published uploaded sites (core/site_gateway.py). OFF unless WEBSITE_SERVING_ENABLED=true.
     website_serving_enabled: bool = False         # kill switch: false = every host keeps getting the built-in storefront / app
@@ -118,6 +162,18 @@ class Settings:
     marketing_hosts: tuple = ()                   # a dedicated marketing host (all paths); not needed for the app.<domain> setup; empty = off
     marketing_dist: str = ""                      # folder of the built landing site; empty = <repo>/website/dist
     marketing_guest_root_hosts: tuple = ()        # hosts where "/" shows the landing page to visitors WITHOUT a login session (e.g. localhost); logged-in users still get the app
+
+    @property
+    def is_desktop(self) -> bool:
+        return runtime.is_desktop(self.deploy_mode)
+
+
+def _vendor_env(mode: str, name: str, default: str = "") -> str:
+    """Vendor credentials (Gemini, Resend, WhatsApp) are read ONLY in cloud mode. In every desktop mode this returns the default WITHOUT looking
+    at the environment, so a stray key in the PC's environment or in medverse.env can never enable a direct vendor call (S3d, TEST G-12)."""
+    if runtime.is_desktop(mode):
+        return default
+    return os.environ.get(name, default).strip()
 
 
 def _csv(name: str, default: tuple) -> tuple:
@@ -133,6 +189,7 @@ def _load() -> Settings:
         env = "production"   # same fallback as the Flask config_by_name.get(...)
     testing = env == "testing"
     debug = env in ("development", "testing")
+    mode = runtime.parse_mode(os.environ.get("DEPLOY_MODE"))
     # Storefront base domain: explicit env wins; development / testing default to the free wildcard lvh.me; production has NO default.
     base_domain = os.environ.get("STOREFRONT_BASE_DOMAIN", "").strip().lower().strip(".")
     if not base_domain and debug:
@@ -145,7 +202,9 @@ def _load() -> Settings:
         database_url=_normalize_db_url(os.environ["DATABASE_URL"]),
         db_pool_size=int(os.environ.get("DB_POOL_SIZE", "5")),
         db_max_overflow=int(os.environ.get("DB_MAX_OVERFLOW", "10")),
-        cookie_secure=not debug,
+        cookie_secure=runtime.cookie_secure_for(mode, debug),
+        deploy_mode=mode,
+        hsts_enabled=runtime.hsts_for(mode, debug),
         ratelimit_storage_url=os.environ.get("REDIS_URL", "memory://"),
         allow_memory_ratelimit=os.environ.get("ALLOW_MEMORY_RATELIMIT", "").lower() == "true",
         ratelimit_enabled=not testing,
@@ -153,17 +212,17 @@ def _load() -> Settings:
         sentry_dsn=os.environ.get("SENTRY_DSN", ""),
         sentry_environment=os.environ.get("SENTRY_ENVIRONMENT", "production"),
         sentry_traces_sample_rate=float(os.environ.get("SENTRY_TRACES_SAMPLE_RATE", "0.0")),
-        gemini_api_key=os.environ.get("GEMINI_API_KEY", "").strip(),
+        gemini_api_key=_vendor_env(mode, "GEMINI_API_KEY"),
         gemini_model=os.environ.get("GEMINI_MODEL", "").strip() or "gemini-3.8-flash",
         gemini_timeout_seconds=int(os.environ.get("GEMINI_TIMEOUT_SECONDS", "90")),
         gemini_models=os.environ.get("GEMINI_MODELS", "").strip(),
         gemini_fallback_models=os.environ.get("GEMINI_FALLBACK_MODELS", "gemini-3.6-flash").strip(),
         gemini_thinking=os.environ.get("GEMINI_THINKING", "").strip().lower() or "default",
         gemini_max_output_tokens=int(os.environ.get("GEMINI_MAX_OUTPUT_TOKENS", "32768")),
-        whatsapp_verify_token=os.environ.get("WHATSAPP_VERIFY_TOKEN", "").strip(),
-        whatsapp_app_secret=os.environ.get("WHATSAPP_APP_SECRET", "").strip(),
+        whatsapp_verify_token=_vendor_env(mode, "WHATSAPP_VERIFY_TOKEN"),
+        whatsapp_app_secret=_vendor_env(mode, "WHATSAPP_APP_SECRET"),
         whatsapp_graph_version=os.environ.get("WHATSAPP_GRAPH_VERSION", "").strip() or "v23.0",
-        whatsapp_token_key=os.environ.get("WHATSAPP_TOKEN_KEY", "").strip(),
+        whatsapp_token_key=_vendor_env(mode, "WHATSAPP_TOKEN_KEY"),
         whatsapp_dry_run=os.environ.get("WHATSAPP_DRY_RUN", "").strip().lower() in ("1", "true", "yes"),
         whatsapp_timeout_seconds=int(os.environ.get("WHATSAPP_TIMEOUT_SECONDS", "10")),
         whatsapp_default_country_code="".join(ch for ch in os.environ.get("WHATSAPP_DEFAULT_COUNTRY_CODE", "") if ch.isdigit()) or "91",
@@ -174,7 +233,7 @@ def _load() -> Settings:
         storefront_trust_forwarded_host=os.environ.get("STOREFRONT_TRUST_FORWARDED_HOST", "").strip().lower() in ("1", "true", "yes"),
         storefront_trusted_proxies=_csv("STOREFRONT_TRUSTED_PROXIES", Settings.storefront_trusted_proxies),
         email_enabled=os.environ.get("EMAIL_ENABLED", "").strip().lower() in ("1", "true", "yes"),
-        resend_api_key=os.environ.get("RESEND_API_KEY", "").strip(),
+        resend_api_key=_vendor_env(mode, "RESEND_API_KEY"),
         email_from_address=os.environ.get("EMAIL_FROM_ADDRESS", "").strip(),
         email_from_name=os.environ.get("EMAIL_FROM_NAME", "").strip(),
         email_reply_to=os.environ.get("EMAIL_REPLY_TO", "").strip(),
@@ -184,7 +243,8 @@ def _load() -> Settings:
         email_send_interval_seconds=float(os.environ.get("EMAIL_SEND_INTERVAL_SECONDS", "0.6")),
         email_max_attempts=int(os.environ.get("EMAIL_MAX_ATTEMPTS", "4")),
         email_bulk_confirm_threshold=int(os.environ.get("EMAIL_BULK_CONFIRM_THRESHOLD", "25")),
-        resend_webhook_secret=os.environ.get("RESEND_WEBHOOK_SECRET", "").strip(),
+        resend_webhook_secret=_vendor_env(mode, "RESEND_WEBHOOK_SECRET"),
+        gateway_url=os.environ.get("MEDVERSE_GATEWAY_URL", "").strip().rstrip("/") if runtime.is_desktop(mode) else "",
         public_base_url=os.environ.get("PUBLIC_BASE_URL", "").strip().rstrip("/"),
         website_serving_enabled=os.environ.get("WEBSITE_SERVING_ENABLED", "").strip().lower() in ("1", "true", "yes"),
         website_max_served_bytes=int(float(os.environ.get("WEBSITE_MAX_SERVED_MB", "50")) * 1024 * 1024),

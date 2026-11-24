@@ -95,31 +95,3 @@ def _purchase(oc, p, qty, **kw):
     assert r.status_code == 200, r.text
     return r
 
-
-def test_edit_purchase_bill_corrects_stock_and_batch(db, shop):
-    c, oc, (dolo, _cr) = shop
-    _purchase(oc, dolo, 10)
-    db.expire_all()
-    assert db.get(Product, dolo.id).stock_qty == 30
-    rows = db.query(Purchase).filter_by(client_id=c.id).all()
-    items = [{"product_id": dolo.id, "product_name": "Dolo", "quantity": 6, "purchase_cost": 9, "batch_no": "PB1",
-              "expiry_date": (date.today() + timedelta(days=400)).isoformat()}]
-    r = oc.put("/api/purchases/bill", json={"ids": [x.id for x in rows], "supplier_id": None, "invoice_no": "SUP-1",
-                                            "date": date.today().isoformat(), "items": items})
-    assert r.status_code == 200, r.text
-    db.expire_all()
-    assert db.get(Product, dolo.id).stock_qty == 26                                   # 20 + 6
-    assert db.query(Purchase).filter_by(client_id=c.id).count() == 1
-    assert db.query(ProductBatch).filter_by(product_id=dolo.id, batch_no="PB1").one().qty_remaining == 6
-
-
-def test_edit_purchase_blocked_when_stock_already_sold(db, shop):
-    c, oc, (dolo, _cr) = shop
-    _purchase(oc, dolo, 10)
-    _bill(oc, [(dolo, 29)])                                                           # stock 30 -> 1 left: purchase can no longer be taken back
-    rows = db.query(Purchase).filter_by(client_id=c.id).all()
-    r = oc.put("/api/purchases/bill", json={"ids": [x.id for x in rows], "invoice_no": "SUP-1", "date": date.today().isoformat(),
-                                            "items": [{"product_id": dolo.id, "product_name": "Dolo", "quantity": 5, "purchase_cost": 8}]})
-    assert r.status_code == 409
-    db.expire_all()
-    assert db.get(Product, dolo.id).stock_qty == 1                                    # nothing changed

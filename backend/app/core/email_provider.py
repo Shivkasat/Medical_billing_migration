@@ -73,6 +73,8 @@ def normalize_email(raw: str | None) -> str | None:
 
 def mode() -> str:
     """live | sandbox (only allow-listed recipients) | dry_run | off"""
+    if settings.is_desktop:        # desktop: the Medverse cloud gateway decides sandbox / dry run / live on its side
+        return "live" if is_configured() else "off"
     if not settings.email_enabled:
         return "off"
     if settings.email_dry_run:
@@ -83,6 +85,8 @@ def mode() -> str:
 
 
 def is_configured() -> bool:
+    if settings.is_desktop:
+        return _gateway_configured()
     return bool(settings.resend_api_key and normalize_email(settings.email_from_address))
 
 
@@ -93,6 +97,10 @@ def _sender() -> str:
 
 def check_can_send(to: str) -> None:
     """Raises EmailSkipped when the current mode forbids mailing `to`. Called before any provider call."""
+    if settings.is_desktop:
+        if not _gateway_configured():
+            raise EmailSkipped("not_configured", not_configured_message())
+        return
     m = mode()
     if m == "off":
         raise EmailSkipped("email_off", "Email is switched off (EMAIL_ENABLED is not true on the server).")
@@ -114,6 +122,8 @@ def _error_text(body: bytes) -> str:
 
 def send(msg: OutgoingEmail) -> str:
     """Returns Resend's message id. Raises EmailSkipped (not sent on purpose) or EmailError (provider / network problem)."""
+    if settings.is_desktop:
+        return _send_via_gateway(msg)
     to = normalize_email(msg.to)
     if not to:
         raise EmailError("Invalid recipient email address.", transient=False)
@@ -171,3 +181,51 @@ def verify_webhook_signature(raw: bytes, headers) -> bool:
         return False
     expected = base64.b64encode(hmac.new(key, f"{mid}.{ts}.".encode() + raw, hashlib.sha256).digest()).decode()
     return any(ver == "v1" and hmac.compare_digest(sig, expected) for ver, _, sig in (p.partition(",") for p in sigs.split()))
+
+
+# ── desktop modes: e-mail goes through the Medverse cloud gateway (S3d). No Resend key exists on a desktop. ───────
+
+def not_configured_message() -> str:
+    if settings.is_desktop:
+        return "E-mail needs the Medverse cloud: the cloud address is not set or the licence is not active (see the Licence page)."
+    return "Email is not configured on the server (RESEND_API_KEY / EMAIL_FROM_ADDRESS)."
+
+
+def _gateway_configured() -> bool:
+    from app.gateway.factory import get_client
+    return get_client().configured()
+
+
+def _send_via_gateway(msg: OutgoingEmail) -> str:
+    """Same contract as send(): returns an id, raises EmailSkipped (nothing sent on purpose) or EmailError (transient flag drives the
+    existing retry queue: no internet / provider busy = retry with backoff, quota / refused address = permanent)."""
+    from app.gateway.client import GatewayError
+    from app.gateway.factory import get_client
+
+    to = normalize_email(msg.to)
+    if not to:
+        raise EmailError("Invalid recipient email address.", transient=False)
+    payload: dict = {"to": to, "subject": msg.subject[:250], "html": msg.html, "text": msg.text}
+    if msg.headers:
+        payload["headers"] = msg.headers
+    if msg.attachments:
+        payload["attachments"] = [{"filename": a.filename, "content_base64": base64.b64encode(a.content).decode("ascii")} for a in msg.attachments]
+    if msg.idempotency_key:
+        payload["idempotency_key"] = msg.idempotency_key[:256]
+    if settings.email_from_name:
+        payload["from_name"] = settings.email_from_name
+    if settings.email_reply_to and normalize_email(settings.email_reply_to):
+        payload["reply_to"] = settings.email_reply_to
+    try:
+        out = get_client().send_email(payload)
+    except GatewayError as e:
+        if e.code in ("not_configured", "licence_unavailable"):
+            raise EmailSkipped(e.code, e.message)
+        logger.warning("gateway e-mail refused: %s", e.code)             # never the address, the body or the token
+        raise EmailError(e.quota_text(), transient=e.transient, status=e.http or None)
+    if out.get("status") == "skipped":
+        raise EmailSkipped(str(out.get("reason") or "skipped"), str(out.get("message") or "Nothing was sent."))
+    mid = str(out.get("id") or "")
+    if not mid:
+        raise EmailError("Email provider did not confirm the message.", transient=True)
+    return mid

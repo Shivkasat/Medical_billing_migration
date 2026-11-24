@@ -35,6 +35,7 @@ from sqlalchemy.orm import Session
 
 from app.core import expenses as ex
 from app.core.audit import log_tenant_action
+from app.core import voiding
 from app.core.billing import round2
 from app.core.body import lenient_json
 from app.core.branches import Scope, active_branch, assert_branch_access, branch_scope
@@ -256,7 +257,8 @@ def delete_expense(
         raise HTTPException(status_code=404, detail="Expense not found.")
     assert_branch_access(db, ctx, e.branch_id)
     desc = f"Rs {round2(e.amount):.2f} ({e.category}) dated {e.expense_date.isoformat()}"
-    db.delete(e)
+    if not voiding.soft_delete(db, e, "deleted by the owner"):      # mode sync: voided (kept for audit, hidden from lists and reports); other modes delete as before
+        db.delete(e)
     log_tenant_action(db, ctx, request, "expense.delete", f"Deleted expense id={eid}: {desc}")
     db.commit()
     return {"success": True, "message": "Expense deleted."}

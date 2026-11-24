@@ -20,6 +20,7 @@ Phase 7 (10a-10d) is done (no Flask code left in the repo); what remains before 
 
 Run (from backend/):   uvicorn app.main:app --reload --port 8000
 """
+import importlib
 import logging
 from pathlib import Path
 from typing import Optional
@@ -33,55 +34,91 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from app import runtime
+from app.core import ledger as _ledger  # noqa: F401  (S5a: registers the session hooks; they do nothing unless enabled() = desktop modes)
 from app.config import BASE_DIR, settings
 from app.core.csrf import csrf_middleware
 from app.core.ratelimit import limiter, rate_limit_handler
 from app.core.session import session_middleware
-from app.core.site_gateway import CustomSiteGateway
-from app.core.marketing_site import MarketingSiteGateway
 from app.core.spa import mount_frontend
 from app.database import get_db
-from app.routers import audit_logs as audit_logs_router
-from app.routers import branches as branches_router
-from app.routers import stock_transfers as stock_transfers_router
-from app.routers import superadmin_branches as superadmin_branches_router
-from app.routers import auth as auth_router
-from app.routers import batches as batches_router
-from app.routers import customers as customers_router
-from app.routers import dashboard as dashboard_router
-from app.routers import drafts as drafts_router
-from app.routers import employees as employees_router
-from app.routers import export as export_router
-from app.routers import manufacturers as manufacturers_router
-from app.routers import customer_records as customer_records_router
-from app.routers import doctors as doctors_router
-from app.routers import expenses as expenses_router
-from app.routers import products as products_router
-from app.routers import payments as payments_router
-from app.routers import purchases as purchases_router
-from app.routers import purchase_scan as purchase_scan_router
-from app.routers import purchase_returns as purchase_returns_router
-from app.routers import refunds as refunds_router
-from app.routers import reports as reports_router
-from app.routers import roles as roles_router
-from app.routers import sales as sales_router
-from app.routers import sales_exec as sales_exec_router
-from app.routers import settings as settings_router
-from app.routers import suppliers as suppliers_router
-from app.routers import superadmin as superadmin_router
-from app.routers import whatsapp as whatsapp_router
-from app.routers import categories as categories_router
-from app.routers import purchase_edit as purchase_edit_router
-from app.routers import purchase_bills as purchase_bills_router
-from app.routers import sale_edit as sale_edit_router
-from app.routers import notifications as notifications_router
-from app.routers import storefront_admin as storefront_admin_router
-from app.routers import storefront_public as storefront_public_router
-from app.routers import storefront_superadmin as storefront_superadmin_router
-from app.routers import website_manager as website_manager_router
-from app.routers import website_publish as website_publish_router
+from app.version import app_version
 
 logger = logging.getLogger("billing")
+
+# Single routes that exist inside a router we DO keep in desktop modes but must not be served there.
+# GET /api/auth/support-handoff/{token} is the receiving end of Super Admin "login as shop"; a desktop install has no
+# Super Admin, so nothing could ever issue its token (owner rule D6: no Super Admin leftovers on a customer PC).
+_DESKTOP_EXCLUDED_ROUTES: dict[str, frozenset] = {
+    "auth": frozenset({("GET", "/api/auth/support-handoff/{token}")}),
+}
+
+
+def _db_revision(db: Session) -> Optional[str]:
+    """Alembic revision of the connected database for /healthz (desktop modes). None when it cannot be read; never raises."""
+    try:
+        return db.execute(text("SELECT version_num FROM alembic_version")).scalar()
+    except Exception:
+        db.rollback()
+        return None
+
+
+def _without_excluded(router, excluded: frozenset):
+    """A copy of `router` minus the given (METHOD, path) routes, in the same order. The original router is not touched."""
+    from fastapi import APIRouter
+
+    kept = APIRouter()
+    for route in router.routes:
+        methods = getattr(route, "methods", None) or set()
+        if any((m, route.path) in excluded for m in methods):
+            continue
+        kept.routes.append(route)
+    return kept
+
+# Every router, in the exact registration order the app always had (order matters for overlapping paths).
+# Column 2 = cloud-only: Super Admin, Sales Executive, Storefront, Website Manager / publish. Those modules are
+# imported LAZILY below and only when DEPLOY_MODE=cloud, so a desktop run never even loads their code (owner rule, D6).
+_ROUTERS: tuple[tuple[str, bool, str], ...] = (
+    ("auth", False, "Step 4a — /api/auth/*"),
+    ("settings", False, "Step 4b — /api/settings"),
+    ("suppliers", False, "Step 4c — /api/suppliers"),
+    ("products", False, "Step 4d — /api/products"),
+    ("batches", False, "Step 4f — /api/products/{pid}/batches"),
+    ("purchases", False, "Step 4e — /api/purchases"),
+    ("purchase_scan", False, "Bill Entry scan (Gemini) — POST /api/purchases/scan"),
+    ("reports", False, "Step 4g — /api/reports/expiring-stock"),
+    ("purchase_returns", False, "Step 4h — /api/purchase-returns"),
+    ("sales", False, "Steps 4i / 4j — /api/billing/new-invoice-no, /api/sales"),
+    ("refunds", False, "Step 4k — /api/sales/{sid}/refund"),
+    ("payments", False, "Step 4l — /api/sales/{sid}/payments"),
+    ("customers", False, "Step 4m — /api/customers"),
+    ("drafts", False, "Step 4n — /api/drafts"),
+    ("dashboard", False, "Step 4o — /api/dashboard"),
+    ("export", False, "Step 4q — /api/export/sales-csv, /api/backup/*"),
+    ("audit_logs", False, "Step 4r — /api/audit-logs (owner only)"),
+    ("employees", False, "Step 5a — /api/employees"),
+    ("roles", False, "Step 5b — /api/roles, /api/roles/{id}/permissions"),
+    ("sales_exec", True, "Step 6a — /api/sales-exec/* (Sales Executive portal, sales_session cookie)"),
+    ("manufacturers", False, "Config B2 — /api/manufacturers"),
+    ("customer_records", False, "D34 — /api/customers (POST / {id} / merged); old customers.py untouched"),
+    ("doctors", False, "D34 — /api/doctors"),
+    ("expenses", False, "module 5 — /api/expenses"),
+    ("whatsapp", False, "WhatsApp enquiry bot — /api/whatsapp/* (webhook = Meta, signature-checked; settings = client portal)"),
+    ("sale_edit", False, "Edit a saved bill — PUT /api/sales/{id}"),
+    ("purchase_edit", False, "Edit a purchase bill — PUT /api/purchases/bill"),
+    ("stock_transfers", False, "D38 — /api/stock-transfers"),
+    ("branches", False, "D37 — /api/branches (owner manages branches)"),
+    ("superadmin_branches", True, "D37 — /api/superadmin/clients/{id}/branches*"),
+    ("purchase_bills", False, "Stockist ledger — /api/purchase-bills, /stockists, /{id}/payments"),
+    ("categories", False, "Category master list — /api/categories"),
+    ("notifications", False, "Email invoices + payment reminders: /api/email/*, /api/reminders/*, /api/notifications/*"),
+    ("storefront_admin", True, "Website builder (owner) — /api/storefront/admin/*"),
+    ("storefront_public", True, "Website builder (public, hostname-resolved) — /api/storefront/public/*"),
+    ("storefront_superadmin", True, "Custom-domain activation — /api/superadmin/storefront/*"),
+    ("website_manager", True, "Custom Website Manager (frontend ZIP versions) — /api/superadmin/clients/{id}/website/*"),
+    ("website_publish", True, "Custom Website Manager release 1 (build / publish / rollback / verify) — same prefix"),
+    ("superadmin", True, "Steps 6b-1 + 6b-2 — /api/superadmin/* (Super Admin portal, sa_session cookie)"),
+)
 
 
 def _init_sentry() -> None:
@@ -100,13 +137,17 @@ def _init_sentry() -> None:
     )
 
 
-def _check_production_guards() -> None:
+def _check_production_guards(mode: str = runtime.CLOUD) -> None:
     if not settings.debug:
         logging.basicConfig(
             level=logging.INFO,
             format="%(asctime)s %(levelname)s %(name)s: %(message)s",
         )
-        if settings.ratelimit_storage_url == "memory://":
+        if settings.ratelimit_storage_url == "memory://" and runtime.is_desktop(mode):
+            # Desktop installs have no Redis. In-memory limits are correct there because there is exactly ONE process
+            # (runtime.check_single_worker enforces it), so no ALLOW_MEMORY_RATELIMIT is needed.
+            logger.info("RATELIMIT storage is memory:// (desktop mode %s, single process).", mode)
+        elif settings.ratelimit_storage_url == "memory://":
             # Hard failure, same as the Flask version: per-worker limits that reset on every
             # deploy are a real security gap, so production refuses to start unless explicitly allowed.
             if not settings.allow_memory_ratelimit:
@@ -126,7 +167,9 @@ def _frontend_dist() -> Path:
     """`FRONTEND_DIST` env var, else `<repo>/frontend/dist` (backend/ sits next to frontend/)."""
     import os
 
-    return Path(os.environ.get("FRONTEND_DIST") or BASE_DIR.parent / "frontend" / "dist")
+    from app import frozen   # a compiled desktop build keeps the bundle next to the program, not in a sibling frontend/ folder
+
+    return Path(os.environ.get("FRONTEND_DIST") or frozen.default_frontend_dist())
 
 
 # CSP (Step 10a). The React build has NO inline <script> and no inline <style> in its markup (React sets style
@@ -152,9 +195,16 @@ _CSP_DOCS = _CSP.replace("script-src 'self'", "script-src 'self' 'unsafe-inline'
 )
 
 
-def create_app(frontend_dist: Optional[Path] = None) -> FastAPI:
+def create_app(frontend_dist: Optional[Path] = None, deploy_mode: Optional[str] = None) -> FastAPI:
+    """Build the app. `deploy_mode` (default: settings.deploy_mode, i.e. DEPLOY_MODE) decides what is registered:
+    cloud = everything, exactly as before; desktop modes = no Super Admin / Sales Exec / Storefront / Website Manager /
+    marketing site / site gateway. The argument exists so tests and scripts can build one app per mode in one process."""
+    mode = runtime.parse_mode(deploy_mode) if deploy_mode is not None else settings.deploy_mode
+    runtime.require_backend_mode(mode)
+    runtime.check_single_worker(mode)
+    desktop = runtime.is_desktop(mode)
     _init_sentry()
-    _check_production_guards()
+    _check_production_guards(mode)
 
     # Swagger/OpenAPI docs only in development — don't advertise the API surface in prod.
     app = FastAPI(
@@ -169,6 +219,10 @@ def create_app(frontend_dist: Optional[Path] = None) -> FastAPI:
     # so even rejected requests (429 / CSRF 400) still get the security headers.
     app.state.limiter = limiter
     app.add_exception_handler(RateLimitExceeded, rate_limit_handler)
+    if desktop:   # S4a: Idempotency-Key for money writes. Added FIRST = innermost, so it runs after the session middleware has loaded the session. Never in cloud.
+        from app.core.idempotency import idempotency_middleware
+
+        app.middleware("http")(idempotency_middleware)
     app.middleware("http")(session_middleware)
     app.middleware("http")(csrf_middleware)
     app.add_middleware(SlowAPIMiddleware)
@@ -184,7 +238,7 @@ def create_app(frontend_dist: Optional[Path] = None) -> FastAPI:
         response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
         # Camera/mic stay enabled for this origin — OCR invoice scanner + voice billing need them.
         response.headers["Permissions-Policy"] = "geolocation=(), camera=(self), microphone=(self)"
-        if not settings.debug:
+        if settings.hsts_enabled:   # cloud and not debug (same as before); never in desktop modes, HSTS is sticky on a LAN host
             response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
         docs = settings.debug and request.url.path.startswith("/api/docs")
         response.headers["Content-Security-Policy"] = _CSP_DOCS if docs else _CSP
@@ -192,16 +246,24 @@ def create_app(frontend_dist: Optional[Path] = None) -> FastAPI:
 
     # Custom Website Manager: serves a shop host's PUBLISHED uploaded site. Added LAST = outermost, so it answers before the /assets mount
     # and the SPA fallback; /api, /healthz and every host without a verified, ready publication pass straight through. Off by default.
-    app.add_middleware(CustomSiteGateway)
+    # Cloud only: desktop modes never add (or even import) the site gateway and the marketing site.
+    if not desktop:
+        from app.core.site_gateway import CustomSiteGateway
+        app.add_middleware(CustomSiteGateway)
 
-    # Medverse landing website: answers only for the hosts in MARKETING_HOSTS (off when empty); added after = outermost.
-    app.add_middleware(MarketingSiteGateway)
+        # Medverse landing website: answers only for the hosts in MARKETING_HOSTS (off when empty); added after = outermost.
+        from app.core.marketing_site import MarketingSiteGateway
+        app.add_middleware(MarketingSiteGateway)
 
 
     # ── Error contract: every error is {"success": false, "error": "<message>"} ──
     # The existing frontend JS already expects exactly this shape.
 
-    spa = mount_frontend(app, frontend_dist if frontend_dist is not None else _frontend_dist())
+    spa = mount_frontend(
+        app,
+        frontend_dist if frontend_dist is not None else _frontend_dist(),
+        blocked_prefixes=runtime.DESKTOP_BLOCKED_SPA_PREFIXES if desktop else (),
+    )
 
     @app.exception_handler(StarletteHTTPException)
     async def http_exception_handler(request: Request, exc: StarletteHTTPException):
@@ -239,46 +301,31 @@ def create_app(frontend_dist: Optional[Path] = None) -> FastAPI:
 
 
     # ── Routers ──────────────────────────────────────────────────────────────────
-    # (more are added here as each migration step lands; see MIGRATION_TRACKER.md)
-    app.include_router(auth_router.router)   # Step 4a — /api/auth/*
-    app.include_router(settings_router.router)   # Step 4b — /api/settings
-    app.include_router(suppliers_router.router)   # Step 4c — /api/suppliers
-    app.include_router(products_router.router)   # Step 4d — /api/products
-    app.include_router(batches_router.router)   # Step 4f — /api/products/{pid}/batches
-    app.include_router(purchases_router.router)   # Step 4e — /api/purchases
-    app.include_router(purchase_scan_router.router)   # Bill Entry scan (Gemini) — POST /api/purchases/scan
-    app.include_router(reports_router.router)   # Step 4g — /api/reports/expiring-stock
-    app.include_router(purchase_returns_router.router)   # Step 4h — /api/purchase-returns
-    app.include_router(sales_router.router)   # Steps 4i / 4j — /api/billing/new-invoice-no, /api/sales
-    app.include_router(refunds_router.router)   # Step 4k — /api/sales/{sid}/refund
-    app.include_router(payments_router.router)   # Step 4l — /api/sales/{sid}/payments
-    app.include_router(customers_router.router)   # Step 4m — /api/customers
-    app.include_router(drafts_router.router)   # Step 4n — /api/drafts
-    app.include_router(dashboard_router.router)   # Step 4o — /api/dashboard
-    app.include_router(export_router.router)   # Step 4q — /api/export/sales-csv, /api/backup/*
-    app.include_router(audit_logs_router.router)   # Step 4r — /api/audit-logs (owner only)
-    app.include_router(employees_router.router)   # Step 5a — /api/employees
-    app.include_router(roles_router.router)   # Step 5b — /api/roles, /api/roles/{id}/permissions
-    app.include_router(sales_exec_router.router)   # Step 6a — /api/sales-exec/* (Sales Executive portal, sales_session cookie)
-    app.include_router(manufacturers_router.router)   # Config B2 — /api/manufacturers
-    app.include_router(customer_records_router.router)   # D34 — /api/customers (POST / {id} / merged); old customers.py untouched
-    app.include_router(doctors_router.router)   # D34 — /api/doctors
-    app.include_router(expenses_router.router)   # module 5 — /api/expenses
-    app.include_router(whatsapp_router.router)   # WhatsApp enquiry bot — /api/whatsapp/* (webhook = Meta, signature-checked; settings = client portal)
-    app.include_router(sale_edit_router.router)   # Edit a saved bill — PUT /api/sales/{id}
-    app.include_router(purchase_edit_router.router)   # Edit a purchase bill — PUT /api/purchases/bill
-    app.include_router(stock_transfers_router.router)   # D38 — /api/stock-transfers
-    app.include_router(branches_router.router)   # D37 — /api/branches (owner manages branches)
-    app.include_router(superadmin_branches_router.router)   # D37 — /api/superadmin/clients/{id}/branches*
-    app.include_router(purchase_bills_router.router)   # Stockist ledger — /api/purchase-bills, /stockists, /{id}/payments
-    app.include_router(categories_router.router)   # Category master list — /api/categories
-    app.include_router(notifications_router.router)   # Email invoices + payment reminders: /api/email/*, /api/reminders/*, /api/notifications/*
-    app.include_router(storefront_admin_router.router)   # Website builder (owner) — /api/storefront/admin/*
-    app.include_router(storefront_public_router.router)   # Website builder (public, hostname-resolved) — /api/storefront/public/*
-    app.include_router(storefront_superadmin_router.router)   # Custom-domain activation — /api/superadmin/storefront/*
-    app.include_router(website_manager_router.router)   # Custom Website Manager (frontend ZIP versions) — /api/superadmin/clients/{id}/website/*
-    app.include_router(website_publish_router.router)   # Custom Website Manager release 1 (build / publish / rollback / verify) — same prefix
-    app.include_router(superadmin_router.router)   # Steps 6b-1 + 6b-2 — /api/superadmin/* (Super Admin portal, sa_session cookie)
+    # (more are added to _ROUTERS as each migration step lands; see MIGRATION_TRACKER.md)
+    for module_name, cloud_only, _note in _ROUTERS:
+        if cloud_only and desktop:
+            continue
+        router = importlib.import_module(f"app.routers.{module_name}").router
+        if desktop and module_name in _DESKTOP_EXCLUDED_ROUTES:
+            router = _without_excluded(router, _DESKTOP_EXCLUDED_ROUTES[module_name])
+        app.include_router(router)
+
+    if mode == runtime.LAN_SERVER:   # S4a: server identity (pre-login), CA download, active sessions. Never in cloud / single / sync.
+        from app.routers.lan import router as lan_router
+
+        app.include_router(lan_router)
+
+    if desktop:   # S3b: licence endpoints + read-only gate manager (never registered in cloud)
+        from app.database import SessionLocal
+        from app.licensing.factory import install as install_licensing
+
+        install_licensing(app, settings=settings, session_factory=SessionLocal)
+
+    if mode == runtime.SYNC:   # S5c: outbox hooks + the device sync agent + /api/sync/status. Never imported in cloud / single / lan_server / lan_client.
+        from app.database import SessionLocal as _SessionLocal
+        from app.sync.factory import install as install_sync
+
+        install_sync(app, settings=settings, session_factory=_SessionLocal)
 
 
     # ── Health check (same path as the Flask app: /healthz) ──────────────────────
@@ -292,8 +339,14 @@ def create_app(frontend_dist: Optional[Path] = None) -> FastAPI:
             db.execute(text("SELECT 1"))
         except Exception:
             logger.exception("Health check DB connectivity failure")
+            if desktop:   # the launcher shows this to the shop owner; never a connection string or a password
+                return JSONResponse({"status": "error", "detail": "database unreachable", "version": app_version(),
+                                     "mode": mode, "database": {"status": "unreachable"}}, status_code=503)
             return JSONResponse({"status": "error", "detail": "database unreachable"}, status_code=503)
-        return {"status": "ok"}
+        if not desktop:
+            return {"status": "ok"}     # cloud: byte-for-byte what it always returned
+        return {"status": "ok", "version": app_version(), "mode": mode,
+                "database": {"status": "ok", "revision": _db_revision(db)}}
 
     return app
 

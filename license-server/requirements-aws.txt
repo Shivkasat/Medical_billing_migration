@@ -1,0 +1,2 @@
+# Only needed when LICENSE_SIGNER=kms or LICENSE_SIGNER=secretsmanager. Not needed for tests (they use fake clients).
+boto3>=1.35

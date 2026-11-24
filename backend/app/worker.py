@@ -13,11 +13,40 @@ import signal
 import sys
 import threading
 
-from app.core import reminders, website_build
+from app import runtime
+from app.config import settings
+from app.core import reminders
 from app.database import SessionLocal
 
 logger = logging.getLogger("billing.worker")
 INTERVAL_SECONDS = 30
+
+
+def run_loop(stop: threading.Event, *, once: bool = False) -> None:
+    """The worker's passes until `stop` is set (or one pass with once=True). Never installs signal handlers, so the desktop
+    service (S2c) can run it in a thread next to uvicorn: that is the desktop subset (reminders only, no website build)."""
+    desktop = runtime.is_desktop(settings.deploy_mode)
+    if not desktop:
+        from app.core import website_build   # cloud only: desktop modes neither import nor run the website build worker
+    logger.info("worker started (%s)%s", "single pass" if once else f"every {INTERVAL_SECONDS}s", f" [{settings.deploy_mode}]" if desktop else "")
+    while not stop.is_set():
+        try:
+            result = reminders.tick(SessionLocal, sleep=lambda s: stop.wait(s))
+            if any(result.values()):
+                logger.info("tick: %s", result)
+        except Exception:
+            logger.exception("worker pass failed; will retry")
+        if not desktop:
+            try:   # Custom Website Manager: process queued website ZIPs (separate try: a reminder failure must not stall it, and vice versa)
+                built = website_build.tick(SessionLocal)
+                if any(built.values()):
+                    logger.info("website builds: %s", built)
+            except Exception:
+                logger.exception("website build pass failed; will retry")
+        if once:
+            break
+        stop.wait(INTERVAL_SECONDS)
+    logger.info("worker stopped")
 
 
 def main(argv: list[str]) -> int:
@@ -28,25 +57,7 @@ def main(argv: list[str]) -> int:
             signal.signal(sig, lambda *_: stop.set())          # finish the current message, then leave cleanly
         except (ValueError, OSError):
             pass
-    once = "--once" in argv
-    logger.info("worker started (%s)", "single pass" if once else f"every {INTERVAL_SECONDS}s")
-    while not stop.is_set():
-        try:
-            result = reminders.tick(SessionLocal, sleep=lambda s: stop.wait(s))
-            if any(result.values()):
-                logger.info("tick: %s", result)
-        except Exception:
-            logger.exception("worker pass failed; will retry")
-        try:   # Custom Website Manager: process queued website ZIPs (separate try: a reminder failure must not stall it, and vice versa)
-            built = website_build.tick(SessionLocal)
-            if any(built.values()):
-                logger.info("website builds: %s", built)
-        except Exception:
-            logger.exception("website build pass failed; will retry")
-        if once:
-            break
-        stop.wait(INTERVAL_SECONDS)
-    logger.info("worker stopped")
+    run_loop(stop, once="--once" in argv)
     return 0
 
 

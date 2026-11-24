@@ -12,6 +12,7 @@ venv/
 # node / react
 node_modules/
 frontend/dist/
+frontend/dist-desktop/
 
 # editor / os
 .vscode/
@@ -29,6 +30,4 @@ Voice_Input_Testing/
 Voice_Input_Testing.zip
 Voice_Input_Testing_Local/
 Voice_Input_Testing_Local.zip
-
-Voice_billing_Integration_Testing/
 

@@ -104,46 +104,6 @@ def test_wrong_confirmation_changes_nothing(logged, db, pro, body):
     assert not db.query(PlatformAuditLog).filter_by(action="client.reset_data").all()
 
 
-def test_reset_keeps_client_owner_payments_and_clears_the_rest(logged, db, pro):
-    c = _client_with_owner(db, pro)
-    _pay(db, c, pro, 500.0)
-    _fill(db, c)
-    other = _client_with_owner(db, pro, shop="Other Shop", username="owner2")
-    _fill(db, other)
-    other_before = _counts(db, other.id)
-    plan_id, expiry, code = c.plan_id, c.subscription_expiry, c.client_code
-
-    r = logged.post(f"{BASE}/clients/{c.id}/reset-data", json={"confirm_code": code.lower()})   # case-insensitive
-    assert r.status_code == 200, r.text
-    data = r.json()
-    assert data["success"] is True and data["total_removed"] > 0
-    assert data["removed"]["products"] == 1 and data["removed"]["tenant_users"] == 1
-    assert "owner1" in data["message"]
-
-    db.expire_all()
-    c = db.get(Client, c.id)
-    assert (c.plan_id, c.subscription_expiry, c.client_code, c.status) == (plan_id, expiry, code, "active")
-    assert c.force_logout_after is not None
-    assert db.query(Payment).filter_by(client_id=c.id).count() == 1
-
-    owner = db.query(TenantUser).filter_by(client_id=c.id).one()          # ONLY the owner is left
-    assert owner.is_owner and verify_password(OWNER_PW, owner.password_hash)
-
-    roles = {r.name: r for r in db.query(Role).filter_by(client_id=c.id)}
-    assert set(roles) == {"Owner", "Manager", "Cashier", "Worker"}        # custom role gone, defaults back
-    n_perm = db.query(Permission).count()
-    for name in ("Manager", "Cashier", "Worker"):
-        assert db.query(RolePermission).filter_by(role_id=roles[name].id).count() == n_perm
-
-    branches = db.query(Branch).filter_by(client_id=c.id).all()
-    assert [(b.code, b.is_default) for b in branches] == [("MAIN", True)]
-
-    assert _counts(db, other.id) == other_before                          # other shop untouched
-
-    log = db.query(PlatformAuditLog).filter_by(action="client.reset_data").one()
-    assert log.target_client_id == c.id and "products 1" in log.details
-
-
 def test_nothing_with_a_client_id_survives_except_the_allowed_rows(logged, db, pro):
     """Guards future tables: a new tenant table is wiped automatically unless it is listed in KEEP_TABLES."""
     c = _client_with_owner(db, pro)

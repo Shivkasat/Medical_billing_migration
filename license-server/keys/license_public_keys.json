@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "purpose": "licence",
+  "environment": "dev",
+  "token_alg": "EdDSA",
+  "token_typ": "medverse-licence/1",
+  "keys": [
+    {
+      "kid": "lic-dev-1",
+      "alg": "Ed25519",
+      "public_key_b64": "PFMkOsdQU1wE5nm5KaUqa2A0xe0ibCChmAjbM1Eozeo=",
+      "status": "active",
+      "note": "DEV KEY ONLY. The private half was generated in the build sandbox and is NOT delivered. Generate your own dev key (cli gen-keypair) or the production key in AWS KMS."
+    }
+  ]
+}

@@ -26,6 +26,7 @@ from sqlalchemy.orm import Session
 
 from app.config import settings
 from app.core import auth as core_auth
+from app.core import device_sessions
 from app.core.audit import get_client_ip
 from app.core.deps import DENIED, ClientContext, get_session, require_client
 from app.core.ratelimit import limiter
@@ -69,6 +70,7 @@ def login(
         raise HTTPException(status_code=403, detail=DENIED)
 
     core_auth.start_client_session(session, user.id, user.client_id)
+    device_sessions.register(db, request, session, user)      # LAN Server only (no-op elsewhere): makes this PC's session listable / revocable
     db.add(AuditLog(
         client_id=user.client_id, user_id=user.id, user_label=user.name,
         action="user.login", ip_address=get_client_ip(request),
@@ -137,6 +139,7 @@ def logout(
         return_token = secrets.token_urlsafe(32)
         db.add(ReturnHandoff(token=return_token, super_admin_id=acting_admin_id))
 
+    device_sessions.end_current(db, session, "logout")
     db.commit()
     core_auth.end_session(session)
     return {"success": True, "return_token": return_token}

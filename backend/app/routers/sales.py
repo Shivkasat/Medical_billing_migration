@@ -43,7 +43,7 @@ def new_invoice_no(
     t: TenantScope = Depends(get_tenant),
 ):
     try:
-        return {"success": True, "invoice_no": generate_invoice_no(t)}
+        return {"success": True, "invoice_no": generate_invoice_no(t, reserve=False)}
     except Exception:
         raise HTTPException(status_code=500, detail=_GENERIC)
 

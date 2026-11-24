@@ -5,6 +5,7 @@ from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException, Request
 
 from app.core import branch_stock as bs
+from app.core.stock_lock import lock_shop_for_stock
 from app.core.branches import Scope, assert_branch_access, branch_scope, ensure_default_branch
 from sqlalchemy.orm import Session
 
@@ -62,6 +63,7 @@ def add_purchase_return(
         if quantity <= 0:
             raise HTTPException(status_code=400, detail="Quantity must be > 0.")
 
+        lock_shop_for_stock(db, t.client_id)   # S4c: desktop modes only; before the batch / product locks, like billing
         batch = t.query(ProductBatch).filter_by(id=int(batch_id)).with_for_update().first()
         if not batch:
             raise HTTPException(status_code=404, detail="Batch not found.")

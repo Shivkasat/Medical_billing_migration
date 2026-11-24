@@ -53,6 +53,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
+from app.core.stock_lock import lock_shop_for_stock
 from app.core.audit import log_tenant_action
 from app.core.batches import get_or_create_batch
 from app.core.branches import Scope, active_branch, branch_scope, ensure_default_branch
@@ -176,6 +177,7 @@ def add_purchase(
     if quantity <= 0:
         raise HTTPException(status_code=400, detail="Quantity must be > 0.")
 
+    lock_shop_for_stock(db, t.client_id)   # S4c: desktop modes only, same lock as billing (a purchase racing a sale lost stock updates)
     prod = t.query(Product).filter_by(id=product_id).first()
     if not prod:
         raise HTTPException(status_code=404, detail="Product not found.")
@@ -449,6 +451,7 @@ def add_purchase_bulk(
     Optional payment fields (see the module docstring) also create the bill header + payments in the same transaction.
     """
     data = _as_dict(data)
+    lock_shop_for_stock(db, t.client_id)   # S4c: desktop modes only
     saved, rows, supplier_id, purchase_date, invoice_no = book_bulk_lines(data, t, db, branch.id)
     bill = attach_new_bill(data, t, rows, supplier_id, purchase_date, invoice_no, branch.id)
     db.commit()

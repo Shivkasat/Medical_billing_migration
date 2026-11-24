@@ -24,3 +24,5 @@ from app.models.notifications import (  # noqa: F401
 )
 from app.models.website import WebsiteVersion, WebsitePackage  # noqa: F401
 from app.models.website_publish import WebsiteBuild, WebsiteBuildEnv, WebsiteFile, WebsitePublication, WebsitePublishEvent  # noqa: F401
+from app.models.lan import DeviceSession, IdempotencyKey  # noqa: F401
+from app.models import sync  # noqa: F401,E402  (S5a: sync_uuid / device_id / row_version columns + ledger and outbox tables; must come after every model)

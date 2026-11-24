@@ -77,6 +77,8 @@ def _result(sent: bool, reason: str, message: str) -> dict:
 
 def send_invoice(db: Session, t: TenantScope, sale: Sale) -> dict:
     """Never raises for 'normal' refusals; returns {success, sent, reason, message}. The caller commits."""
+    if wa.settings.is_desktop:
+        return _send_invoice_desktop(db, t, sale)
     conn = t.query(WhatsAppConnection).first()
     token = wa.decrypt_token(conn.access_token_enc) if conn else None
     if conn is None or (not token and not wa.settings.whatsapp_dry_run):
@@ -128,4 +130,28 @@ def send_invoice(db: Session, t: TenantScope, sale: Sale) -> dict:
     t.create(WhatsAppMessage, wa_message_id=f"out:{out_id}", direction="out", customer_wa_id=phone,
              body=f"{marker} {_money(sale.grand_total)}", outcome="invoice")
     logger.info("shop %s | invoice %s sent to %s", t.client_id, sale.invoice_no, phone)
+    return _result(True, "sent", "Bill sent on WhatsApp.")
+
+
+def _send_invoice_desktop(db: Session, t: TenantScope, sale: Sale) -> dict:
+    """Desktop: a template message through the Medverse cloud (no token, no 24 h window, no inbound webhook needed). Same result shape."""
+    client = db.get(Client, t.client_id)
+    if client is None or client.status == "suspended" or client.is_expired:
+        return _result(False, "inactive", "This shop's licence is not active, so messages cannot be sent.")
+    phone = normalize_phone(sale.customer_phone)
+    if not phone:
+        return _result(False, "no_phone", "This bill has no valid customer phone number.")
+    now = datetime.now(timezone.utc)
+    marker = f"[Invoice {sale.invoice_no}]"
+    if (t.query(WhatsAppMessage).filter(WhatsAppMessage.direction == "out", WhatsAppMessage.customer_wa_id == phone,
+                                        WhatsAppMessage.outcome == "invoice", WhatsAppMessage.body.like(marker + "%"),
+                                        WhatsAppMessage.created_at >= now - timedelta(seconds=DUPLICATE_GUARD_SECONDS)).first()) is not None:
+        return _result(False, "already_sent", "This bill was just sent to the customer.")
+    shop = client.shop_name or ""
+    try:
+        out_id = wa.send_via_gateway(phone, template="invoice", params=[shop or "Your pharmacy", sale.invoice_no, _money(sale.grand_total)])
+    except wa.WhatsAppError as e:
+        logger.warning("invoice send failed (client %s, %s)", t.client_id, sale.invoice_no)
+        return _result(False, "send_failed", str(e))
+    t.create(WhatsAppMessage, wa_message_id=f"out:{out_id}", direction="out", customer_wa_id=phone, body=f"{marker} {_money(sale.grand_total)}", outcome="invoice")
     return _result(True, "sent", "Bill sent on WhatsApp.")

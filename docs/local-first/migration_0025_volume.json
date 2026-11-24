@@ -1,0 +1,33 @@
+{
+  "rows": {
+    "products": 100000,
+    "batches": 100000,
+    "branch_stock": 100000,
+    "sales": 300000,
+    "sale_items": 900000
+  },
+  "load_seconds": 117.7,
+  "downgrade_seconds": 0.2,
+  "upgrade_seconds": 34.8,
+  "movements": {
+    "rows": 200000,
+    "sum": 4450000
+  },
+  "stock_total": 4450000,
+  "integrity_seconds": 2.8,
+  "integrity": {
+    "ok": true,
+    "checked": {
+      "products": 100000,
+      "batches": 100000,
+      "branches": 100000
+    },
+    "mismatches": 0
+  },
+  "second_reconcile_inserts": 0,
+  "unique_sync_uuids_everywhere": true,
+  "down_up_again_seconds": 39.9,
+  "alembic_check": "no drift",
+  "pg_version": "16.15 (Ubuntu 16.15-0ubuntu0.24.04.1)",
+  "db_size_mb": 968.7
+}

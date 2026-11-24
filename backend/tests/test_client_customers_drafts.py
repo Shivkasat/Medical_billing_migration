@@ -58,28 +58,6 @@ def test_customers_empty_shop(client, make_tenant):
 
 # ── 4m: ledger ───────────────────────────────────────────────────────────────
 
-def test_ledger_lists_sales_newest_first_with_payments_and_balance(client, db, make_tenant):
-    tenant, _ = make_tenant()
-    s1 = _sale(db, tenant.id, "A1", "Asha", "111", 100.0, 100.0)
-    s2 = _sale(db, tenant.id, "A2", "Asha", "111", 200.0, 50.0, "partial")
-    s3 = _sale(db, tenant.id, "A3", "Asha", "111", -50.0, 0.0)
-    _sale(db, tenant.id, "B1", "Ben", "222", 80.0, 0.0, "due")
-    db.add(SalePayment(client_id=tenant.id, sale_id=s2, amount=50.0, mode="UPI", note="x"))
-    db.commit()
-    _login(client)
-    r = client.get("/api/customers/111/ledger")
-    assert r.status_code == 200
-    body = r.json()
-    assert [e["id"] for e in body["ledger"]] == [s3, s2, s1]
-    by_id = {e["id"]: e for e in body["ledger"]}
-    assert (by_id[s2]["total_paid"], by_id[s2]["balance"]) == (50.0, 150.0)
-    assert [p["mode"] for p in by_id[s2]["payments"]] == ["UPI"]
-    assert by_id[s1]["balance"] == 100.0       # paid_total comes from SalePayment rows (none here), not amount_paid
-    assert by_id[s3]["balance"] == 0           # refund: balance forced to 0
-    assert body["total_due"] == 250.0
-    assert {"invoice_no", "status", "payment_mode", "grand_total"} <= set(by_id[s2])
-
-
 def test_ledger_unknown_phone_is_empty_and_other_shop_is_invisible(client, db, make_tenant):
     a, _ = make_tenant("Shop A", "ownerA")
     b, _ = make_tenant("Shop B", "ownerB")

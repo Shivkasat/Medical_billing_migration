@@ -1,0 +1,5 @@
+# Extra packages for the Windows desktop launcher only (S2c). Not needed by the cloud SaaS, the service or the tests.
+#   pip install -r requirements-desktop.txt
+# pywebview opens the app in an Edge WebView2 window; without it (or without the WebView2 runtime) the launcher
+# opens the default browser instead. Version range not yet tried on Windows (PENDING MANUAL TESTS).
+pywebview>=5.3,<7; sys_platform == "win32"

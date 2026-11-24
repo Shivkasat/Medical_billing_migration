@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { NavLink, Outlet, useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { useAuth } from "../auth/AuthContext";
@@ -7,6 +7,10 @@ import { api } from "../lib/api";
 import { DEFAULT_SHOP_NAME, NAV_BUTTONS, NAV_TABS, SETTINGS_PERMS } from "../lib/nav";
 import { useToast } from "../ui/Toast";
 import SettingsModal from "./SettingsModal";
+
+// Desktop-only (S3c): licence strip. Not in the cloud bundle.
+const LicenceBanner = __MEDVERSE_DESKTOP__ ? lazy(() => import("./LicenceBanner")) : null;
+const ConnectionBanner = __MEDVERSE_DESKTOP__ ? lazy(() => import("./ConnectionBanner")) : null;
 
 interface SettingsResponse {
   settings: { name: string; address: string; phone: string };
@@ -33,7 +37,7 @@ function Shell() {
   const [settingsOpen, setSettingsOpen] = useState(false);
 
   useEffect(() => {
-    document.title = "Mediverse v3";
+    document.title = "Mobile Shop Manager v3"; // legacy <title> (index.html L6)
   }, []);
 
   // Legacy init (L3315): shop name from GET /api/settings goes into the header and the footer.
@@ -41,13 +45,13 @@ function Shell() {
     queryKey: ["shop", "settings"],
     queryFn: () => api.get<SettingsResponse>("/api/settings"),
   });
-  const shopName = settings.data?.settings.name || (settings.isSuccess ? "Mediverse" : DEFAULT_SHOP_NAME);
+  const shopName = settings.data?.settings.name || (settings.isSuccess ? "Mobile Shop Manager" : DEFAULT_SHOP_NAME);
 
   async function onLogout() {
     setLoggingOut(true);
     try {
       const returnToken = await logout();
-      if (returnToken) {
+      if (!__MEDVERSE_DESKTOP__ && returnToken) {
         // Support mode (D18 / D29): the Super Admin's way back — the browser itself goes to the one-time return URL,
         // which sets sa_session and redirects to /superadmin/dashboard.
         window.location.assign(`/api/superadmin/support-return/${encodeURIComponent(returnToken)}`);
@@ -90,6 +94,11 @@ function Shell() {
                 {b.label}
               </NavLink>
             ))}
+            {__MEDVERSE_DESKTOP__ && !!user?.is_owner && (
+              <NavLink to="/licence" className="btn btn-sm btn-outline-light me-1" title="Licence">
+                Licence
+              </NavLink>
+            )}
             {canAny(SETTINGS_PERMS) && (
               <button type="button" className="btn btn-sm btn-outline-light me-1" title="Settings" onClick={() => setSettingsOpen(true)}>
                 Settings
@@ -112,6 +121,8 @@ function Shell() {
             </li>
           ))}
         </ul>
+        {ConnectionBanner && <Suspense fallback={null}><ConnectionBanner /></Suspense>}
+        {LicenceBanner && <Suspense fallback={null}><LicenceBanner /></Suspense>}
         {isAll && (
           <div className="alert alert-info py-1 px-2 small mb-2">
             Showing <strong>all branches</strong> together. To bill, add stock or purchase, choose one branch in the top bar.
@@ -122,7 +133,7 @@ function Shell() {
 
       {settingsOpen && <SettingsModal onClose={() => setSettingsOpen(false)} />}
 
-      <div className="footer-bar">Mediverse · v3</div>
+      <div className="footer-bar">{shopName} · v3</div>
     </>
   );
 }

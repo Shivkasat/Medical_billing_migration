@@ -38,8 +38,8 @@ export default function StatusPage() {
           <h2 className="h6 text-uppercase text-muted">Portals (placeholders)</h2>
           <ul className="mb-0">
             <li><Link to="/login">Client login</Link></li>
-            <li><Link to="/superadmin/login">Super Admin</Link></li>
-            <li><Link to="/sales/login">Sales Executive</Link></li>
+            {!__MEDVERSE_DESKTOP__ && <li><Link to="/superadmin/login">Super Admin</Link></li>}
+            {!__MEDVERSE_DESKTOP__ && <li><Link to="/sales/login">Sales Executive</Link></li>}
           </ul>
         </div>
       </div>

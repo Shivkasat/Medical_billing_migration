@@ -84,7 +84,7 @@ def _view(conn) -> dict:
         "waba_id": (conn.waba_id if conn else "") or "",
         "display_phone_number": (conn.display_phone_number if conn else "") or "",
         "verified_name": (conn.verified_name if conn else "") or "",
-        "has_token": bool(conn and conn.access_token_enc),
+        "has_token": bool(conn and conn.access_token_enc) and not wa.settings.is_desktop,
         "token_hint": (conn.token_hint if conn else "") or "",
         "is_enabled": bool(conn and conn.is_enabled),
         "show_price": conn.show_price if conn else True,
@@ -100,8 +100,8 @@ def get_whatsapp_settings(ctx: ClientContext = Depends(require_permission("whats
     return {
         "success": True, "connection": _view(conn),
         # Operator-level state (env vars), shown so the owner / operator can see why Meta's handshake would fail.
-        "platform": {"webhook_path": WEBHOOK_PATH, "ready": bool(wa.settings.whatsapp_verify_token and wa.settings.whatsapp_app_secret),
-                     "dry_run": wa.settings.whatsapp_dry_run},
+        "platform": {"webhook_path": WEBHOOK_PATH, "ready": (not wa.settings.is_desktop) and bool(wa.settings.whatsapp_verify_token and wa.settings.whatsapp_app_secret),
+                     "dry_run": wa.settings.whatsapp_dry_run, "managed_by_gateway": wa.settings.is_desktop},
     }
 
 
@@ -122,6 +122,8 @@ def save_whatsapp_settings(
     t: TenantScope = Depends(get_tenant),
     db: Session = Depends(get_db),
 ):
+    if wa.settings.is_desktop:     # no Meta token can be typed or stored on a desktop (S3d); messages go through the Medverse cloud
+        raise HTTPException(status_code=409, detail="On this installation WhatsApp bills and reminders are sent through the Medverse cloud, so there is nothing to connect here. The WhatsApp enquiry bot is not available on a desktop.")
     if not isinstance(data, dict):
         data = {}
     conn = t.query(WhatsAppConnection).first()

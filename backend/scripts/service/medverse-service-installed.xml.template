@@ -1,0 +1,37 @@
+<!--
+  WinSW configuration for the INSTALLED Medverse service (local-first step S3c). Filled by the installer:
+  medverse_service.exe tool service-xml ...  -> <ProgramData>\Medverse\service\Medverse.xml. NO password and NO key in it.
+  Same as medverse-service.xml.template (S2c) except that the program is the compiled medverse_service.exe, not python.exe.
+  WINDOWS: NOT RUN in the assistant's sandbox.
+-->
+<service>
+  <id>@@SERVICE_NAME@@</id>
+  <name>Medverse</name>
+  <description>Medverse billing: local database, web server and background jobs for this shop.</description>
+
+  <executable>@@SERVICE_EXE@@</executable>
+  <arguments>run</arguments>
+
+  <env name="DEPLOY_MODE" value="@@DEPLOY_MODE@@"/>
+  <env name="MEDVERSE_HOME" value="@@HOME@@"/>
+  <env name="MEDVERSE_PG_BIN" value="@@PG_BIN@@"/>
+
+  <startmode>Automatic</startmode>
+  <delayedAutoStart>true</delayedAutoStart>
+
+  <stopexecutable>@@SERVICE_EXE@@</stopexecutable>
+  <stoparguments>stop --timeout 80</stoparguments>
+  <stoptimeout>90 sec</stoptimeout>
+
+  <onfailure action="restart" delay="10 sec"/>
+  <onfailure action="restart" delay="30 sec"/>
+  <onfailure action="restart" delay="60 sec"/>
+  <onfailure action="none"/>
+  <resetfailure>1 hour</resetfailure>
+
+  <logpath>@@HOME@@\logs\winsw</logpath>
+  <log mode="roll-by-size">
+    <sizeThreshold>5120</sizeThreshold>
+    <keepFiles>5</keepFiles>
+  </log>
+</service>

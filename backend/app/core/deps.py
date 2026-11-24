@@ -19,7 +19,8 @@ from datetime import datetime, timezone
 from fastapi import Depends, HTTPException, Request
 from sqlalchemy.orm import Session
 
-from app.core import auth
+from app.config import settings
+from app.core import auth, device_sessions
 from app.core.session import SessionData
 from app.core.tenancy import TenantScope
 from app.database import get_db
@@ -98,9 +99,21 @@ def require_client(
             auth.end_session(session)
             raise HTTPException(status_code=403, detail=DENIED)
 
+    # LAN Server (S4a): a session the owner ended (or that was never registered) is dead even with a valid signature. No-op in cloud / single.
+    if not device_sessions.is_live(db, session, client.id, user.id):
+        auth.end_session(session)
+        raise HTTPException(status_code=403, detail=DENIED)
+
     # Expired / suspended tenant = read-only (checked live on every write).
     if request.method in WRITE_METHODS and (client.is_expired or client.status == "suspended"):
         raise HTTPException(status_code=403, detail="Subscription expired or account suspended. Read-only mode.")
+    # Desktop installs (S3b): the signed licence decides too (expiry, offline grace, revoked, clock rollback). Cloud never enters this branch.
+    if request.method in WRITE_METHODS and settings.is_desktop:
+        from app.licensing.gate import write_block_reason
+
+        reason = write_block_reason(client.client_code)
+        if reason:
+            raise HTTPException(status_code=403, detail=reason)
 
     auth.touch_session(session)
     return ClientContext(user=user, client=client, session=session)

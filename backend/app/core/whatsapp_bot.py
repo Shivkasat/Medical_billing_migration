@@ -248,6 +248,8 @@ def handle_message(db: Session, conn: WhatsAppConnection, message: dict) -> str:
 
     # 2) is the bot allowed to answer for this shop right now?
     client = db.get(Client, conn.client_id)
+    if wa.settings.is_desktop:        # the enquiry bot needs a public webhook and a stored Meta token: neither exists on a desktop (S3d ADR D12)
+        return finish("inactive", "bot is not available on a desktop installation")
     token = wa.decrypt_token(conn.access_token_enc)
     if not conn.is_enabled or client is None:
         return finish("inactive", "bot switched off")

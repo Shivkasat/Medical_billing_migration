@@ -21,9 +21,8 @@ export const NAV_TABS: readonly NavTab[] = [
   { to: "/expenses", label: "Expenses", perms: ["expense.view"] },   // module 5: shop expenses -> Net Profit in Reports > Profit
   { to: "/reports", label: "Reports", perms: ["reports.daily", "reports.monthly", "reports.profit", "reports.expiry", "inventory.view"] },   // = every pill of ReportsPage
   { to: "/reminders", label: "Reminders", perms: ["notifications.view"] },   // email invoices + payment reminders
-  // Website builder + online orders (routers/storefront_admin.py). Own tab, before Config.
-  { to: "/website", label: "Website", perms: ["website.view"] },
-  { to: "/marketing", label: "Marketing", perms: [] },
+  // Website builder + online orders (routers/storefront_admin.py). Own tab, before Config. Not in the desktop bundle (owner rule D6).
+  ...(__MEDVERSE_DESKTOP__ ? [] : [{ to: "/website", label: "Website", perms: ["website.view"] }]),
   // Config = LAST tab (owner's wish). It replaces the old "Suppliers" tab: Manufacturers / Stockists (= suppliers) / Medicines / Customers / Doctors.
   { to: "/config", label: "Config", perms: ["inventory.view", "supplier.view", "customer.view", "doctor.view", "whatsapp.view"] },
 ];
@@ -47,4 +46,4 @@ export const NAV_BUTTONS: readonly NavButton[] = [
 // Legacy: Settings is a modal (#settingsModal, opened by the navbar gear button, data-perm="settings.view") — Step 8c.
 export const SETTINGS_PERMS: readonly string[] = ["settings.view"];
 
-export const DEFAULT_SHOP_NAME = "Mediverse"; // placeholder text of #headerShopName until /api/settings loads
+export const DEFAULT_SHOP_NAME = "Mobile Shop"; // placeholder text of #headerShopName (L112) until /api/settings loads

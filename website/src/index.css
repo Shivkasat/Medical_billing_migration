@@ -89,30 +89,6 @@
     border-color: theme('colors.line');
   }
 
-  .num {
-    font-variant-numeric: tabular-nums;
-  }
-
-  .bg-grid-ivory {
-    background-image:
-      linear-gradient(to right, rgba(23, 75, 59, 0.045) 1px, transparent 1px),
-      linear-gradient(to bottom, rgba(23, 75, 59, 0.045) 1px, transparent 1px);
-    background-size: 56px 56px;
-  }
-
-  .bg-grid-dark {
-    background-image:
-      linear-gradient(to right, rgba(250, 250, 248, 0.045) 1px, transparent 1px),
-      linear-gradient(to bottom, rgba(250, 250, 248, 0.045) 1px, transparent 1px);
-    background-size: 64px 64px;
-  }
-
-  .footer-obsidian {
-    background:
-      radial-gradient(75% 55% at 50% 0%, rgba(167, 184, 168, 0.12) 0%, rgba(44, 48, 46, 0) 70%),
-      linear-gradient(180deg, #2b2f2d 0%, #1b1e1d 32%, #0e100f 68%, #070808 100%);
-  }
-
   .scan-beam {
     animation: scan 3.2s ease-in-out infinite;
   }

@@ -53,6 +53,7 @@ import string
 from typing import Any, Optional
 
 from app.core import branch_stock as bs
+from app.core.stock_lock import lock_shop_for_stock
 from app.core.branches import Scope, active_branch, branch_scope
 from app.models.branch import Branch
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -272,6 +273,7 @@ def update_product(
     clean, err = _validate_product(data)   # Flask validates BEFORE the id lookup: invalid body + unknown id -> 400, not 404
     if err:
         raise HTTPException(status_code=400, detail=err)
+    lock_shop_for_stock(db, t.client_id)   # S4c: desktop modes only (the stock number sent here is applied as a difference)
     p = t.query(Product).filter_by(id=pid).first()
     if not p:
         raise HTTPException(status_code=404, detail="Product not found.")

@@ -103,6 +103,8 @@ def _graph(method: str, path: str, token: str, payload: dict | None = None) -> d
 
 def send_text(token: str, phone_number_id: str, to: str, body: str, reply_to: str | None = None) -> str:
     """Send one free-form text. Returns Meta's message id. Dry-run mode only logs."""
+    if settings.is_desktop:        # a desktop build never calls Meta itself; invoices / reminders use send_via_gateway()
+        raise WhatsAppError("WhatsApp is sent through the Medverse cloud on this installation; direct sending is switched off.")
     if settings.whatsapp_dry_run:
         logger.info("WHATSAPP DRY RUN -> %s: %s", to, body)
         return f"dryrun-{uuid.uuid4().hex[:12]}"
@@ -123,3 +125,21 @@ def fetch_phone_number(token: str, phone_number_id: str) -> dict:
     if str(info.get("id")) != str(phone_number_id):
         raise WhatsAppError("Meta returned a different phone number id than the one entered.")
     return info
+
+
+# ── desktop modes: WhatsApp goes through the Medverse cloud gateway (S3d). No Meta token exists on a desktop. ────
+
+def send_via_gateway(to: str, *, template: str, params: list[str]) -> str:
+    """Send a pre-approved template (needs no open 24 h window, so it works without the inbound webhook). Returns the message id.
+    Raises WhatsAppError with a text that is safe to show to the shop owner."""
+    from app.gateway.client import GatewayError
+    from app.gateway.factory import get_client
+
+    try:
+        out = get_client().send_whatsapp({"to": to, "kind": "template", "template": template, "params": [str(p) for p in params]})
+    except GatewayError as e:
+        logger.warning("gateway WhatsApp refused: %s", e.code)
+        raise WhatsAppError(e.quota_text()) from None
+    if out.get("status") == "skipped":
+        raise WhatsAppError(str(out.get("message") or "Nothing was sent."))
+    return str(out.get("id") or f"unknown-{uuid.uuid4().hex[:12]}")

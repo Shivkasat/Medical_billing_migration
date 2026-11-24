@@ -1,0 +1,77 @@
+{
+  "events_in_big_store": 1000000,
+  "payload": "about 1.1 KB JSON per event, 500 events per batch",
+  "postgres": "16.15 (Ubuntu 16.15-0ubuntu0.24.04.1)",
+  "push_big_store": {
+    "events": 1000000,
+    "seconds": 233.6,
+    "events_per_second": 4281,
+    "batch_of_500": {
+      "n": 2001,
+      "p50_ms": 88.1,
+      "p95_ms": 228.9,
+      "max_ms": 702.5,
+      "mean_ms": 106.5
+    },
+    "first_100_batches_p50_ms": 93.6,
+    "last_100_batches_p50_ms": 81.6
+  },
+  "push_second_store_while_the_first_is_deep": {
+    "events": 50000,
+    "batch_of_500": {
+      "n": 100,
+      "p50_ms": 94.4,
+      "p95_ms": 144.6,
+      "max_ms": 180.6,
+      "mean_ms": 99.7
+    }
+  },
+  "last_seq_big_store": 1000000,
+  "pull_full_log": {
+    "events": 1000000,
+    "pages": 2000,
+    "seconds": 99.5,
+    "events_per_second": 10047,
+    "page_of_500": {
+      "n": 2000,
+      "p50_ms": 38.5,
+      "p95_ms": 90.5,
+      "max_ms": 201.0,
+      "mean_ms": 47.0
+    },
+    "page_ms_at_depth": {
+      "0%": 38.6,
+      "25%": 77.9,
+      "50%": 43.9,
+      "75%": 101.7,
+      "99%": 36.0
+    }
+  },
+  "pull_10_new_events_at_the_end_of_a_1M_log": {
+    "n": 50,
+    "p50_ms": 5.2,
+    "p95_ms": 5.9,
+    "max_ms": 7.1,
+    "mean_ms": 5.3
+  },
+  "two_writers_and_a_reader_at_volume": {
+    "events_pushed": 40000,
+    "seconds": 11.7,
+    "errors": [],
+    "reader_saw_every_seq_once_in_order": true
+  },
+  "database_size_mb": 1402,
+  "events_table_mb": 1394,
+  "explain_pull_at_depth_500000": [
+    "Limit  (cost=0.43..338.37 rows=500 width=1073) (actual time=0.028..0.352 rows=500 loops=1)",
+    "  Buffers: shared hit=2 read=75",
+    "  ->  Index Scan using events_pkey on events  (cost=0.43..334814.67 rows=495372 width=1073) (actual time=0.028..0.323 rows=500 loops=1)",
+    "        Index Cond: (((tenant_id)::text = 'CL-BIGSTORE'::text) AND (seq > 500000) AND (seq <= 1000000))",
+    "        Filter: (device_id <> '64b72427-f1d6-44cd-af38-71d5bbdd999b'::uuid)",
+    "        Buffers: shared hit=2 read=75",
+    "Planning Time: 0.061 ms",
+    "Execution Time: 0.377 ms"
+  ],
+  "total_events_in_table": 1090000,
+  "ok": true
+}

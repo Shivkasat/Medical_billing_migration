@@ -1,0 +1,266 @@
+"""Installs the sync agent into the app. Called by create_app in mode `sync` ONLY (cloud, single, lan_server and lan_client never import this package)."""
+from __future__ import annotations
+
+import logging
+import os
+from contextlib import asynccontextmanager
+
+from pathlib import Path
+
+from fastapi import APIRouter, Body, Depends, HTTPException, Request
+from sqlalchemy.orm import Session
+
+from app.database import get_db
+from app.licensing.router import require_owner, require_user
+from app.sync import capture
+from app.sync.agent import Intervals, SyncAgent, TokenCache
+from app.sync.status import status as build_status
+from app.sync.transport import HttpTransport, TransportError
+from app.version import app_version
+
+log = logging.getLogger("medverse.sync")
+router = APIRouter(prefix="/api/sync", tags=["sync (desktop, sync mode)"])
+
+
+@router.get("/status")
+def sync_status(request: Request, user=Depends(require_user), db: Session = Depends(get_db)):
+    agent = getattr(request.app.state, "sync_agent", None)
+    thread = getattr(request.app.state, "sync_thread", None)
+    return build_status(db, agent_running=bool(thread and thread.is_alive()))
+
+
+# ───────────────────────── S5d: owner API (the screens come in S5e). Every route here needs the shop OWNER; nothing changes data without an explicit call ─────────────────────────
+def _agent(request: Request):
+    return request.app.state.sync_ensure()
+
+
+def _pairing_file():
+    home = os.environ.get("MEDVERSE_HOME")
+    return Path(home) / "config" / "sync_pairing.code" if home else None
+
+
+def _backup_service(request: Request):
+    """The mandatory pre-join backup. SQLite databases use the sqlite3 backup API; PostgreSQL uses pg_dump from MEDVERSE_PG_BIN. With neither the join stops
+    at `role_decided` with `backup_failed` (nothing is published). Wiring the desktop BackupService (Windows) is a pending manual test (PROGRESS)."""
+    from app.config import settings
+    from app.database import engine
+    from app.sync import onboarding as OB
+    folder = Path(os.environ.get("MEDVERSE_HOME") or ".") / "backups" / "prejoin"
+    url = str(settings.database_url or "")
+    if url.startswith("sqlite"):
+        return OB.SqliteBackup(engine, folder)
+    pg = (os.environ.get("MEDVERSE_PG_BIN") or "").strip()
+    return OB.PgBackup(url, pg, folder) if pg else None
+
+
+def _onboarding(request: Request):
+    from app.sync import onboarding as OB
+    key = "sync_onboarding"
+    if not hasattr(request.app.state, key):
+        setattr(request.app.state, key, OB.Onboarding(request.app.state.sync_agent.sf if hasattr(request.app.state, "sync_agent") else _agent(request).sf, _agent(request),
+                                                       pairing_file=_pairing_file(), backup=_backup_service(request)))
+    return getattr(request.app.state, key)
+
+
+def _err(exc: Exception, code: int = 409):
+    raise HTTPException(status_code=code, detail=str(exc))
+
+
+@router.get("/onboarding")
+def onboarding_info(request: Request, user=Depends(require_owner)):
+    return _onboarding(request).info()
+
+
+@router.post("/onboarding/start")
+def onboarding_start(request: Request, user=Depends(require_owner)):
+    from app.sync import onboarding as OB
+    try:
+        return {"state": _onboarding(request).start()}
+    except OB.OnboardingError as exc:
+        _err(exc)
+
+
+@router.post("/onboarding/run")
+def onboarding_run(request: Request, user=Depends(require_owner)):
+    from app.sync import onboarding as OB
+    ob = _onboarding(request)
+    try:
+        st = ob.run()
+    except OB.OnboardingError as exc:
+        _err(exc)
+    return {"state": st, "reason": ob.reason, **ob.info()}
+
+
+@router.post("/onboarding/rollback")
+def onboarding_rollback(request: Request, user=Depends(require_owner)):
+    from app.sync import onboarding as OB
+    try:
+        return _onboarding(request).rollback()
+    except OB.OnboardingError as exc:
+        _err(exc)
+
+
+@router.get("/merge")
+def merge_report(request: Request, user=Depends(require_owner), db: Session = Depends(get_db)):
+    from app.sync import merge
+    return merge.describe(merge.current(db)) or {"state": None}
+
+
+@router.post("/merge/{merge_id}/approve")
+def merge_approve(merge_id: int, request: Request, user=Depends(require_owner), db: Session = Depends(get_db)):
+    from app.sync import merge
+    try:
+        row = merge.approve(db, merge_id, user.name or "owner")
+        db.commit()
+    except merge.MergeError as exc:
+        _err(exc)
+    return {"id": row.id, "state": row.state, "approved_by": row.approved_by}
+
+
+@router.post("/merge/{merge_id}/cancel")
+def merge_cancel(merge_id: int, request: Request, user=Depends(require_owner), db: Session = Depends(get_db)):
+    from app.sync import merge
+    try:
+        row = merge.cancel(db, merge_id, user.name or "owner")
+        db.commit()
+    except merge.MergeError as exc:
+        _err(exc)
+    return {"id": row.id, "state": row.state}
+
+
+@router.post("/recovery/assess")
+def recovery_assess(request: Request, user=Depends(require_owner), db: Session = Depends(get_db)):
+    from app.sync import recovery
+    out = recovery.assess(db)
+    db.commit()
+    return out
+
+
+@router.post("/recovery/verify")
+def recovery_verify(request: Request, user=Depends(require_owner)):
+    from app.sync import recovery
+    a = _agent(request)
+    try:
+        return recovery.verify_exact(a, a.sf)
+    except recovery.RecoveryError as exc:
+        _err(exc)
+
+
+@router.post("/recovery/confirm")
+def recovery_confirm(request: Request, user=Depends(require_owner)):
+    from app.sync import recovery
+    a = _agent(request)
+    try:
+        return recovery.confirm(a, a.sf, user.name or "owner")
+    except recovery.RecoveryError as exc:
+        _err(exc)
+
+
+@router.post("/recovery/identity")
+def recovery_identity(request: Request, body: dict = Body(...), user=Depends(require_owner)):
+    from app.sync import recovery
+    a = _agent(request)
+    try:
+        return recovery.recover_identity(a, a.sf, str(body.get("device_id") or ""), user.name or "owner")
+    except recovery.RecoveryError as exc:
+        _err(exc)
+
+
+@router.post("/recovery/server-restore")
+def recovery_server_restore(request: Request, user=Depends(require_owner)):
+    from app.sync import recovery
+    a = _agent(request)
+    try:
+        return recovery.rewind_after_server_restore(a, a.sf, user.name or "owner")
+    except recovery.RecoveryError as exc:
+        _err(exc)
+
+
+@router.post("/consistency/sweep")
+def consistency_sweep(request: Request, user=Depends(require_owner), db: Session = Depends(get_db)):
+    from app.sync import consistency
+    out = consistency.sweep(db, _agent(request)._client_id(db))
+    db.commit()
+    return out
+
+
+@router.post("/consistency/ledger-check")
+def consistency_ledger(request: Request, fix: bool = False, user=Depends(require_owner), db: Session = Depends(get_db)):
+    from app.sync import consistency
+    out = consistency.ledger_check(db, _agent(request)._client_id(db), fix=fix)
+    db.commit()
+    return out
+
+
+@router.post("/consistency/repair")
+def consistency_repair(request: Request, user=Depends(require_owner), db: Session = Depends(get_db)):
+    from app.sync import consistency
+    out = consistency.repair_parked(db, _agent(request)._client_id(db))
+    db.commit()
+    return out
+
+
+@router.get("/consistency/duplicates")
+def consistency_duplicates(request: Request, user=Depends(require_owner), db: Session = Depends(get_db)):
+    from app.sync import consistency
+    return consistency.find_duplicates(db)
+
+
+def _intervals(env) -> Intervals:
+    def f(name, default):
+        try:
+            return max(1.0, float(env.get(name) or default))
+        except ValueError:
+            return default
+    return Intervals(push_seconds=f("MEDVERSE_SYNC_PUSH_SECONDS", 5), pull_seconds=f("MEDVERSE_SYNC_PULL_SECONDS", 15), heartbeat_seconds=f("MEDVERSE_SYNC_HEARTBEAT_SECONDS", 60))
+
+
+def build_agent(*, settings, session_factory, licence_ensure, environ=None) -> SyncAgent:
+    env = os.environ if environ is None else environ
+    url = (env.get("MEDVERSE_SYNC_SERVER_URL") or "").strip()
+
+    def provider():
+        r = licence_ensure().sync_token()
+        return r.token, r.expires_in, r.outcome
+
+    class Lazy:                                    # the transport is built on first use so a missing / bad address is a status, not a crash at start
+        _t = None
+
+        def request(self, *a, **kw):
+            if self._t is None:
+                if not url:
+                    raise TransportError("MEDVERSE_SYNC_SERVER_URL is not set")
+                self._t = HttpTransport(url, user_agent=f"Medverse-Desktop-Sync/{app_version()}")
+            return self._t.request(*a, **kw)
+
+    from app.licensing import localshop
+    return SyncAgent(session_factory, Lazy(), TokenCache(provider), app_version=app_version(), label=(env.get("COMPUTERNAME") or "this computer")[:120], intervals=_intervals(env))
+
+
+def install(app, *, settings, session_factory) -> None:
+    app.include_router(router)
+    holder: dict = {}
+
+    def ensure() -> SyncAgent:
+        if "a" not in holder:
+            holder["a"] = build_agent(settings=settings, session_factory=session_factory, licence_ensure=app.state.licence_ensure)
+            app.state.sync_agent = holder["a"]
+        return holder["a"]
+
+    app.state.sync_ensure = ensure
+    original = app.router.lifespan_context
+
+    @asynccontextmanager
+    async def lifespan(a):
+        agent = ensure()
+        background = not settings.testing and os.environ.get("MEDVERSE_SYNC_BACKGROUND", "1") != "0"
+        if background:
+            a.state.sync_thread = agent.start()
+        try:
+            async with original(a) as state:
+                yield state
+        finally:
+            if background:
+                agent.stop.set()
+
+    app.router.lifespan_context = lifespan

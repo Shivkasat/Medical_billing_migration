@@ -29,12 +29,7 @@ async function isStorefrontHost(): Promise<boolean> {
 
 const rootEl = ReactDOM.createRoot(document.getElementById("root")!);
 
-void isStorefrontHost().then(async (storefront) => {
-  if (storefront) {
-    const { default: StorefrontApp } = await import("./storefront/StorefrontApp");
-    rootEl.render(<React.StrictMode><StorefrontApp /></React.StrictMode>);
-    return;
-  }
+function renderBillingApp() {
   rootEl.render(
   <React.StrictMode>
     <QueryClientProvider client={queryClient}>
@@ -48,4 +43,25 @@ void isStorefrontHost().then(async (storefront) => {
     </QueryClientProvider>
   </React.StrictMode>,
   );
-});
+}
+
+// Desktop bundle: there is no storefront and no host check, the billing app starts at once.
+if (__MEDVERSE_DESKTOP__) {
+  // S4b: on a LAN Server session watch the connection (a single PC / cloud answers 404 and the monitor switches itself off).
+  void import("./lib/lanMonitor.ts").then(({ getLanMonitor }) => {
+    const m = getLanMonitor();
+    m.start();
+    window.addEventListener("online", () => m.nudge());
+    document.addEventListener("visibilitychange", () => { if (!document.hidden) m.nudge(); });
+  });
+  renderBillingApp();
+} else {
+  void isStorefrontHost().then(async (storefront) => {
+    if (storefront) {
+      const { default: StorefrontApp } = await import("./storefront/StorefrontApp");
+      rootEl.render(<React.StrictMode><StorefrontApp /></React.StrictMode>);
+      return;
+    }
+    renderBillingApp();
+  });
+}

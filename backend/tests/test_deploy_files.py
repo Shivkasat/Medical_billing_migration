@@ -17,8 +17,9 @@ def _text(name: str) -> str:
 
 def test_procfile_runs_uvicorn_from_backend_on_platform_port():
     lines = [ln for ln in _text("Procfile").splitlines() if ln.strip()]
-    assert len(lines) == 1 and lines[0].startswith("web: ")
-    cmd = lines[0]
+    web = [ln for ln in lines if ln.startswith("web: ")]
+    assert len(web) == 1          # a `worker:` line (python -m app.worker) is allowed since the background worker exists
+    cmd = web[0]
     assert "cd backend" in cmd
     assert "uvicorn app.main:app" in cmd
     assert "--host 0.0.0.0" in cmd

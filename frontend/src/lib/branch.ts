@@ -27,4 +27,6 @@ export function setActiveBranchId(id: ActiveBranch | null): void {
 }
 
 /** Paths that must NOT carry the header (own tenants' portals, public site, auth, the branch list itself). */
-export const NO_BRANCH_HEADER = ["/api/superadmin", "/api/storefront/public", "/api/auth", "/api/branches", "/healthz"];
+export const NO_BRANCH_HEADER: readonly string[] = __MEDVERSE_DESKTOP__
+  ? ["/api/auth", "/api/branches", "/healthz"]   // desktop bundle: no Super Admin / storefront routes exist (owner rule D6)
+  : ["/api/superadmin", "/api/storefront/public", "/api/auth", "/api/branches", "/healthz"];

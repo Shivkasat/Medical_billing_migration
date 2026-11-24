@@ -1,0 +1,116 @@
+{
+  "total": 18,
+  "caught": 18,
+  "survived": [],
+  "not_applied": [],
+  "results": [
+    {
+      "id": "number-changed-after-issue",
+      "what": "a received bill's printed number is replaced by the internal key (with the ~marker of a clash)",
+      "outcome": "CAUGHT",
+      "first_failure": "FAILED tests/test_sync_s5d_numbering.py::test_the_legacy_clash_two_devices_issued_the_same_printed_number_both_keep_it_and_neither_shows_a_marker[sqlite]"
+    },
+    {
+      "id": "stale-update-applied",
+      "what": "a stale edit always overwrites (base version / base values ignored)",
+      "outcome": "CAUGHT",
+      "first_failure": "FAILED tests/test_sync_s5d_conflicts.py::test_the_same_field_edited_on_two_devices_converges_on_the_newer_edit_and_records_both_values[sqlite]"
+    },
+    {
+      "id": "base-version-ignored",
+      "what": "the writing device sends a useless base (version 10^6, no old values)",
+      "outcome": "CAUGHT",
+      "first_failure": "FAILED tests/test_sync_s5d_conflicts.py::test_edits_of_different_fields_on_two_devices_are_merged_field_by_field_and_both_end_equal[sqlite]"
+    },
+    {
+      "id": "duplicate-movement",
+      "what": "a movement that arrives twice is applied twice",
+      "outcome": "CAUGHT",
+      "first_failure": "FAILED tests/test_sync_s5d_conflicts.py::test_the_same_movement_under_a_new_event_id_is_applied_once[sqlite]"
+    },
+    {
+      "id": "onboarding-step-not-resumable",
+      "what": "the onboarding state is not saved",
+      "outcome": "CAUGHT",
+      "first_failure": "FAILED tests/test_sync_s5d_onboarding.py::test_the_first_device_with_data_publishes_a_snapshot_and_a_new_empty_device_pulls_it[sqlite]"
+    },
+    {
+      "id": "void-turned-into-delete",
+      "what": "a deleted document is physically deleted again",
+      "outcome": "CAUGHT",
+      "first_failure": "FAILED tests/test_sync_s5d_conflicts.py::test_a_deleted_expense_is_voided_not_removed_on_the_other_device[sqlite]"
+    },
+    {
+      "id": "own-event-recovery-skipped",
+      "what": "recovery does not ask for the device's own events",
+      "outcome": "CAUGHT",
+      "first_failure": "FAILED tests/test_sync_s5d_recovery.py::test_restored_old_backup_is_detected_numbers_do_not_repeat_and_owner_recovery_pulls_own_events_back[sqlite]"
+    },
+    {
+      "id": "merge-without-approval",
+      "what": "the merge runs on a report nobody approved",
+      "outcome": "CAUGHT",
+      "first_failure": "FAILED tests/test_sync_s5d_onboarding.py::test_merge_cannot_run_without_approval[sqlite]"
+    },
+    {
+      "id": "prejoin-backup-skipped",
+      "what": "no backup before joining with data",
+      "outcome": "CAUGHT",
+      "first_failure": "FAILED tests/test_sync_s5d_onboarding.py::test_the_joiner_with_data_stops_at_a_report_and_changes_nothing_until_the_owner_approves[sqlite]"
+    },
+    {
+      "id": "business-key-match-off",
+      "what": "products / suppliers are never matched by name",
+      "outcome": "CAUGHT",
+      "first_failure": "FAILED tests/test_sync_s5d_onboarding.py::test_the_joiner_with_data_stops_at_a_report_and_changes_nothing_until_the_owner_approves[sqlite]"
+    },
+    {
+      "id": "stock-not-rebuilt-after-merge",
+      "what": "the counters are not rebuilt from the merged ledger",
+      "outcome": "CAUGHT",
+      "first_failure": "FAILED tests/test_sync_s5d_onboarding.py::test_stock_counters_after_a_merge_are_rebuilt_from_the_merged_ledger_even_if_a_local_counter_was_wrong[sqlite]"
+    },
+    {
+      "id": "numbering-ignores-existing-sales",
+      "what": "the next number ignores the highest number that exists",
+      "outcome": "CAUGHT",
+      "first_failure": "FAILED tests/test_sync_s5d_numbering.py::test_a_lost_or_restored_counter_row_can_never_make_the_generator_repeat_a_number[sqlite]"
+    },
+    {
+      "id": "healthy-device-flagged-as-restored",
+      "what": "restore detection uses >= instead of >",
+      "outcome": "CAUGHT",
+      "first_failure": "FAILED tests/test_sync_s5d_recovery.py::test_restored_old_backup_is_detected_numbers_do_not_repeat_and_owner_recovery_pulls_own_events_back[sqlite]"
+    },
+    {
+      "id": "sweep-republishes-covered-masters",
+      "what": "the sweep ignores what already has an event",
+      "outcome": "CAUGHT",
+      "first_failure": "FAILED tests/test_sync_s5d_consistency.py::test_sweep_finds_rows_written_outside_the_orm_publishes_them_once_and_fills_the_display_number[sqlite]"
+    },
+    {
+      "id": "backoff-ignored",
+      "what": "the agent calls the server again at once after a failure",
+      "outcome": "CAUGHT",
+      "first_failure": "FAILED tests/test_sync_s5d_consistency.py::test_server_trouble_backs_off_keeps_the_outbox_and_billing_continues[sqlite-script0]"
+    },
+    {
+      "id": "rate-limit-off",
+      "what": "the server never limits",
+      "outcome": "CAUGHT",
+      "first_failure": "FAILED tests/test_s5d_server.py::test_token_bucket_unit_device_and_tenant_independent_and_refill"
+    },
+    {
+      "id": "rebind-open-to-support",
+      "what": "the recovery endpoint is not owner-only",
+      "outcome": "CAUGHT",
+      "first_failure": "FAILED tests/test_s5d_server.py::test_recovery_list_and_rebind_are_owner_only[sqlite]"
+    },
+    {
+      "id": "ledger-check-blind",
+      "what": "the ledger-vs-counters check never reports",
+      "outcome": "CAUGHT",
+      "first_failure": "FAILED tests/test_sync_s5d_consistency.py::test_ledger_check_reports_a_counter_that_disagrees_and_fix_rebuilds_from_the_ledger[sqlite]"
+    }
+  ]
+}

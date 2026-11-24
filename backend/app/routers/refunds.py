@@ -5,9 +5,8 @@ Client refunds — Step 4k (Flask routes.py L1750-L1831, `api_refund_sale`).
 
 A refund is a NEW negative `REF-` sale; the original sale is never edited (except a note appended). Pro-rated discount / GST,
 product `stock_qty` restocked. Kept 1:1 with Flask: no guard against refunding the same sale twice; refund items are looked up
-only inside this sale; `quantity` is capped at the original line quantity; the REF number is the next *INV* number with the
-prefix swapped, so two refunds on one day with no INV sale in between get the SAME `REF-` number and the 2nd hits
-UNIQUE(client_id, invoice_no) -> generic 500 (**K29**, not fixed — needs your OK).
+only inside this sale; `quantity` is capped at the original line quantity; the REF number is the next number after the day's highest INV- / REF- sequence (**K29 fixed** in Local-First S0; Flask
+reused the INV number, so two refunds with no INV sale in between collided and returned a generic 500).
 
 Changed vs Flask (decided, **D13**): the refunded quantity is also added back to `product_batches.qty_remaining` — to the batch
 recorded on the original sale line (`sale_items.batch_no`, i.e. the *first* batch FEFO drew from). Lines without a batch_no
@@ -22,7 +21,7 @@ from app.core.branches import assert_branch_access, ensure_default_branch
 from sqlalchemy.orm import Session
 
 from app.core.audit import log_tenant_action
-from app.core.billing import _now, generate_invoice_no, round2
+from app.core.billing import _now, generate_refund_no, round2
 from app.core.body import lenient_json
 from app.core.deps import ClientContext, get_tenant, require_permission
 from app.core.tenancy import TenantScope
@@ -91,7 +90,7 @@ def refund_sale(
         for pid in sorted({li["orig"].product_id for li in refund_lines if li["orig"].product_id}):
             locked[pid] = t.query(Product).filter_by(id=pid).with_for_update().first()
 
-        ref_invoice = "REF-" + generate_invoice_no(t).replace("INV-", "")
+        ref_invoice = generate_refund_no(t)   # K29 fixed: counts today's REF- rows too
         ref_sale = t.create(
             Sale,
             invoice_no=ref_invoice, sale_date=_now(),

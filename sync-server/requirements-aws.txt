@@ -1,0 +1,2 @@
+# Only needed if the public key files are read from AWS (Secrets Manager / S3) by your own start script. Not needed for tests.
+boto3>=1.35

@@ -1,0 +1,39 @@
+{
+  "n_documents_each": 50000,
+  "seed_A_seconds": 144,
+  "seed_B_seconds": 142,
+  "A_snapshot_seconds": 414,
+  "A_push_all_seconds": 64,
+  "A_outbox_events": 50608,
+  "B_hold_and_report_seconds": 15,
+  "report_summary": {
+    "conflicts": 0,
+    "held_events": 50603,
+    "local_only": 0,
+    "matches": 401,
+    "new_from_server": 0,
+    "risky": 0,
+    "same": 0
+  },
+  "report_documents": {
+    "local_sales": 50000,
+    "server_sales_held": 50000
+  },
+  "held_events": 50603,
+  "B_merge_apply_and_publish_seconds": 1354,
+  "B_push_all_seconds": 72,
+  "A_pull_B_history_seconds": 665,
+  "A_final": {
+    "sales": 100000,
+    "products": 200,
+    "stock": 20096000,
+    "ledger": 20096000
+  },
+  "B_final": {
+    "sales": 100000,
+    "products": 200,
+    "stock": 20096000,
+    "ledger": 20096000
+  },
+  "completed": true
+}

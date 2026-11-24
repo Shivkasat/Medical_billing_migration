@@ -72,7 +72,7 @@ def _is_api_path(path: str) -> bool:
     return any(path == p or path.startswith(p + "/") for p in _API_PREFIXES)
 
 
-def mount_frontend(app: FastAPI, dist: Path) -> Optional["SpaFallback"]:
+def mount_frontend(app: FastAPI, dist: Path, blocked_prefixes: tuple = ()) -> Optional["SpaFallback"]:
     """Mount `dist/assets` and return the fallback object for the 404 handler (None when there is no build)."""
     index = dist / "index.html"
     _pin_mime_types()
@@ -81,17 +81,21 @@ def mount_frontend(app: FastAPI, dist: Path) -> Optional["SpaFallback"]:
         return None
     if (dist / "assets").is_dir():
         app.mount("/assets", _HashedAssets(directory=dist / "assets"), name="assets")
-    return SpaFallback(dist)
+    return SpaFallback(dist, blocked_prefixes)
 
 
 class SpaFallback:
-    def __init__(self, dist: Path):
+    def __init__(self, dist: Path, blocked_prefixes: tuple = ()):
         self.dist = dist.resolve()
         self.index = self.dist / "index.html"
+        # Desktop modes: client-side routes of portals that do not exist there (/superadmin, /sales) stay a real 404.
+        self.blocked_prefixes = tuple(blocked_prefixes)
 
     def response_for(self, method: str, path: str) -> Optional[Response]:
         """The response for a missed GET / HEAD, or None when the miss must stay a normal 404."""
         if method not in ("GET", "HEAD") or _is_api_path(path):
+            return None
+        if any(path == p or path.startswith(p + "/") for p in self.blocked_prefixes):
             return None
         name = path.lstrip("/")
         if name:

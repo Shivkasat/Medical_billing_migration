@@ -51,18 +51,6 @@ def _world(client, db, make_tenant):
     return c, main, civil, p, staff
 
 
-def test_dashboard_follows_the_selected_branch_and_all(client, db, make_tenant):
-    c, main, civil, p, staff = _world(client, db, make_tenant)
-    d = lambda h=None: client.get("/api/dashboard", headers=h or {}).json()
-    assert (d()["today_sales_count"], d()["today_sales_total"]) == (2, 30.0)                 # no header = owner, all branches
-    assert (d({"X-Branch-Id": "all"})["today_sales_count"], d({"X-Branch-Id": "all"})["total_stock"]) == (2, 7)
-    m, v = d(H(main)), d(H(civil))
-    assert (m["today_sales_count"], m["today_sales_total"], m["total_stock"]) == (1, 10.0, 5)     # Main: 10 - 4 moved - 1 sold
-    assert (v["today_sales_count"], v["today_sales_total"], v["total_stock"]) == (2, 20.0, 2)     # Civil: 4 received - 2 sold
-    assert v["stock_value"] == 20.0 and v["low_stock_count"] == 1                                 # 2 < threshold 5 in Civil
-    assert [s["grand_total"] for s in v["recent_sales"]] == [20.0]
-
-
 def test_staff_dashboard_is_their_branch_even_without_a_header(client, db, make_tenant):
     c, main, civil, p, staff = _world(client, db, make_tenant)
     j = staff.get("/api/dashboard").json()

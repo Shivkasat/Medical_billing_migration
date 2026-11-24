@@ -1,4 +1,4 @@
-import { AnimatePresence, motion, useReducedMotion, useScroll } from 'framer-motion'
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
 import { Menu, X } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { APP_LOGIN_URL } from '../config'
@@ -9,7 +9,7 @@ const links = [
   { label: 'Home', href: '#home' },
   { label: 'Platform', href: '#platform' },
   { label: 'Features', href: '#features' },
-  { label: 'Why Mediverse', href: '#why' },
+  { label: 'Why Medverse', href: '#why' },
   { label: 'Pricing', href: '#pricing' },
   { label: 'Contact', href: '#contact' },
 ]
@@ -42,7 +42,6 @@ export function Nav() {
   const [scrolled, setScrolled] = useState(false)
   const [menuOpen, setMenuOpen] = useState(false)
   const active = useActiveSection(sectionIds)
-  const { scrollYProgress } = useScroll()
 
   useEffect(() => {
     const onScroll = () => setScrolled(window.scrollY > 24)
@@ -72,21 +71,13 @@ export function Nav() {
     <header className="fixed inset-x-0 top-0 z-50 flex flex-col items-center px-3 pt-3 sm:px-5 sm:pt-4">
       <nav
         aria-label="Primary"
-        className={`relative flex w-full max-w-[1120px] items-center justify-between overflow-hidden rounded-full border px-4 py-2.5 transition-all duration-500 ease-premium sm:px-5 ${
+        className={`flex w-full max-w-[1120px] items-center justify-between rounded-full border px-4 py-2.5 transition-all duration-500 ease-premium sm:px-5 ${
           scrolled || menuOpen
-            ? 'border-line bg-ivory/85 shadow-soft backdrop-blur-xl'
+            ? 'border-line bg-ivory/80 shadow-soft backdrop-blur-xl'
             : 'border-transparent bg-transparent'
         }`}
       >
-        {scrolled && !reduce ? (
-          <motion.span
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-x-6 bottom-0 h-[1.5px] origin-left bg-forest/35"
-            style={{ scaleX: scrollYProgress }}
-          />
-        ) : null}
-
-        <a href="#home" aria-label="Mediverse home" onClick={() => setMenuOpen(false)}>
+        <a href="#home" aria-label="Medverse home" onClick={() => setMenuOpen(false)}>
           <Logo />
         </a>
 
@@ -165,9 +156,9 @@ export function Nav() {
                   </a>
                 </li>
               ))}
-              <li className="mt-1 border-t border-line pt-2">
-                <a href={APP_LOGIN_URL} className="block rounded-2xl px-4 py-3 text-[16px] font-medium text-ink">
-                  Log in to workspace
+              <li>
+                <a href={APP_LOGIN_URL} className="block rounded-2xl px-4 py-3.5 text-[17px] font-medium text-ink">
+                  Log in
                 </a>
               </li>
             </ul>

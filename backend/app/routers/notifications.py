@@ -136,7 +136,7 @@ def email_config(ctx: ClientContext = Depends(require_permission("notifications.
     m = ep.mode()
     return {"success": True, "mode": m, "mode_text": MODE_TEXT[m], "enabled": settings.email_enabled, "configured": ep.is_configured(),
             "from_address": settings.email_from_address, "from_name": settings.email_from_name, "reply_to": settings.email_reply_to,
-            "test_recipients": len(settings.email_test_recipients), "webhook_ready": bool(settings.resend_webhook_secret),
+            "test_recipients": len(settings.email_test_recipients), "webhook_ready": (not settings.is_desktop) and bool(settings.resend_webhook_secret),
             "unsubscribe_ready": bool(settings.public_base_url), "bulk_confirm_threshold": settings.email_bulk_confirm_threshold,
             "is_production": settings.env == "production"}
 
@@ -146,13 +146,16 @@ def email_config(ctx: ClientContext = Depends(require_permission("notifications.
 def email_validate(request: Request, data: Any = Depends(lenient_json), ctx: ClientContext = Depends(require_permission("notifications.manage")),
                    t: TenantScope = Depends(get_tenant), db: Session = Depends(get_db)):
     d = _body(data)
-    checks = [
-        {"name": "EMAIL_ENABLED", "ok": settings.email_enabled},
-        {"name": "RESEND_API_KEY set", "ok": bool(settings.resend_api_key)},
-        {"name": "EMAIL_FROM_ADDRESS valid", "ok": bool(ep.normalize_email(settings.email_from_address))},
-        {"name": "RESEND_WEBHOOK_SECRET set (delivery tracking)", "ok": bool(settings.resend_webhook_secret)},
-        {"name": "PUBLIC_BASE_URL set (unsubscribe link)", "ok": bool(settings.public_base_url)},
-    ]
+    if settings.is_desktop:      # desktop: e-mail is a cloud service of the licence; there is no key or sender address to check here
+        checks = [{"name": "Medverse cloud address set and licence active", "ok": ep.is_configured()}]
+    else:
+        checks = [
+            {"name": "EMAIL_ENABLED", "ok": settings.email_enabled},
+            {"name": "RESEND_API_KEY set", "ok": bool(settings.resend_api_key)},
+            {"name": "EMAIL_FROM_ADDRESS valid", "ok": bool(ep.normalize_email(settings.email_from_address))},
+            {"name": "RESEND_WEBHOOK_SECRET set (delivery tracking)", "ok": bool(settings.resend_webhook_secret)},
+            {"name": "PUBLIC_BASE_URL set (unsubscribe link)", "ok": bool(settings.public_base_url)},
+        ]
     result = {"success": True, "checks": checks, "mode": ep.mode(), "test": None}
     to = ep.normalize_email(d.get("to")) if d.get("to") else None
     if d.get("to") and not to:
@@ -233,7 +236,7 @@ def _deliver_invoice(db: Session, t: TenantScope, sale: Sale, to: str, retry_of:
     if m == "off":
         return _invoice_result(False, "skipped", "email_off", MODE_TEXT["off"])
     if not ep.is_configured():
-        return _invoice_result(False, "skipped", "not_configured", "Email is not configured on the server (RESEND_API_KEY / EMAIL_FROM_ADDRESS).")
+        return _invoice_result(False, "skipped", "not_configured", ep.not_configured_message())
     recent = (t.query(NotificationLog).filter(NotificationLog.kind == "invoice", NotificationLog.sale_id == sale.id, NotificationLog.to_address == to,
                                               NotificationLog.status.in_(("sending", "sent", "delivered")),
                                               NotificationLog.created_at >= rem.utcnow() - timedelta(seconds=60)).first())

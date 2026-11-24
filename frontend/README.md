@@ -18,6 +18,7 @@ page par "backend OK" green badge dikhna chahiye.
 | `npm run dev` | dev server (5173), `/api` aur `/healthz` ko FastAPI (8000) par proxy karta hai |
 | `npm run typecheck` | TypeScript errors check |
 | `npm run build` | production build → `frontend/dist/` (FastAPI baad mein isse serve karega) |
+| `npm run build:desktop` | desktop bundle → `frontend/dist-desktop/` (S2e): Super Admin / Sales Exec / storefront pages nahi, sourcemap off, minified. Check: `cd ../backend; python -m scripts.desktop_build check --frontend ../frontend/dist-desktop` |
 
 Backend alag URL par ho toh: `set VITE_BACKEND_URL=http://localhost:9000` (PowerShell: `$env:VITE_BACKEND_URL="http://localhost:9000"`) phir `npm run dev`.
 

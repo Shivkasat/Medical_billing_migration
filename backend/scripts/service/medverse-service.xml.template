@@ -1,0 +1,46 @@
+<!--
+  WinSW configuration template for the Medverse Windows service (local-first step S2c).
+  Do not edit a copy by hand: medverse_service.ps1 -Action install fills the @@...@@ values, XML-escaped, and writes
+  <ProgramData>\Medverse\service\Medverse.xml. Contains NO password and NO key: the database passwords live in
+  <ProgramData>\Medverse\config (db.key, pg_admin.key) and are read by the service itself.
+  Written for WinSW v2 (XML schema); WINDOWS: NOT RUN in the assistant's sandbox.
+-->
+<service>
+  <id>@@SERVICE_NAME@@</id>
+  <name>Medverse</name>
+  <description>Medverse billing: local database, web server and background jobs for this shop.</description>
+
+  <executable>@@PYTHON@@</executable>
+  <arguments>-m app.desktop.medverse_service run</arguments>
+  <workingdirectory>@@BACKEND_DIR@@</workingdirectory>
+
+  <env name="DEPLOY_MODE" value="@@DEPLOY_MODE@@"/>
+  <env name="MEDVERSE_HOME" value="@@HOME@@"/>
+  <env name="MEDVERSE_PG_BIN" value="@@PG_BIN@@"/>
+  <env name="PYTHONUTF8" value="1"/>
+  <env name="PYTHONUNBUFFERED" value="1"/>
+
+  <startmode>Automatic</startmode>
+  <delayedAutoStart>true</delayedAutoStart>
+
+  <!-- Stop = ask the service process to stop itself (stop-request file); it then stops uvicorn, the jobs, the backup
+       scheduler and PostgreSQL (fast). WinSW kills the process tree only after <stoptimeout>. -->
+  <stopexecutable>@@PYTHON@@</stopexecutable>
+  <stoparguments>-m app.desktop.medverse_service stop --timeout 80</stoparguments>
+  <stoptimeout>90 sec</stoptimeout>
+
+  <!-- Automatic recovery: restart after 10 s, 30 s, 60 s; after the third failure in an hour it stays stopped (a database
+       update that fails every time must not loop forever). The counter resets after one hour without failure. -->
+  <onfailure action="restart" delay="10 sec"/>
+  <onfailure action="restart" delay="30 sec"/>
+  <onfailure action="restart" delay="60 sec"/>
+  <onfailure action="none"/>
+  <resetfailure>1 hour</resetfailure>
+
+  <!-- WinSW's own log (what the service process printed before service.log exists, crashes at import time ...). -->
+  <logpath>@@HOME@@\logs\winsw</logpath>
+  <log mode="roll-by-size">
+    <sizeThreshold>5120</sizeThreshold>
+    <keepFiles>5</keepFiles>
+  </log>
+</service>

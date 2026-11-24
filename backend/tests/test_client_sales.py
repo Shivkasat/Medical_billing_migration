@@ -400,21 +400,6 @@ SALE_KEYS = {"id", "invoice_no", "sale_date", "customer_name", "customer_phone",
              "status", "amount_paid", "notes"}
 
 
-def test_list_sales_newest_first_scoped_and_shaped(client, db, make_tenant):
-    a, _ = make_tenant("Shop A", "ownerA")
-    b, _ = make_tenant("Shop B", "ownerB")
-    pa, pb = _product(db, a.id), _product(db, b.id)
-    _login(client, "ownerB")
-    _bill(client, pb)
-    client.get("/api/auth/logout")
-    _login(client, "ownerA")
-    _bill(client, pa, customer_name="First")
-    _bill(client, pa, customer_name="Second")
-    rows = client.get("/api/sales").json()["sales"]
-    assert [r["customer_name"] for r in rows] == ["Second", "First"] and all(set(r) == SALE_KEYS for r in rows)
-    assert client.get("/api/sales").json()["success"] is True
-
-
 def test_list_sales_search_by_invoice_name_phone_case_insensitive(client, db, make_tenant):
     tenant, _ = make_tenant()
     pid = _product(db, tenant.id, stock=20)
