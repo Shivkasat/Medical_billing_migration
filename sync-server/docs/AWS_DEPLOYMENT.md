@@ -44,7 +44,7 @@ licence server --ops token (HTTPS)--> sync.<domain>/v1/ops/...   (device / store
 * Never log bodies on the ALB / WAF: events contain sales data. The server logs only exception type names (TESTED for unhandled errors and validation errors: no input echoed).
 * No rate limiting is built in S5b. Use WAF rate rules per IP; a per-device limit can be added in S5c/S5e if needed (NOT BUILT).
 
-## 6. Capacity and storage (measured in the sandbox on PostgreSQL 16, see docs/local-first/sync_server_volume.json)
+## 6. Capacity and storage (measured in the sandbox on PostgreSQL 16, see docs/local-first/testing/evidence/sync_server_volume.json)
 Events are stored as JSONB (about 1.1 KB per test event, about 1.5 KB per row with indexes). 1 million events is about 1.5 GB; the log is append-only and per store. No archiving or deletion exists (NOT BUILT: retention policy is an owner decision; a store that needs a fresh start needs a snapshot design, S5e).
 Writers of one store are serialised by design (one lock per store, held for one batch, about 100 ms for 500 events in the sandbox); different stores do not block each other.
 

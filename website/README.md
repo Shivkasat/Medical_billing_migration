@@ -12,7 +12,7 @@ npm run build      # type-check + production build into dist/
 npm run preview    # serve the production build
 ```
 
-The site can be deployed to any static host, or served by the billing backend on the app host (landing at "/", login at "/login") (see `../MARKETING_SITE.md`).
+The site can be deployed to any static host, or served by the billing backend on the app host (landing at "/", login at "/login") (see `../docs/cloud-saas/website/MARKETING_SITE.md`).
 Dev server port: 5174. Bundles are emitted to `dist/site-assets/`.
 
 ## Where to edit

@@ -1,10 +1,12 @@
 # Medverse Local-First: Audit, Architecture and Session Plan
 
+> **Docs layout note (docs step, 24 Nov 2026):** the old `PROGRESS.md` was split. Wherever this plan says "update / write PROGRESS.md", the pieces go to: `../status/PROGRESS.md` (current step, NOT RUN of the last step, next step), `../status/PENDING_MANUAL_TESTS.md`, `../status/OPEN_ISSUES.md`, `../history/PROGRESS_HISTORY.md` (detail) and `../history/CHANGELOG.md` (commit texts). See [../README.md](../README.md), section "Where updates go". The text below is unchanged except for corrected paths.
+
 Prepared 10 Nov 2026 from repo_5f28beb.zip (419 files). This is a read-only audit and plan. No code was changed and no tests were run while preparing it. Everything below marked 'verified' was read in the code; everything else is a recommendation.
 
 ## 0. How to use this document
 
-- Save this file as docs/local-first/PLAN.md in the repo.
+- Save this file as docs/local-first/plan/PLAN.md in the repo.
 - Start every new Claude session by attaching: the latest repo zip and this PLAN.md (PROGRESS.md is inside the zip once Phase 0 creates it).
 - Paste the MASTER CONTEXT block (section 7) first, then the prompt of the one step you are on (sections 8 and 9).
 - Every step ends with Claude writing PROGRESS.md and printing the NEXT SESSION PROMPT, which includes a summary of the previous work so the next session can continue. Paste that into a fresh session. This is how work continues without Claude remembering anything.
@@ -119,8 +121,8 @@ Stack: FastAPI + SQLAlchemy 2 (sync) + Alembic + PostgreSQL, React 18 + Vite + T
 The repo is a multi-tenant cloud SaaS that is being turned into one common Windows
 installer with three modes: Single PC, LAN (server + clients), Independent PCs + Cloud Sync.
 
-FIRST, before any change: read docs/local-first/PLAN.md, docs/local-first/PROGRESS.md and
-docs/local-first/DECISIONS.md (if they exist), then the parts of PROJECT_DOCS.md that touch
+FIRST, before any change: read docs/local-first/plan/PLAN.md, docs/local-first/status/PROGRESS.md and
+docs/local-first/decisions/DECISIONS.md (if they exist), then the parts of PROJECT_DOCS.md that touch
 your task. Inspect the real code you will change. Do not rely on memory of earlier sessions.
 If a PREVIOUS WORK SUMMARY is pasted below, read it too and check it against PROGRESS.md and
 the actual code; if they disagree, tell me before continuing.
@@ -143,7 +145,7 @@ RULES
    time, in order. If I get stuck, I will paste the error and you help me from there.
 
 AT THE END
-- Update docs/local-first/PROGRESS.md: done / Verified / NOT RUN / open issues / decisions made.
+- Update docs/local-first/status/PROGRESS.md: done / Verified / NOT RUN / open issues / decisions made.
 - Print the NEXT SESSION PROMPT in one code block. It must contain, in this order:
   (a) this master context,
   (b) a PREVIOUS WORK SUMMARY of 10 to 20 lines: which steps are finished, what was built or
@@ -186,15 +188,15 @@ BRING BACK TO ME: the test counts, the failing list, and the commands I must run
 STEP S1: Write documentation only. No code.
 My answers to decisions D1 to D10 in PLAN.md section 3: <FILL IN: accept all recommendations,
 or list changes>.
-1. Create docs/local-first/DECISIONS.md with one ADR per decision (context, decision,
+1. Create docs/local-first/decisions/DECISIONS.md with one ADR per decision (context, decision,
    consequences, what would make us revisit).
-2. Create docs/local-first/ARCHITECTURE.md: current vs target, per-mode diagrams (mermaid),
+2. Create docs/local-first/plan/ARCHITECTURE.md: current vs target, per-mode diagrams (mermaid),
    folder layout (Program Files vs ProgramData), port list, trust boundaries, data flow of a
    sale in each mode.
-3. Create docs/local-first/DATA_CATEGORIES.md for Cloud Sync: for every table, classify as
+3. Create docs/local-first/plan/DATA_CATEGORIES.md for Cloud Sync: for every table, classify as
    synced-ledger / synced-master / local-only / cloud-only, with merge rule and reason.
    Base it on the real models in backend/app/models.
-4. Create docs/local-first/TEST_MATRIX.md: every test in PLAN.md section 10, with owner
+4. Create docs/local-first/testing/TEST_MATRIX.md: every test in PLAN.md section 10, with owner
    (Claude sandbox vs me on Windows), environment, and pass criteria.
 ACCEPTANCE: documents consistent with the code; every table classified; open questions listed.
 BRING BACK: list of open questions I must answer before S2a.
@@ -366,7 +368,7 @@ new installer over an old one upgrades without touching data.
 BRING BACK: build output, installer size, and my VM test results next session.
 ```
 
-### S3d. Cloud gateway for OCR, email and WhatsApp (DONE in the sandbox 15 Nov 2026; see PROGRESS "S3d" and DECISIONS D11, D12)
+### S3d. Cloud gateway for OCR, email and WhatsApp (DONE in the sandbox 15 Nov 2026; see PROGRESS_HISTORY.md "S3d" and DECISIONS D11, D12)
 
 ```
 STEP S3d: Remove API keys from the desktop product.
@@ -384,7 +386,7 @@ ACCEPTANCE: grep proves no vendor API key setting is read in desktop modes.
 BRING BACK: gateway contract, quota defaults, the WhatsApp ADR for my decision.
 ```
 
-### S4a. LAN server mode (DONE in the sandbox 15 Nov 2026; see PROGRESS "S4a", DECISIONS D3 addendum, LAN_RUNBOOK.md)
+### S4a. LAN server mode (DONE in the sandbox 15 Nov 2026; see PROGRESS_HISTORY.md "S4a", DECISIONS D3 addendum, LAN_RUNBOOK.md)
 
 ```
 STEP S4a: LAN Server. First apply my D3 decision: <TLS with local CA | HTTP LAN cookie policy>.
@@ -406,7 +408,7 @@ ACCEPTANCE: tests green; I can open the server URL from a second PC with the doc
 BRING BACK: the two-PC steps I must run and the output to paste.
 ```
 
-### S4b. LAN client mode (DONE in the sandbox 15 Nov 2026; see PROGRESS "S4b", DECISIONS D3 addendum 2, LAN_RUNBOOK.md section 7)
+### S4b. LAN client mode (DONE in the sandbox 15 Nov 2026; see PROGRESS_HISTORY.md "S4b", DECISIONS D3 addendum 2, LAN_RUNBOOK.md section 7)
 
 ```
 STEP S4b: LAN Client shell and connection experience. Paste my S4a two-PC results: <PASTE>.
@@ -423,7 +425,7 @@ no duplicate bill is created.
 BRING BACK: results of the manual list; screenshots description if something looks wrong.
 ```
 
-### S4c. LAN concurrency and failure testing (real PostgreSQL) (DONE in the sandbox 16 Nov 2026; see PROGRESS "S4c", DECISIONS D3 addendum 3, LAN_TEST_RUNBOOK.md)
+### S4c. LAN concurrency and failure testing (real PostgreSQL) (DONE in the sandbox 16 Nov 2026; see PROGRESS_HISTORY.md "S4c", DECISIONS D3 addendum 3, LAN_TEST_RUNBOOK.md)
 
 ```
 STEP S4c: Prove LAN behaviour. No new features.
@@ -433,14 +435,14 @@ STEP S4c: Prove LAN behaviour. No new features.
 2. Fix real bugs they reveal (lock ordering, missing locks), each with a regression test.
 3. Failure drills: server stop/start mid-billing, PostgreSQL restart, power-cut style kill,
    DHCP IP change. Record what happens to data.
-4. Write docs/local-first/LAN_TEST_RUNBOOK.md for my physical tests: two PCs on Ethernet, two
+4. Write docs/local-first/runbooks/LAN_TEST_RUNBOOK.md for my physical tests: two PCs on Ethernet, two
    on Wi-Fi, one Ethernet + one Wi-Fi, firewall off/on, wrong network profile, shutdown and
    restart of the main PC.
 ACCEPTANCE: concurrency results with real numbers; runbook ready.
 BRING BACK: results table; list of drills I must do on real hardware.
 ```
 
-### S5a. Sync schema preparation (additive only) (DONE in the sandbox 18 Nov 2026; see PROGRESS "S5a", DECISIONS D4 addendum, DATA_CATEGORIES section 5)
+### S5a. Sync schema preparation (additive only) (DONE in the sandbox 18 Nov 2026; see PROGRESS_HISTORY.md "S5a", DECISIONS D4 addendum, DATA_CATEGORIES section 5)
 
 ```
 STEP S5a: Prepare the database for Cloud Sync without changing behaviour.
@@ -555,7 +557,7 @@ STEP S6a: Repeatable release.
    customers (website download button) and existing customers (updater).
 6. v1 policy: every release is a FULL installer. No delta/patch updates. Record this as an ADR
    with the reason (simplicity, safety) and when to revisit.
-7. Write docs/local-first/RELEASE_HOWTO.md: the exact steps I follow to publish v1.1 after v1.0.
+7. Write docs/local-first/runbooks/RELEASE_HOWTO.md: the exact steps I follow to publish v1.1 after v1.0.
 ACCEPTANCE: dry run produces a complete release folder locally.
 BRING BACK: the manifest example and the AWS setup checklist for me.
 ```

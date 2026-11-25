@@ -1,3 +1,5 @@
+> **Superseded (docs step, 24 Nov 2026):** this is an older copy of `../../cloud-saas/whatsapp/WHATSAPP_TROUBLESHOOTING.md`. The newer file is the same text plus "Dikkat 11" ("Send via bot", customer has not messaged in the last 24 hours). Kept unchanged below; listed in docs/INVENTORY.md under DELETE CANDIDATES.
+
 # WhatsApp bot: kya hua tha aur kaise theek hua (troubleshooting)
 
 Test number (+1 555 674 4946) par bot pehli baar 2026-10-18 ko chala. Is document mein wo saari dikkatein hain jo aayi, unki wajah, aur fix, taaki agli baar seedha pata chale. Pehle "Roz ka checklist", phir "Log ki lines ka matlab", phir "Jo dikkatein aayi".

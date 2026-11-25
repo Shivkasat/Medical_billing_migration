@@ -1,6 +1,6 @@
 # LAN Server runbook (S4a): from a second PC to the server
 
-Status: written in the sandbox; NOT yet followed on two real Windows PCs (PROGRESS Test 12).
+Status: written in the sandbox; NOT yet followed on two real Windows PCs (Test 12 in PENDING_MANUAL_TESTS.md).
 Words: **server PC** = the PC where Medverse was installed as "LAN Server". **second PC** = any other PC on the same shop network.
 
 ## 1. What the installer does on the server PC

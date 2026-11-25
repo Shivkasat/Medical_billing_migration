@@ -1,3 +1,5 @@
+> **Outdated (docs step, 24 Nov 2026):** this prompt asks the AI tool for a Next.js project (static export), but [REACT_FIRST_WEBSITE_MANAGER.md](REACT_FIRST_WEBSITE_MANAGER.md) says Next.js is refused by the Website Manager. Nothing below was changed. Listed in docs/INVENTORY.md under DELETE CANDIDATES (owner decides).
+
 # ShivBilling custom storefront: AI prompt (v0 / Lovable / Claude / Cursor)
 
 Copy everything inside the box below into your AI tool, then add your own design wish at the end

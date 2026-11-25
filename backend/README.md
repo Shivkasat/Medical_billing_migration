@@ -313,7 +313,7 @@ Without Windows (development, Linux/macOS or a console): `DEPLOY_MODE=single MED
 pytest tests/test_desktop_supervisor.py tests/test_desktop_launcher.py tests/test_healthz_modes.py tests/test_desktop_service_files.py -q      # no PostgreSQL needed
 MEDVERSE_TEST_PG_BIN=/usr/lib/postgresql/16/bin pytest tests/test_desktop_supervisor_real.py -q    # real PostgreSQL, not as root, not on Windows
 ```
-> Assistant sandbox (12 Nov 2026): the above tests passed (see docs/local-first/PROGRESS.md). **The service scripts, WinSW and the launcher window were NOT run on Windows.**
+> Assistant sandbox (12 Nov 2026): the above tests passed (see docs/local-first/history/PROGRESS_HISTORY.md). **The service scripts, WinSW and the launcher window were NOT run on Windows.**
 
 ### 1r) End-to-end journeys (Step 10c)
 ```powershell

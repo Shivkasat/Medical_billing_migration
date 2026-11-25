@@ -1,0 +1,8 @@
+# Documents or files that are named in the docs on purpose but are NOT in this repo.
+# Format:  [doc path ::] name-or-path | reason        (the doc path part is optional; without it the entry is valid everywhere)
+# Every entry needs a reason. The checker prints every allowlisted name and how often it was used.
+config_plan.md | planning document of the old billing_app_full upload; never part of this repo (PROJECT_DOCS.md itself says it was not in the repo)
+MIGRATION_BASELINE.md | document of the old Flask upload billing_app_full (Alembic baseline note); not in this repo
+billing_app_full/MIGRATION_BASELINE.md | same document, named with its folder in the old Flask upload
+docs/local-first/runbooks/RELEASE_HOWTO.md | planned by PLAN.md (the release step writes it); does not exist yet
+docs/cloud-saas/website/AI_WEBSITE_BUILDER_PROMPT.md :: README.md | the prompt tells the AI tool to generate a README.md inside the website project it builds; not a repo document

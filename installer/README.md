@@ -1,6 +1,6 @@
 # Medverse_Setup.exe (local-first step S3c)
 
-One installer for a fresh install AND for updates. Inno Setup 6. **Never built or run in the assistant's sandbox (no Windows): see `docs/local-first/PROGRESS.md`, Test 10.**
+One installer for a fresh install AND for updates. Inno Setup 6. **Never built or run in the assistant's sandbox (no Windows): see `docs/local-first/status/PENDING_MANUAL_TESTS.md`, Test 10.**
 
 ## Files
 | File | What |

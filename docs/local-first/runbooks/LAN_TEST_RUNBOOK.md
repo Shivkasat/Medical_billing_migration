@@ -1,7 +1,7 @@
 # LAN physical test runbook (S4c): drills only you can do on real hardware
 
-Status: written in the sandbox (15-16 Nov 2026). The software drills already ran on real PostgreSQL 16 on Linux (PROGRESS S4c). What is left is
-everything that needs real PCs, real cables, Wi-Fi and the Windows Firewall. Do Test 12 and Test 13 of PROGRESS first (server install, second PC, certificate).
+Status: written in the sandbox (15-16 Nov 2026). The software drills already ran on real PostgreSQL 16 on Linux (S4c in PROGRESS_HISTORY.md). What is left is
+everything that needs real PCs, real cables, Wi-Fi and the Windows Firewall. Do Test 12 and Test 13 of PENDING_MANUAL_TESTS.md first (server install, second PC, certificate).
 
 Words: **S** = the server PC (installed as LAN Server). **A, B** = client PCs (installed as LAN client). Each drill: do the steps, write the result in the
 table at the bottom, and paste the table back. "SEE" = what must happen. If something else happens, STOP and paste what you saw; do not repeat it ten times.

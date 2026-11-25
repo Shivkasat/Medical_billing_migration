@@ -137,7 +137,7 @@ Also added by S5a: `sync_uuid` on every synced-ledger and synced-master table; `
 3. Negative stock after merging: the sales stay, a conflict is shown, the owner posts an adjustment (never silently clamped).
 4. Device clock more than the allowed skew away from server time: the event is accepted but flagged (limit to be set in S5d).
 
-## 7. Open questions that affect this table (also in section 9 of ARCHITECTURE.md and in PROGRESS.md)
+## 7. Open questions that affect this table (also in section 9 of ARCHITECTURE.md and in OPEN_ISSUES.md)
 
 - **Q7** Must staff logins be identical on every PC in Cloud Sync mode? (Default here: no, `tenant_users`, `roles`, `role_permissions`, `user_branches` are local-only.)
 - **Q8** Should the owner see every device's audit trail in one place? (Default: no, `tenant_audit_logs` is local-only.)
