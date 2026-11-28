@@ -163,4 +163,29 @@ S5d (device onboarding, safe merge, conflicts, collision-free numbering, recover
 
 Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
 Claude-Session: https://claude.ai/code/session_01QpXBNtD71eEsw5E2KCa6Ab
+
+--- DOCS step (24 Nov 2026), appended after its commit ---
+docs: reorganise documentation into docs/ (documents only; no code, test, script or migration changed)
+
+Structure
+- docs/README.md (index: owner, developer, support), docs/INVENTORY.md (every document: old path -> new path, type, project, read by test or script, delete candidates)
+- docs/cloud-saas/ (old root-level SaaS docs: website, whatsapp, email, permissions, migration-history), docs/legacy/ (superseded copy)
+- docs/local-first/{plan,decisions,status,history,testing,risks,sync,runbooks}/ plus README.md (overview, reading order, where updates go)
+- old PROGRESS.md split (nothing deleted): docs/local-first/status/PROGRESS.md (one screen), docs/local-first/status/PENDING_MANUAL_TESTS.md (Tests 1..18, numbers unchanged, none marked passed), docs/local-first/status/OPEN_ISSUES.md, docs/local-first/history/PROGRESS_HISTORY.md
+- old msg.txt text moved to docs/local-first/history/CHANGELOG.md; msg.txt now holds only this message
+- evidence json files moved to docs/local-first/testing/evidence/
+- new: docs/local-first/runbooks/RUN_LOCAL.md (commands collected from existing files, marked UNVERIFIED), root README.md (one page), DECISIONS.md index of D1..D16 (ids unchanged)
+- license-server/docs, sync-server/docs, cloud-gateway/docs stay with their code
+- scripts/check_doc_links.py (stdlib only) + scripts/check_doc_links_allowlist.txt (every entry has a reason)
+
+Content rules kept: no document deleted; text unchanged except corrected paths and references, "superseded / outdated" banners, a layout note in PLAN.md, indexes.
+Moves were made without git (the zip has no .git); the old -> new mapping is in docs/INVENTORY.md.
+
+Checks run for this step: python scripts/check_doc_links.py -> 0 broken. Tests that read documents or doc-like files, unchanged results before and after the move:
+backend (test_deploy_modes, test_deploy_files, test_desktop_service_files, test_runtime_config) 116 passed; sync-server tests/test_static_and_config.py 7 passed;
+cloud-gateway tests/test_privacy.py 14 passed; license-server tests/test_security.py 14 passed.
+The full backend suite was NOT run: no code changed.
+NOT RUN / not verified: every command in RUN_LOCAL.md; Windows; real AWS; real hardware. Nothing was committed by Claude.
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
 ```

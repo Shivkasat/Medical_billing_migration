@@ -10,6 +10,7 @@ from .. import errors as E
 from ..config import Limits
 from ..models import Device, Tenant
 from . import audit
+from . import pairing as pairing_svc
 from . import policy as policy_svc
 from .auth import Principal, tenant_exists_or_create
 
@@ -23,7 +24,7 @@ def device_code(ordinal: int) -> str:
     return letters
 
 
-def register(s: Session, p: Principal, device_id, label: str | None, app_version: str | None, limits: Limits) -> dict:
+def register(s: Session, p: Principal, device_id, label: str | None, app_version: str | None, limits: Limits, *, pairing_code: str | None = None) -> dict:
     """Idempotent: the same licence device with the same device_id gets the same code again."""
     tenant_exists_or_create(s, p.tenant_id, p.now)
     tenant = s.execute(select(Tenant).where(Tenant.tenant_id == p.tenant_id).with_for_update().execution_options(populate_existing=True)).scalar_one()      # serialises registrations of one store
@@ -42,6 +43,7 @@ def register(s: Session, p: Principal, device_id, label: str | None, app_version
         taken = s.execute(select(Device.licence_device_id).where(Device.tenant_id == p.tenant_id, Device.device_id == device_id)).first()
         if taken:
             raise E.DeviceIdTaken()
+        pairing_svc.check(s, p.tenant_id, pairing_code, p.now)       # S5e (R18): only a NEW device, only when the owner set a code for the store
         code = device_code(tenant.next_device_ordinal)
         tenant.next_device_ordinal += 1
         dev = Device(tenant_id=p.tenant_id, licence_device_id=p.licence_device_id, device_id=device_id, device_code=code, status="active", label=label,

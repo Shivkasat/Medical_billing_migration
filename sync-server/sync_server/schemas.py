@@ -17,6 +17,11 @@ class RegisterIn(In):
     device_id: uuid.UUID                       # device_info.device_id of the desktop
     label: str | None = Field(default=None, max_length=120)
     app_version: str | None = Field(default=None, max_length=40)
+    pairing_code: str | None = Field(default=None, max_length=128)       # S5e (R18): only read when the store has set a pairing code; never stored or logged
+
+
+class PairingIn(In):
+    code: str = Field(max_length=128)
 
 
 class HeartbeatIn(In):

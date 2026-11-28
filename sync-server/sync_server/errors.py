@@ -30,6 +30,9 @@ DeviceRevoked = _make("DeviceRevoked", 403, "device_revoked", "This device has b
 DeviceNotRegistered = _make("DeviceNotRegistered", 403, "device_not_registered", "Register this device first (POST /v1/devices/register).")
 DeviceConflict = _make("DeviceConflict", 409, "device_conflict", "This licence device is already registered with a different device id.")
 DeviceIdTaken = _make("DeviceIdTaken", 409, "device_id_taken", "This device id belongs to another registered device.")
+PairingRequired = _make("PairingRequired", 403, "pairing_required", "This store requires the pairing code to add a device. Enter the code the owner set.")
+PairingInvalid = _make("PairingInvalid", 403, "pairing_invalid", "The pairing code is not correct.")
+PairingLocked = _make("PairingLocked", 429, "pairing_locked", "Too many wrong pairing codes. Wait and ask the owner for the code.")
 # requests
 InvalidRequest = _make("InvalidRequest", 422, "invalid_request", "The request is not valid.")
 BatchTooLarge = _make("BatchTooLarge", 413, "batch_too_large", "The batch is too large.")

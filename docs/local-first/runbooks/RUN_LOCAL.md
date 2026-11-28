@@ -55,6 +55,9 @@ Settings for a desktop install: `backend/medverse.env.example` (non-secret; `DEP
 ### D3. Windows installer: UNVERIFIED
 Build and VM test steps are in `installer/README.md` and Test 10 of [PENDING_MANUAL_TESTS.md](../status/PENDING_MANUAL_TESTS.md). Never built or run by the assistant.
 
+### D4. The Sync page and the housekeeping interval (S5e): UNVERIFIED on Windows
+Desktop bundle, owner signed in: top bar **Sync** (`/sync`). It needs the desktop built with `npm run build:desktop` in `<repo>\frontend` (the cloud bundle does not contain it; checked by searching the cloud build for `api/sync`). The page calls `/api/sync/*` (backend `sync` mode). The housekeeping run (sweep + ledger check, reports only) happens every 24 h; change it with the environment variable `MEDVERSE_SYNC_MAINTENANCE_SECONDS` (0 = off), for example `$env:MEDVERSE_SYNC_MAINTENANCE_SECONDS="600"` before starting the service for a quick test. Sources: `backend/app/sync/factory.py`, `frontend/src/pages/SyncPage.tsx`. Test 19 in [PENDING_MANUAL_TESTS.md](../status/PENDING_MANUAL_TESTS.md).
+
 ## E. Satellite projects (each from its own folder)
 - **Licence server**, tests: `cd <repo>\license-server ; pip install -r requirements-dev.txt ; python -m pytest`. Run locally: the command block in `license-server/README.md` ("Run it locally"; serves http://127.0.0.1:8480). UNVERIFIED
 - **Sync server**, tests: `cd <repo>\sync-server ; pip install -r requirements-dev.txt ; python -m pytest`. Run: `set SYNC_DATABASE_URL=...` and `set SYNC_DEVICE_KEYS_FILE=keys\license_public_keys.json`, then `python -m sync_server.cli migrate`, then `uvicorn sync_server.main:app_factory --factory --port 8490` (source: `sync-server/README.md`). UNVERIFIED
@@ -64,6 +67,6 @@ Build and VM test steps are in `installer/README.md` and Test 10 of [PENDING_MAN
 `cd <repo>\backend ; pytest` (the README quotes counts per step; current counts live only in [PROGRESS.md](../status/PROGRESS.md) and [TEST_MATRIX.md](../testing/TEST_MATRIX.md)). Real-PostgreSQL files need `MEDVERSE_TEST_PG_BIN=<pg bin>` and a non-root user (not on Windows).
 
 ## Paths checked to exist in this repo (only that; not that the commands work)
-`backend/app/main.py`, `backend/app/serve.py`, `backend/app/worker.py`, `backend/app/desktop/medverse_service.py`, `backend/app/desktop/launcher.py`, `backend/scripts/dev_local_stack.ps1`,
+`backend/app/main.py`, `backend/app/serve.py`, `backend/app/sync/factory.py`, `frontend/src/pages/SyncPage.tsx`, `backend/app/worker.py`, `backend/app/desktop/medverse_service.py`, `backend/app/desktop/launcher.py`, `backend/scripts/dev_local_stack.ps1`,
 `backend/scripts/service/medverse_service.ps1`, `backend/requirements-desktop.txt`, `backend/medverse.env.example`, `run_offline.ps1`, `run_offline.bat`, `Procfile`,
 `license-server/license_server/cli.py`, `sync-server/sync_server/cli.py`, `cloud-gateway/cloud_gateway/__main__.py`.

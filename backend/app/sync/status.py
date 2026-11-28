@@ -38,6 +38,7 @@ def status(db: Session, *, mode: str = "sync", agent_running: bool = False) -> d
         "clock_suspect_events": db.execute(select(func.count()).select_from(SyncLog).where(SyncLog.event == "clock_suspect")).scalar_one(),
         "duplicates_detected": db.execute(select(func.count()).select_from(SyncLog).where(SyncLog.event.in_(("duplicate_document", "duplicate_movement")))).scalar_one(),
         "last_sweep": capture.get_state(db, "sweep_last"), "last_ledger_check": capture.get_state(db, "ledger_check_last"),
+        "maintenance_last_at": capture.get_state(db, "maintenance_last_at"), "last_integrity_check": json.loads(capture.get_state(db, "integrity_last") or "null"),
         "server_limits": json.loads(capture.get_state(db, "server_limits") or "null"),
         "policy_version": capture.get_state(db, "policy_version"), "snapshot": capture.get_state(db, "snapshot_done"),
         "numbering": numbering_block(db, info),

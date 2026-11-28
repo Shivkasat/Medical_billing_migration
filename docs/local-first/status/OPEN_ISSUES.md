@@ -1,8 +1,10 @@
 # OPEN ISSUES - Medverse Local-First
 
-> Moved out of the old `PROGRESS.md` (section "Open issues") without changing the text. Technical risks of the sync series are tracked separately in `../risks/SYNC_RISKS.md` (R1 to R21+). Decisions are in `../decisions/DECISIONS.md`.
+> Moved out of the old `PROGRESS.md` (section "Open issues") without changing the text. Technical risks of the sync series are tracked separately in `../risks/SYNC_RISKS.md` (R1 to R26). Decisions are in `../decisions/DECISIONS.md`.
 
 ## Open issues
+
+- **S5e / open items (for you):** (1) the Sync page was type-checked and built (cloud and desktop bundles) and its helper logic has node tests, but it was **never opened in a browser or on Windows**: expect layout fixes on the first look (Test 19). (2) Nothing of S5e ran on real PostgreSQL (the PostgreSQL variants of the tests were skipped here: no PostgreSQL in the sandbox). (3) D17 needs your answer: the pairing code stays optional and is set only through the ops API (no screen); the scheduler runs every 24 h and only reports; "Seen" on a conflict changes no data. (4) The integrity check compares which rows exist and the stock ledger, **not field values** (R23); on a large store it reads all events of the store on the server (R22). (5) The merge approval screen shows the "need a look" and "clash" lists as raw lines (counts and the lists, unformatted). (6) The archival job is only a plan: `docs/local-first/plan/ARCHIVAL_PLAN.md` lists the questions only you can answer. (7) No browser-level (component) tests exist: the repo has no jsdom setup.
 
 - **S5c / owner approvals (22 Nov 2026):** see DECISIONS (approvals + D15) and `SYNC_RISKS.md` (R1 to R17). The most serious open items: R1 the PostgreSQL version is unknown; R2 issued invoice numbers vs the unique key (interim marker rule, real fix in S5d); R3 stale overwrite by device clocks; R4 a joiner with local data is not merged yet; R5 restore of an old device backup; R6 writes that bypass the ORM are not captured; R7 ledger documents are deleted physically on receivers.
 

@@ -39,4 +39,4 @@ def test_real_postgres_no_drift_downgrade_upgrade_and_append_only_audit(pg_clust
     eng.dispose()
     migrate.downgrade(url, "base")
     migrate.upgrade(url)
-    assert migrate.current_head() == "0002"      # S5d added 0002 (devices.events_pushed)
+    assert migrate.current_head() == "0003"      # S5d added 0002 (devices.events_pushed), S5e added 0003 (tenant_pairing)

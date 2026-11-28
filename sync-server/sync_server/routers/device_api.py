@@ -7,8 +7,11 @@ from pydantic import ValidationError
 from .. import errors as E
 from ..schemas import ConflictsIn, HeartbeatIn, RegisterIn
 from ..services import conflicts as conflicts_svc
+from ..services import device_status as status_svc
 from ..services import devices as devices_svc
 from ..services import events as events_svc
+from ..services import integrity as integrity_svc
+from ..services import pairing as pairing_svc
 from ..services import policy as policy_svc
 from ..services.auth import authenticate_device
 from .deps import ctx_of, db_session, read_json_limited
@@ -36,9 +39,15 @@ async def register(request: Request, authorization: str | None = Header(default=
     _need_token(authorization)
     ctx = ctx_of(request)
     body = await _model(request, RegisterIn)
-    with db_session(ctx) as s:
-        p = authenticate_device(ctx, s, authorization, require_registered=False)
-        return devices_svc.register(s, p, body.device_id, body.label, body.app_version, ctx.settings.limits)
+    try:
+        with db_session(ctx) as s:
+            p = authenticate_device(ctx, s, authorization, require_registered=False)
+            return devices_svc.register(s, p, body.device_id, body.label, body.app_version, ctx.settings.limits, pairing_code=body.pairing_code)
+    except (E.PairingInvalid, E.PairingRequired) as exc:
+        with db_session(ctx) as s:                                    # the refused request rolled back; the failure is counted in its own transaction (S5e R18)
+            p = authenticate_device(ctx, s, authorization, require_registered=False)
+            pairing_svc.record_failure(s, p.tenant_id, p.licence_device_id, p.now, exc.code)
+        raise
 
 
 @router.post("/devices/heartbeat")
@@ -106,3 +115,53 @@ def list_conflicts(request: Request, limit: int = Query(default=100, ge=1, le=20
     with db_session(ctx) as s:
         p = authenticate_device(ctx, s, authorization)
         return {"conflicts": conflicts_svc.list_for_tenant(s, p, limit)}
+
+
+# ───────────────────────── S5e ─────────────────────────
+@router.get("/devices")
+def devices(request: Request, authorization: str | None = Header(default=None)):
+    """The devices of this store (no licence ids). Any registered device of the store may read it: it shows the owner which computers sync and which are behind."""
+    ctx = ctx_of(request)
+    with db_session(ctx) as s:
+        p = authenticate_device(ctx, s, authorization)
+        return status_svc.overview(s, p.tenant_id, p.now, own_licence_device_id=p.licence_device_id)
+
+
+def _take_for_integrity(ctx, p) -> None:
+    if ctx.limiter is not None:                                       # the scan reads the store's events: cost it like a push of 500 events
+        ok, wait, scope = ctx.limiter.take(p.tenant_id, str(p.licence_device_id), 500)
+        if not ok:
+            raise E.RateLimited(details={"retry_after": int(wait), "scope": scope}, headers={"Retry-After": str(int(wait))})
+
+
+@router.get("/integrity/summary")
+def integrity_summary(request: Request, authorization: str | None = Header(default=None)):
+    ctx = ctx_of(request)
+    with db_session(ctx) as s:
+        p = authenticate_device(ctx, s, authorization)
+        _take_for_integrity(ctx, p)
+        from ..models import Tenant
+        t = s.get(Tenant, p.tenant_id)
+        return integrity_svc.summary(s, p.tenant_id, int(t.last_seq) if t else 0)
+
+
+@router.get("/integrity/entities")
+def integrity_entities(request: Request, entity_type: str = Query(min_length=1, max_length=40), after: str | None = Query(default=None, max_length=64),
+                       limit: int = Query(default=2000, ge=1, le=integrity_svc.MAX_PAGE), authorization: str | None = Header(default=None)):
+    ctx = ctx_of(request)
+    if entity_type not in integrity_svc.ENTITY_TYPES:
+        raise E.InvalidRequest("Unknown entity_type.", details={"entity_types": list(integrity_svc.ENTITY_TYPES)})
+    with db_session(ctx) as s:
+        p = authenticate_device(ctx, s, authorization)
+        _take_for_integrity(ctx, p)
+        return integrity_svc.uuid_page(s, p.tenant_id, entity_type, after, limit)
+
+
+@router.get("/integrity/ledger-products")
+def integrity_products(request: Request, after: str | None = Query(default=None, max_length=64), limit: int = Query(default=2000, ge=1, le=integrity_svc.MAX_PAGE),
+                       authorization: str | None = Header(default=None)):
+    ctx = ctx_of(request)
+    with db_session(ctx) as s:
+        p = authenticate_device(ctx, s, authorization)
+        _take_for_integrity(ctx, p)
+        return integrity_svc.product_page(s, p.tenant_id, after, limit)

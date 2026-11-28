@@ -102,3 +102,9 @@ Documents listed: 70 (the .md files, msg.txt, requirements*.txt and golden route
 6. `docs/local-first/history/PROGRESS_HISTORY.md` section "Decisions (PLAN section 3 ...)": a short summary that duplicates DECISIONS.md. Kept because the rule was to delete nothing from the old PROGRESS.
 7. `docs/local-first/testing/evidence/sync_s5d_volume.json`: its own note in PROGRESS_HISTORY says the run was made before the convergence change and not repeated; keep as evidence but treat as stale.
 Not candidates but worth a look: `PROJECT_DOCS.md` (306 KB, generated 2026-10-09, mentions the old Flask zip as source) and `MIGRATION_TRACKER.md` (207 KB): large, partly historical.
+
+## S5e changes to the documents (25 Nov 2026)
+The table above was made in the docs step and is not regenerated here. In S5e:
+- NEW: [docs/local-first/plan/ARCHIVAL_PLAN.md](local-first/plan/ARCHIVAL_PLAN.md) (project: local-first + sync server; type: plan; read by no test or script).
+- EDITED (text added, nothing removed): [DECISIONS.md](local-first/decisions/DECISIONS.md) (D17 and its index line), [SYNC_RISKS.md](local-first/risks/SYNC_RISKS.md) (section "After S5e"), [OPEN_ISSUES.md](local-first/status/OPEN_ISSUES.md), [PENDING_MANUAL_TESTS.md](local-first/status/PENDING_MANUAL_TESTS.md) (Test 19), [TEST_MATRIX.md](local-first/testing/TEST_MATRIX.md) (S5e results), [PROGRESS.md](local-first/status/PROGRESS.md) (rewritten for S5e; the S5d paragraphs moved to [PROGRESS_HISTORY.md](local-first/history/PROGRESS_HISTORY.md)), [CHANGELOG.md](local-first/history/CHANGELOG.md) (docs-step message appended), [RUN_LOCAL.md](local-first/runbooks/RUN_LOCAL.md), [README.md](local-first/README.md), `sync-server/docs/API_CONTRACT.md`, `sync-server/docs/AWS_DEPLOYMENT.md`.
+- Read by a test: `sync-server/tests/test_static_and_config.py` scans the sync-server documents for key material (re-run in S5e, passes). No test reads any other document by path.

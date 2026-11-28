@@ -108,7 +108,10 @@ def test_desktop_routes_are_cloud_minus_cloud_only_features_in_the_same_order(mo
     S5D_ROUTES = ["/api/sync/status", "/api/sync/onboarding", "/api/sync/onboarding/start", "/api/sync/onboarding/run", "/api/sync/onboarding/rollback", "/api/sync/merge",
                   "/api/sync/merge/{merge_id}/approve", "/api/sync/merge/{merge_id}/cancel", "/api/sync/recovery/assess", "/api/sync/recovery/verify", "/api/sync/recovery/confirm",
                   "/api/sync/recovery/identity", "/api/sync/recovery/server-restore", "/api/sync/consistency/sweep", "/api/sync/consistency/ledger-check", "/api/sync/consistency/repair",
-                  "/api/sync/consistency/duplicates"]            # S5d: the owner API of the device (sync mode only; every one needs the shop owner)
+                  "/api/sync/consistency/duplicates",
+                  # S5e: the Sync page (conflicts, stuck changes, sync now, devices of the shop, integrity check)
+                  "/api/sync/conflicts", "/api/sync/conflicts/{conflict_id}/acknowledge", "/api/sync/failed", "/api/sync/retry-failed", "/api/sync/now", "/api/sync/devices",
+                  "/api/sync/integrity"]            # S5d + S5e: the owner API of the device (sync mode only; every one needs the shop owner)
     assert sorted(sync_routes) == (sorted(S5D_ROUTES) if mode == "sync" else [])
     desktop_all = [r for r in desktop_all if not r[1].startswith("/api/sync/")]
     # S3b: the licence endpoints exist in desktop modes only (never in cloud); everything else must stay cloud minus cloud-only

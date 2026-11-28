@@ -44,6 +44,7 @@ class Intervals:
     pull_seconds: float = 15.0
     heartbeat_seconds: float = 60.0
     max_backoff_seconds: float = 300.0
+    maintenance_seconds: float = 86400.0       # S5e: the sweep (R7) and the ledger check (R6) run when this long has passed since their last run (0 = never)
 
 
 @dataclass
@@ -83,6 +84,9 @@ class SyncAgent:
         self.mono: Callable[[], float] = time.monotonic      # injectable clock for the cool-down (tests)
         self._cool_until = 0.0                               # S5d-1: no call is made before this moment (server busy / failing)
         self._cool_n = 0
+        self.lock = threading.RLock()                        # S5e: the background loop and "Sync now" never run a cycle at the same time
+        self.hook: Callable[[str], None] = lambda point: None  # crash-injection points (tests only); never set in the product
+        self.pairing_code: str | None = None                 # S5e (R18): set by the onboarding for ONE register call, then cleared; never stored or logged
 
     # ───────────────────────── plumbing ─────────────────────────
     def _call(self, method: str, path: str, *, body=None, params=None) -> Reply | None:
@@ -161,7 +165,13 @@ class SyncAgent:
             db.commit()
         if done:
             return True
-        reply = self._call("POST", "/v1/devices/register", body={"device_id": str(device_id), "label": self.label, "app_version": self.app_version})
+        body = {"device_id": str(device_id), "label": self.label, "app_version": self.app_version}
+        if self.pairing_code:
+            body["pairing_code"] = self.pairing_code
+        try:
+            reply = self._call("POST", "/v1/devices/register", body=body)
+        finally:
+            self.pairing_code = None                         # the code lives in memory for this one call only
         if reply is None:
             return False
         if reply.status != 200 or not reply.body:
@@ -200,6 +210,10 @@ class SyncAgent:
     def _handle_refusal(self, reply: Reply) -> bool:
         code = reply.code or f"http_{reply.status}"
         self.last_error = code
+        if code.startswith("pairing_"):                      # S5e: the owner's server-checked code is missing or wrong; fixable by the owner, so NOT a block
+            msg = ((reply.body or {}).get("error") or {}).get("message") if isinstance((reply.body or {}).get("error"), dict) else None
+            self.last_error = f"{code}: {msg or 'pairing code refused by the sync server'}"
+            return False
         if code in STOPPING or code in ("device_conflict", "device_id_taken"):
             self._block(code)
         elif code == "device_not_registered":
@@ -293,7 +307,9 @@ class SyncAgent:
         if not envs:
             out["ok"] = True
             return out
+        self.hook("push:before_send")
         reply = self._call("POST", "/v1/events/push", body={"events": envs})
+        self.hook("push:after_reply")
         if reply is None:
             return out
         if reply.status == 413:                                       # too big for the server: halve and try again next time
@@ -305,6 +321,7 @@ class SyncAgent:
             return out
         results = reply.body["results"]
         now = self.now()
+        self.hook("push:before_mark")
         with self.sf() as db:
             for oid, e, r in zip(ids, envs, results):
                 o = db.get(SyncOutbox, oid)
@@ -346,12 +363,16 @@ class SyncAgent:
             self._handle_refusal(reply)
             return out
         body = reply.body
+        self.hook("pull:after_fetch")
         with self.sf() as db:                                          # ONE transaction: store the page, apply it, move the cursor
             cid = self._client_id(db)
             apply_mod.store_page(db, cid, body["events"])
+            self.hook("pull:after_store")
             counts = apply_mod.apply_pending(db, cid)
+            self.hook("pull:after_apply")
             capture.set_state(db, "pull_cursor", body["next_cursor"])
             capture.set_state(db, "last_pull_at", self.now().isoformat())
+            self.hook("pull:before_commit")
             db.commit()
         out.update(events=len(body["events"]), applied=counts["applied"] + counts["conflict"], pending=counts["pending"], failed=counts["failed"], more=bool(body["has_more"]), ok=True)
         return out
@@ -399,17 +420,50 @@ class SyncAgent:
     # ───────────────────────── loops ─────────────────────────
     def run_cycle(self) -> dict:
         """Everything once, in order. Used by tests and by the loop."""
-        if self.blocked():
-            return {"blocked": self.blocked()}
-        r = {"registered": self.ensure_registered()}
-        if not r["registered"]:
+        with self.lock:
+            if self.blocked():
+                return {"blocked": self.blocked()}
+            r = {"registered": self.ensure_registered()}
+            if not r["registered"]:
+                return r
+            r["push"] = self.push_all()
+            r["pull"] = self.pull_all()
+            r["retry"] = self.retry_inbox()
+            r["conflicts"] = self.upload_conflicts()
+            r["heartbeat"] = self.heartbeat()
             return r
-        r["push"] = self.push_all()
-        r["pull"] = self.pull_all()
-        r["retry"] = self.retry_inbox()
-        r["conflicts"] = self.upload_conflicts()
-        r["heartbeat"] = self.heartbeat()
-        return r
+
+    # ───────────────────────── maintenance (S5e: the scheduler for R6 / R7) ─────────────────────────
+    def maintenance_due(self, db: Session) -> bool:
+        gap = self.iv.maintenance_seconds
+        if gap <= 0:
+            return False
+        last = capture.get_state(db, "maintenance_last_at")
+        if not last:
+            return True
+        try:
+            return (self.now() - datetime.fromisoformat(last)).total_seconds() >= gap
+        except ValueError:
+            return True
+
+    def maintenance_once(self, *, force: bool = False) -> dict | None:
+        """The sweep (rows written outside the ORM) and the ledger-vs-counters check, when due. REPORTS or ADDS events only: the ledger check is run WITHOUT fix, so a
+        finding is written to the log and the status and waits for the owner; stock counters are never rewritten by the scheduler. Nothing runs while blocked or while
+        the join flow is not `live`. -> None when not due / not allowed, else {"sweep": ..., "ledger": ...}."""
+        from app.sync import consistency
+        with self.lock:
+            if self.blocked() or self.onboarding_active():
+                return None
+            with self.sf() as db:
+                if not force and not self.maintenance_due(db):
+                    return None
+                cid = self._client_id(db)
+                sweep = consistency.sweep(db, cid)
+                self.hook("maintenance:after_sweep")
+                ledger = consistency.ledger_check(db, cid, fix=False)
+                capture.set_state(db, "maintenance_last_at", self.now().isoformat())
+                db.commit()
+            return {"sweep": sweep, "ledger": ledger}
 
     def run_forever(self) -> None:                                     # pragma: no cover  (thread entry point; the pieces are tested)
         while not self.stop.is_set():
@@ -419,17 +473,19 @@ class SyncAgent:
                     self.stop.wait(self.iv.heartbeat_seconds)
                     continue
                 ok = True
-                if t - self._last["push"] >= self.iv.push_seconds:
-                    self._last["push"] = t
-                    ok &= self.push_all(max_batches=20)["rejected"] >= 0
-                if t - self._last["pull"] >= self.iv.pull_seconds:
-                    self._last["pull"] = t
-                    self.pull_all(max_pages=20)
-                    self.retry_inbox()
-                    self.upload_conflicts()
-                if t - self._last["heartbeat"] >= self.iv.heartbeat_seconds:
-                    self._last["heartbeat"] = t
-                    self.heartbeat()
+                with self.lock:
+                    if t - self._last["push"] >= self.iv.push_seconds:
+                        self._last["push"] = t
+                        ok &= self.push_all(max_batches=20)["rejected"] >= 0
+                    if t - self._last["pull"] >= self.iv.pull_seconds:
+                        self._last["pull"] = t
+                        self.pull_all(max_pages=20)
+                        self.retry_inbox()
+                        self.upload_conflicts()
+                    if t - self._last["heartbeat"] >= self.iv.heartbeat_seconds:
+                        self._last["heartbeat"] = t
+                        self.heartbeat()
+                    self.maintenance_once()
                 self._fail = 0
             except Exception:
                 self._fail += 1

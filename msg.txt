@@ -1,23 +1,14 @@
-docs: reorganise documentation into docs/ (documents only; no code, test, script or migration changed)
+S5e (Sync page, integrity check against the cloud, housekeeping scheduler, optional server-checked pairing code, per-device status, crash matrix with real process kills)
 
-Structure
-- docs/README.md (index: owner, developer, support), docs/INVENTORY.md (every document: old path -> new path, type, project, read by test or script, delete candidates)
-- docs/cloud-saas/ (old root-level SaaS docs: website, whatsapp, email, permissions, migration-history), docs/legacy/ (superseded copy)
-- docs/local-first/{plan,decisions,status,history,testing,risks,sync,runbooks}/ plus README.md (overview, reading order, where updates go)
-- old PROGRESS.md split (nothing deleted): docs/local-first/status/PROGRESS.md (one screen), docs/local-first/status/PENDING_MANUAL_TESTS.md (Tests 1..18, numbers unchanged, none marked passed), docs/local-first/status/OPEN_ISSUES.md, docs/local-first/history/PROGRESS_HISTORY.md
-- old msg.txt text moved to docs/local-first/history/CHANGELOG.md; msg.txt now holds only this message
-- evidence json files moved to docs/local-first/testing/evidence/
-- new: docs/local-first/runbooks/RUN_LOCAL.md (commands collected from existing files, marked UNVERIFIED), root README.md (one page), DECISIONS.md index of D1..D16 (ids unchanged)
-- license-server/docs, sync-server/docs, cloud-gateway/docs stay with their code
-- scripts/check_doc_links.py (stdlib only) + scripts/check_doc_links_allowlist.txt (every entry has a reason)
+- Owner Sync page (frontend/src/pages/SyncPage.tsx, route /sync, desktop bundle only, owner only; helpers + node tests in lib/sync.ts): one-sentence state, last sent / received, stuck changes with reasons and Retry, Sync now, conflicts with both values and "Seen" (changes no data), computers of the shop with health and lag, joining (pairing, merge approval, undo), recovery (3 steps, identity, server restore), "Check against the cloud".
+- backend/app/sync/ops.py + 7 owner routes (conflicts, conflicts/{id}/acknowledge, failed, retry-failed, now, devices, integrity). Integrity REPORTS only (entities per type by digest, stock ledger vs cloud, own counters vs own ledger; identity-merge aliases count as present; "inconclusive" while the device is not in step). Agent: one lock for the loop, Sync now and the check; housekeeping scheduler (sweep + ledger check WITHOUT fix, every 24 h, MEDVERSE_SYNC_MAINTENANCE_SECONDS, 0 = off); crash hooks (tests only); pairing code handed to ONE register call.
+- sync-server: optional server-checked pairing code (R18; migration 0003 = new empty table tenant_pairing; scrypt hash only; new devices only; lockout after 10 wrong codes in 15 min); GET /v1/devices and ops GET /v1/ops/tenants/{t}/devices/status; read-only GET /v1/integrity/{summary,entities,ledger-products}, rate-limited. sync-server/docs/API_CONTRACT.md section 12, sync-server/docs/AWS_DEPLOYMENT.md section 10.
+- Docs: DECISIONS D17 (owner approval pending), SYNC_RISKS R22 to R26, OPEN_ISSUES, Test 19, docs/local-first/plan/ARCHIVAL_PLAN.md (plan only, nothing built), RUN_LOCAL, PROGRESS / TEST_MATRIX / PROGRESS_HISTORY; the docs-step message appended to docs/local-first/history/CHANGELOG.md.
+- Tests changed for the new surface: backend test_deploy_modes (7 routes in the list), test_sync_s5d_api (23 owner routes), sync-server test_migration (head 0003).
 
-Content rules kept: no document deleted; text unchanged except corrected paths and references, "superseded / outdated" banners, a layout note in PLAN.md, indexes.
-Moves were made without git (the zip has no .git); the old -> new mapping is in docs/INVENTORY.md.
+S5e verification (Linux sandbox, SQLite only; figures are in docs/local-first/status/PROGRESS.md and docs/local-first/testing/TEST_MATRIX.md): new tests for the server, the desktop ops, an in-process crash matrix and a real SIGKILL matrix (exit -9 checked); whole backend suite file by file (10 failures: 1 fixed route list, 9 identical on the S5d tree, not touched); sync-server, license-server, cloud-gateway whole suites; tsc, cloud and desktop vite builds (cloud bundle has no api/sync), npm test; scripts/s5e_breakages.py 24 of 24 caught.
+NOT RUN / not verified: Windows; the Sync page in a browser; real AWS and migration 0003 on a real database; every PostgreSQL variant of the S5e tests (skipped, no PostgreSQL here); 24 h scheduler on a real PC; power-loss crashes (Test 19). The 9 old failing backend tests were not repaired.
 
-Checks run for this step: python scripts/check_doc_links.py -> 0 broken. Tests that read documents or doc-like files, unchanged results before and after the move:
-backend (test_deploy_modes, test_deploy_files, test_desktop_service_files, test_runtime_config) 116 passed; sync-server tests/test_static_and_config.py 7 passed;
-cloud-gateway tests/test_privacy.py 14 passed; license-server tests/test_security.py 14 passed.
-The full backend suite was NOT run: no code changed.
-NOT RUN / not verified: every command in RUN_LOCAL.md; Windows; real AWS; real hardware. Nothing was committed by Claude.
+- frontend: hide Gemini/model names in Scan Bill UI (show tier labels + cost only) and style navbar branch dropdown to match header.
 
-Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+

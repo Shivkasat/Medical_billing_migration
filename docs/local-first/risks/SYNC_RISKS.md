@@ -1,4 +1,4 @@
-# Sync: unresolved technical risks (22 Nov 2026, after S5c, before S5d)
+# Sync: unresolved technical risks (22 Nov 2026, after S5c, before S5d; updated after S5e, see the last section)
 
 Severity: HIGH = can lose or corrupt data or stop billing if it happens; MED = wrong or surprising behaviour with a visible symptom; LOW = cost or comfort.
 Owner requirements this list is measured against: D15 in DECISIONS.md (no silent loss, billing never stops, idempotent, stable device identity, no duplicate invoices / movements, audit, never overwrite local with stale, migrations with backup + rollback).
@@ -56,3 +56,17 @@ New risks found in S5d:
 | R19 | MED | **Same-field conflicts are resolved by time (newer edit wins) with the loser kept only in `sync_conflicts`.** A wrong-but-plausible clock can make the wrong value win; the owner must review `conflicts_open` and there is no screen or resolve API yet. | S5e screen; status shows `conflicts_open` |
 | R20 | MED | **Rate-limit buckets are per process and in memory** (restart = full buckets; workers multiply the limit). | AWS_DEPLOYMENT |
 | R21 | LOW | **The pre-join backup for PostgreSQL uses `pg_dump` from `MEDVERSE_PG_BIN`**, not the desktop `BackupService`; wiring the service (Windows) is untested. | PENDING MANUAL TEST |
+
+
+## After S5e (25 Nov 2026)
+Changes to earlier rows and new risks found while building S5e.
+
+| id | status | what | what exists now / what is left |
+|---|---|---|---|
+| R18 | **REDUCED (optional)** | The pairing code can now be checked by the server. | Off until the owner sets a code with the ops API (D17 A); gates only a NEW device; hash only. Left: no screen to set it; the code is shared out of band; it never expires and is not one-time (R24). |
+| R19 | **REDUCED** | Same-field conflicts are listed on the Sync page with both values and can be marked "Seen". | The newer edit still wins by time (a wrong clock can still pick the wrong value); there is no "use the other value" button, the owner edits the item normally. |
+| R22 | MED | **The integrity summary scans the store's events on the server** (entities by last event, movements de-duplicated in memory). Fine for a shop, not measured on millions of events; the movement map is held in memory. | rate-limited like a push of 500 events; owner action + once-a-day scheduler step. Left: measure on a large log; an incremental digest table or the archival baseline (ARCHIVAL_PLAN section 3) would remove the scan. |
+| R23 | MED | **The integrity check compares which entities exist and the stock ledger, not field values.** A product whose price differs between two computers is NOT reported. Its two entity lists (server `integrity.ENTITY_TYPES`, desktop `ops.ENTITY_TABLES`) must be kept equal when a new synced type is added. | a backend test compares the two lists; payments and items inside documents, customer balances, settings, users and numbering counters are not covered. Left: a field-level digest per table if the owner wants it. |
+| R24 | LOW | **The pairing code is not one-time and does not expire**; anybody holding it AND a valid licence can add a computer until the owner changes or clears it. | owner can replace it at any time; wrong codes lock registration for 15 minutes after 10 tries. |
+| R25 | LOW | **The real-kill crash tests run on SQLite files only**, one process at a time, and kill the server only inside its commit of a push. PostgreSQL, Windows, power loss and a kill during a snapshot or a merge publish are not covered. | in-process crash tests cover every named point on SQLite (and on PostgreSQL where `SYNC_TEST_PG_BIN` is set: NOT RUN here). |
+| R26 | MED | **Archival would change what the integrity check sees** (existence is derived from the log). | ARCHIVAL_PLAN: no archiving before a verified baseline per store; plan only. |

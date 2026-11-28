@@ -28,6 +28,7 @@ const WebsitePane = __MEDVERSE_DESKTOP__ ? null : lazy(() => import("./pages/Web
 // Desktop-only (S3c): first-run activation and the licence page. The cloud bundle never contains them or the /api/license calls.
 const ActivationPage = __MEDVERSE_DESKTOP__ ? lazy(() => import("./pages/ActivationPage")) : null;
 const LicencePage = __MEDVERSE_DESKTOP__ ? lazy(() => import("./pages/LicencePage")) : null;
+const SyncPage = __MEDVERSE_DESKTOP__ ? lazy(() => import("./pages/SyncPage")) : null;   // S5e
 
 // Route map = the three portals of the old Flask app (tracker D10).
 // Client portal (Step 7b/7c): everything under <RequireAuth> + <AppLayout>. Super Admin = Step 9a (src/superadmin/), Sales Executive = Step 9b (src/sales/).
@@ -74,6 +75,7 @@ function AppRoutes() {
             {/* The old Suppliers tab lives in Config now (Stockists pill); keep the old address working. */}
             <Route path="suppliers" element={<Navigate to="/config?tab=stockists" replace />} />
             {LicencePage && <Route path="licence" element={<LicencePage />} />}
+            {SyncPage && <Route path="sync" element={<SyncPage />} />}
             {NAV_BUTTONS.map((b) => (
               <Route
                 key={b.to}

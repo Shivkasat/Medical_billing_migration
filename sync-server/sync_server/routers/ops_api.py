@@ -9,8 +9,10 @@ from pydantic import ValidationError
 
 from .. import errors as E
 from ..models import Tenant
-from ..schemas import PolicyIn, StatusIn
+from ..schemas import PairingIn, PolicyIn, StatusIn
+from ..services import device_status as status_svc
 from ..services import devices as devices_svc
+from ..services import pairing as pairing_svc
 from ..services import policy as policy_svc
 from ..services.auth import authenticate_ops, tenant_exists_or_create
 from ..tokens import TENANT_RE
@@ -101,3 +103,41 @@ def archive_candidates(tenant_id: str, request: Request, years: int = 5, authori
     from ..services import archive
     with db_session(ctx) as s:
         return archive.candidates(s, _tenant(tenant_id), ctx.clock.now(), max(1, min(years, 50)))
+
+
+# ───────────────────────── S5e ─────────────────────────
+@router.get("/tenants/{tenant_id}/devices/status")
+def devices_status(tenant_id: str, request: Request, authorization: str | None = Header(default=None)):
+    """Per-device status for the future admin dashboard: health (ok / behind / silent / revoked), lag in events, last seen, pending events, version. Owner role."""
+    ctx = ctx_of(request)
+    authenticate_ops(ctx, authorization, owner_only=True)
+    with db_session(ctx) as s:
+        return status_svc.overview(s, _tenant(tenant_id), ctx.clock.now(), ops_view=True)
+
+
+@router.get("/tenants/{tenant_id}/pairing")
+def get_pairing(tenant_id: str, request: Request, authorization: str | None = Header(default=None)):
+    ctx = ctx_of(request)
+    authenticate_ops(ctx, authorization, owner_only=True)
+    with db_session(ctx) as s:
+        return pairing_svc.describe(s, _tenant(tenant_id))
+
+
+@router.put("/tenants/{tenant_id}/pairing")
+async def put_pairing(tenant_id: str, request: Request, authorization: str | None = Header(default=None)):
+    """Set (or replace) the server-checked pairing code of a store. From then on a NEW device must present it at registration. The code is never returned."""
+    ctx = ctx_of(request)
+    who = authenticate_ops(ctx, authorization, owner_only=True)
+    body = await _model(request, PairingIn)
+    with db_session(ctx) as s:
+        now = ctx.clock.now()
+        tenant_exists_or_create(s, _tenant(tenant_id), now)
+        return pairing_svc.set_code(s, tenant_id, body.code, f"ops:{who.sub}", now)
+
+
+@router.delete("/tenants/{tenant_id}/pairing")
+def delete_pairing(tenant_id: str, request: Request, authorization: str | None = Header(default=None)):
+    ctx = ctx_of(request)
+    who = authenticate_ops(ctx, authorization, owner_only=True)
+    with db_session(ctx) as s:
+        return pairing_svc.clear(s, _tenant(tenant_id), f"ops:{who.sub}", ctx.clock.now())

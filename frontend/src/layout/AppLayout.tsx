@@ -69,10 +69,10 @@ function Shell() {
       <nav className="navbar navbar-dark navbar-custom shadow-sm sticky-top">
         <div className="container-fluid">
           <span className="navbar-brand h1 mb-0">{shopName}</span>
-          <div>
+          <div className="d-flex align-items-center flex-wrap">
             {(branches.length > 1 || (isOwner && branches.length > 0)) && (
               <select
-                className="form-select form-select-sm d-inline-block w-auto me-2"
+                className="form-select form-select-sm d-inline-block w-auto me-2 navbar-branch-select"
                 title="Active branch"
                 aria-label="Active branch"
                 value={isAll ? "all" : active?.id ?? ""}
@@ -97,6 +97,11 @@ function Shell() {
             {__MEDVERSE_DESKTOP__ && !!user?.is_owner && (
               <NavLink to="/licence" className="btn btn-sm btn-outline-light me-1" title="Licence">
                 Licence
+              </NavLink>
+            )}
+            {__MEDVERSE_DESKTOP__ && !!user?.is_owner && (
+              <NavLink to="/sync" className="btn btn-sm btn-outline-light me-1" title="Sync">
+                Sync
               </NavLink>
             )}
             {canAny(SETTINGS_PERMS) && (

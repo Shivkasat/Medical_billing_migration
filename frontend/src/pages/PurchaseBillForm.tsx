@@ -1,7 +1,7 @@
 import { useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, errorMessage } from "../lib/api";
-import { fetchScanModels, matchSupplier, normName, scanBillPhoto, type ScanBill, type ScanInfo } from "../lib/billScan";
+import { fetchScanModels, matchSupplier, normName, scanBillPhoto, type ScanBill, type ScanInfo, type ScanModelOption } from "../lib/billScan";
 import { fc, r2, todayStr } from "../lib/format";
 import { FULL_PAY_MODES, type PurchaseBillRow } from "../lib/purchaseBills";
 import { useManufacturersAll, type Manufacturer, type Product, type Supplier } from "../lib/queries";
@@ -22,6 +22,16 @@ function savePref(k: string, v: string) {
   } catch {
     /* private mode: the choice just is not remembered */
   }
+}
+
+/** User-facing tier label for scan options (hides provider/model names). */
+function scanTierLabel(m: ScanModelOption): string {
+  if (m.id === "auto") return "Automatic";
+  if (/flagship|costliest/i.test(m.label)) return "Flagship (costliest)";
+  if (/best accuracy/i.test(m.label)) return "Best accuracy";
+  if (/cheapest/i.test(m.label)) return "Cheapest";
+  if (/cheaper|cheap|lite/i.test(m.label) || /lite/i.test(m.id)) return "Cheaper";
+  return "Standard";
 }
 
 // Bill Entry: one screen = one wholesaler bill (many lines), saved with POST /api/purchases/bulk (existing endpoint:
@@ -434,22 +444,22 @@ export default function PurchaseBillForm({
       <div className="d-flex flex-wrap align-items-center gap-2 mb-3">
         <input ref={photoInput} type="file" accept="image/*" hidden onChange={onPickPhoto} />
         <button type="button" className="btn btn-sm" style={{ color: "#7c3aed", borderColor: "#7c3aed" }} onClick={() => photoInput.current?.click()} disabled={scanning || saving}>
-          {scanning ? "Bill padh raha hai… (10-30 sec)" : "📷 Scan Bill (Gemini)"}
+          {scanning ? "Bill padh raha hai… (10-30 sec)" : "📷 Scan Bill"}
         </button>
         {modelsQ.data && (
           <>
             <select
               className="form-select form-select-sm w-auto"
-              aria-label="Scan model"
-              title="Model chuno (test ke liye). Khaali = default + busy hone par fallback."
+              aria-label="Scan quality"
+              title="Scan quality chuno (cost vs accuracy). Khaali = default + busy hone par fallback."
               value={scanModel}
               onChange={(e) => { setScanModel(e.target.value); savePref("scanModel", e.target.value); }}
               disabled={scanning}
             >
-              <option value="">Default: {modelsQ.data.default}</option>
+              <option value="">Default (Auto)</option>
               {modelsQ.data.models.filter((m) => m.id !== modelsQ.data.default).map((m) => (
                 <option key={m.id} value={m.id}>
-                  {m.label}{m.price_in != null && m.price_out != null ? ` — $${m.price_in}/$${m.price_out} per 1M` : ""}
+                  {scanTierLabel(m)}{m.price_in != null && m.price_out != null ? ` — $${m.price_in}/$${m.price_out} per 1M` : ""}
                 </option>
               ))}
             </select>
@@ -472,7 +482,7 @@ export default function PurchaseBillForm({
       </div>
       {scanInfo && (
         <div className="small text-muted mb-2" data-testid="scan-info">
-          Model: <strong>{scanInfo.model}</strong>
+          Scan
           {scanInfo.fallback_used ? " (default busy tha, fallback chala)" : ""} · thinking {scanInfo.thinking} · {scanInfo.seconds}s ·{" "}
           tokens in {scanInfo.usage.in ?? 0} / out {scanInfo.usage.out ?? 0} / thinking {scanInfo.usage.thinking ?? 0}
           {scanInfo.cost_usd != null ? ` · ≈ $${scanInfo.cost_usd} (~₹${(scanInfo.cost_usd * 90).toFixed(2)})` : ""}

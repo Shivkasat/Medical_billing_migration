@@ -4,7 +4,13 @@
 
 Contents: earlier "Current phase / step" paragraphs; Done (S0 to S5d); step notes of S3d, S4a, S4b, S4c, S5a; Verified (command -> real result); NOT RUN (older steps, per step); Decisions summary; Files added/changed; Next-step notes of the older steps. Moved out: Tests 1 to 18 -> `../status/PENDING_MANUAL_TESTS.md`; Open issues -> `../status/OPEN_ISSUES.md`.
 
-## Earlier "Current phase / step" paragraphs (S5c and older)
+## Earlier "Current phase / step" paragraphs (S5d and older)
+
+**Docs step (24 Nov 2026): documents only.** The documents were reorganised (see [../README.md](../README.md) and [../../INVENTORY.md](../../INVENTORY.md)); no application code, test, script or migration was changed and nothing was committed. The state of the code below is the state after S5d.
+
+**S5d (24 Nov 2026): device onboarding, safe merge, conflicts, collision-free numbering and recovery are done in the sandbox. Backend: 642 passed, 1 skipped on SQLite + real PostgreSQL 16 (non-root); sync-server 165 passed. 18 deliberate breakages (first run 13 caught, 5 fixed, see below). NOT committed. Windows, real AWS, real cloud PostgreSQL, real hardware are NOT RUN. React screens are S5e.**
+
+(Paragraphs of S5c and older follow.)
 
 
 **S5c (22 Nov 2026): the device sync agent, the licence-server sync token + revocation queue and the first snapshot are done in the sandbox (62 desktop tests on SQLite and real PostgreSQL, 10 licence-server tests, 15 of 15 deliberate breakages caught). NOT committed. The owner approved D13 and D14 with conditions and made them part of D15 (DECISIONS.md); the open technical risks are in `SYNC_RISKS.md`; S5d is REVISED (device onboarding with local data is in scope). Windows, real AWS and the real PostgreSQL version check are NOT RUN. S5d has NOT started.**
@@ -294,6 +300,8 @@ S3a, sandbox (Linux, 13 Nov 2026; Python 3.12, FastAPI 0.162, SQLAlchemy 2.0.57,
 - S5c: Windows (agent as part of the service, PostgreSQL as a service), real AWS (ALB, ECS, RDS, KMS), real network and TLS, real hardware, the scheduler that runs `deliver-sync-pushes`, the 100,000-event volume run (killed by the environment), the loop timing itself (`run_forever` back-off is not unit tested; its pieces are), a PC with a wrong clock, a very long offline catch-up on slow hardware. **The real cloud PostgreSQL version is UNKNOWN and migration 0025 was never run on a copy of the real database: NOT RUN, NOT claimed.**
 
 
+- S5d: Windows (onboarding, pre-join backup and restore through the real service, pairing file under ProgramData), real AWS (rate limits behind an ALB, recovery endpoint, restart during a sync), the real cloud PostgreSQL (version UNKNOWN, R1; migrations 0026, 0027 and server 0002 never run on a copy of it), real hardware, the scheduler for sweep / ledger check / `deliver-sync-pushes`, the 300,000-row migration rehearsal on PostgreSQL, the 50k + 50k volume on PostgreSQL (SQLite only), the 100,000-event S5c run, the Windows run of the real-PostgreSQL pytest files, the React screens (S5e). **Nothing above is claimed.**
+
 ## Decisions (PLAN section 3, recorded in DECISIONS.md)
 D1 bundled PostgreSQL 16, no SQLite. D2 service + launcher (WebView2, browser fallback), wrapper chosen in S2c. D3 LAN = HTTPS with per-store local CA; Single PC = loopback HTTP with `cookie_secure=false`; HTTP LAN only as a warned fallback. D4 outbox + inventory ledger, integer PKs + sync_uuid. D5 legacy numbers in Single/LAN, `INV-<DEV>-YYYYMMDD-NNNN` in Cloud Sync. D6 SaaS modules flagged off, not deleted. D7 signing certificate + AWS + two Ed25519 key pairs, private keys only in the cloud. D8 licence server is a separate project. D9 categories as in DATA_CATEGORIES.md. D10 existing cloud customers stay on SaaS until optional Phase 9. All "Accepted (default; answer blank)".
 
@@ -342,3 +350,12 @@ Owner decides: (a) S3c (first-run wizard with the activation page and the licenc
 
 
 (The "After S5d" paragraph is in `../status/PROGRESS.md`.)
+
+## Next-step note written after S5d
+**After S5d (24 Nov 2026):** S5d is done in the sandbox, nothing committed, Windows / AWS / cloud PostgreSQL / hardware NOT RUN (Test 18, plus Tests 12 to 17). Next: S5e = React screens (onboarding, merge approval, conflicts list, recovery), scheduled sweep and ledger check, the 5-year archival job plan (hooks exist, no job), and a server check of the pairing code (R18).
+
+## S5e (25 Nov 2026): what was added or changed, and what was run
+New: `backend/app/sync/ops.py`, `backend/tests/{crash_child.py,test_sync_s5e_ops.py,test_sync_s5e_crash.py,test_sync_s5e_kill.py}`, `frontend/src/lib/sync.ts`, `frontend/src/pages/SyncPage.tsx`, `frontend/tests/sync_logic.test.mjs`, `sync-server/alembic/versions/0003_tenant_pairing.py`, `sync-server/sync_server/services/{pairing,device_status,integrity}.py`, `sync-server/tests/test_s5e_server.py`, `scripts/s5e_breakages.py`, `docs/local-first/plan/ARCHIVAL_PLAN.md`.
+Changed: `backend/app/sync/{agent,factory,onboarding,status}.py`, `frontend/src/{App.tsx,layout/AppLayout.tsx}`, `sync-server/sync_server/{errors,models,schemas}.py`, `sync-server/sync_server/routers/{device_api,ops_api}.py`, `sync-server/sync_server/services/devices.py`, tests `backend/tests/{test_deploy_modes,test_sync_s5d_api}.py` (the 7 new owner routes: list and count) and `sync-server/tests/test_migration.py` (head 0003), docs (DECISIONS D17, SYNC_RISKS, OPEN_ISSUES, PENDING_MANUAL_TESTS Test 19, RUN_LOCAL, local-first README, sync-server API_CONTRACT and AWS_DEPLOYMENT).
+Found while testing: the first integrity check reported a false difference for the default branch (every device creates its own MAIN under its own uuid and keeps the other as an alias); fixed by counting alias uuids as present. A real-kill case "server dies inside its commit" needed the arming to ignore what the session holds at commit time.
+Run (25 Nov 2026, Linux sandbox, SQLite): see `../status/PROGRESS.md` and `../testing/TEST_MATRIX.md` for the figures; commands: whole backend suite file by file (100 files), `pytest` in `sync-server`, `license-server`, `cloud-gateway`, `npm test`, `tsc --noEmit`, `vite build` and `vite build --mode desktop`, `python scripts/s5e_breakages.py <copy>`.

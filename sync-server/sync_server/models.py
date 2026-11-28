@@ -60,6 +60,17 @@ class Device(Base):
     revoked_reason: Mapped[str | None] = mapped_column(String(200))
 
 
+class TenantPairing(Base):
+    """S5e (R18): OPTIONAL server-checked pairing code of a store. No row = no check (the S5d behaviour). With a row, a NEW device can register only with the code.
+    Only a salted scrypt hash is stored; the code itself is never stored, logged or returned."""
+    __tablename__ = "tenant_pairing"
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.tenant_id"), primary_key=True)
+    salt: Mapped[str] = mapped_column(String(32), nullable=False)
+    code_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False)
+    updated_by: Mapped[str | None] = mapped_column(String(64))
+
+
 class SyncPolicy(Base):
     """Overrides of the default policy. No row = the default (every D9 entity group is enabled)."""
     __tablename__ = "sync_policy"

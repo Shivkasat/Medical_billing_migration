@@ -206,13 +206,77 @@ def consistency_duplicates(request: Request, user=Depends(require_owner), db: Se
     return consistency.find_duplicates(db)
 
 
+# ───────────────────────── S5e: the Sync page ─────────────────────────
+@router.get("/conflicts")
+def conflicts_list(open_only: bool = True, limit: int = 200, offset: int = 0, user=Depends(require_owner), db: Session = Depends(get_db)):
+    from app.sync import ops
+    return ops.list_conflicts(db, open_only=open_only, limit=limit, offset=offset)
+
+
+@router.post("/conflicts/{conflict_id}/acknowledge")
+def conflicts_ack(conflict_id: int, user=Depends(require_owner), db: Session = Depends(get_db)):
+    from app.sync import ops
+    try:
+        out = ops.acknowledge_conflict(db, conflict_id, user.name or "owner")
+    except ops.OpsError as exc:
+        _err(exc, 404)
+    db.commit()
+    return out
+
+
+@router.get("/failed")
+def failed_list(user=Depends(require_owner), db: Session = Depends(get_db)):
+    from app.sync import ops
+    return ops.failed_events(db)
+
+
+@router.post("/retry-failed")
+def failed_retry(user=Depends(require_owner), db: Session = Depends(get_db)):
+    from app.sync import ops
+    out = ops.retry_failed(db)
+    db.commit()
+    return out
+
+
+@router.post("/now")
+def sync_now(request: Request, user=Depends(require_owner)):
+    """One full cycle now (register if needed, push, pull, retry, upload conflicts, heartbeat). Runs under the agent's lock: never beside the background loop."""
+    a = _agent(request)
+    out = a.run_cycle()
+    return {**out, "last_error": a.last_error}
+
+
+@router.get("/devices")
+def devices_list(request: Request, user=Depends(require_owner)):
+    from app.sync import ops
+    try:
+        return ops.devices(_agent(request))
+    except ops.OpsError as exc:
+        _err(exc, 502)
+
+
+@router.post("/integrity")
+def integrity_run(request: Request, user=Depends(require_owner)):
+    """Compare this device with the cloud (per entity type and the stock ledger). Report only: nothing is fixed here."""
+    from app.sync import ops
+    try:
+        return ops.integrity_check(_agent(request))
+    except ops.OpsError as exc:
+        _err(exc, 502)
+
+
 def _intervals(env) -> Intervals:
     def f(name, default):
         try:
             return max(1.0, float(env.get(name) or default))
         except ValueError:
             return default
-    return Intervals(push_seconds=f("MEDVERSE_SYNC_PUSH_SECONDS", 5), pull_seconds=f("MEDVERSE_SYNC_PULL_SECONDS", 15), heartbeat_seconds=f("MEDVERSE_SYNC_HEARTBEAT_SECONDS", 60))
+    try:
+        maint = float(env.get("MEDVERSE_SYNC_MAINTENANCE_SECONDS") or 86400)          # 0 = the scheduler is off
+    except ValueError:
+        maint = 86400.0
+    return Intervals(push_seconds=f("MEDVERSE_SYNC_PUSH_SECONDS", 5), pull_seconds=f("MEDVERSE_SYNC_PULL_SECONDS", 15), heartbeat_seconds=f("MEDVERSE_SYNC_HEARTBEAT_SECONDS", 60),
+                     maintenance_seconds=max(0.0, maint))
 
 
 def build_agent(*, settings, session_factory, licence_ensure, environ=None) -> SyncAgent:

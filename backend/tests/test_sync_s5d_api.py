@@ -38,4 +38,4 @@ def test_every_owner_route_depends_on_require_owner():
             continue
         assert require_owner in deps, f"{route.path} is not owner-only"
         owner_only.append(route.path)
-    assert len(owner_only) == 16
+    assert len(owner_only) == 23, owner_only            # 16 of S5d + 7 of S5e (conflicts x2, failed, retry-failed, now, devices, integrity)

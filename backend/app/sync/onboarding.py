@@ -230,6 +230,10 @@ class Onboarding:
             db.commit()
 
     def _s_paired(self) -> None:
+        try:
+            self.agent.pairing_code = read_pairing(self.pairing_file)       # S5e (R18): offered to the server for this ONE register call (it only checks it when the owner set one)
+        except OnboardingError:
+            self.agent.pairing_code = None
         if not self.agent.ensure_registered():
             self.reason = self.agent.last_error or "the sync server could not be reached"
             return
