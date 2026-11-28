@@ -95,10 +95,16 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("status")
     t = sub.add_parser("tool", help="installer helper (detect | configure | service-xml), see app.desktop.installer_tool")
     t.add_argument("tool_args", nargs=argparse.REMAINDER)
+    d = sub.add_parser("db", help="database CLI of `python -m app.desktop` (backup, restore, verify, list-backups ...), for the updater and for support; see app.desktop.cli")
+    d.add_argument("db_args", nargs=argparse.REMAINDER)
     args = p.parse_args(argv)
     if args.command == "tool":
         from app.desktop import installer_tool
         return installer_tool.main(args.tool_args)
+    if args.command == "db":
+        from app.desktop import cli
+
+        return cli.main(args.db_args)
     return {"run": cmd_run, "stop": cmd_stop, "status": cmd_status}[args.command](args)
 
 

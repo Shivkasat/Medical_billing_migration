@@ -1,0 +1,206 @@
+[
+ [
+  "flow: manifest signature not verified",
+  "CAUGHT"
+ ],
+ [
+  "flow: channel not enforced",
+  "CAUGHT"
+ ],
+ [
+  "flow: downgrade check removed",
+  "CAUGHT"
+ ],
+ [
+  "flow: installer hash not verified",
+  "CAUGHT"
+ ],
+ [
+  "flow: bad download kept on disk",
+  "CAUGHT"
+ ],
+ [
+  "flow: Authenticode not checked",
+  "CAUGHT"
+ ],
+ [
+  "flow: refused-signature file kept",
+  "CAUGHT"
+ ],
+ [
+  "flow: 'safe to update' answer ignored",
+  "CAUGHT"
+ ],
+ [
+  "flow: silent safe endpoint treated as safe",
+  "CAUGHT"
+ ],
+ [
+  "flow: person's 'not yet' ignored",
+  "CAUGHT"
+ ],
+ [
+  "flow: backup not made before the installer",
+  "CAUGHT"
+ ],
+ [
+  "flow: backup not verified",
+  "CAUGHT"
+ ],
+ [
+  "flow: old program folder not kept",
+  "CAUGHT"
+ ],
+ [
+  "flow: installer exit code ignored",
+  "CAUGHT"
+ ],
+ [
+  "flow: health check not waited for",
+  "CAUGHT"
+ ],
+ [
+  "flow: migration (database revision) not compared",
+  "CAUGHT"
+ ],
+ [
+  "flow: running version not compared",
+  "CAUGHT"
+ ],
+ [
+  "flow: no roll back after a failure",
+  "CAUGHT"
+ ],
+ [
+  "flow: database not restored on roll back",
+  "CAUGHT"
+ ],
+ [
+  "flow: program folder not restored on roll back",
+  "CAUGHT"
+ ],
+ [
+  "flow: service not stopped before roll back",
+  "CAUGHT"
+ ],
+ [
+  "flow: rolled-back version not health-checked",
+  "CAUGHT"
+ ],
+ [
+  "flow: failed roll back reported as rolled back",
+  "CAUGHT"
+ ],
+ [
+  "flow: database newer than release accepted",
+  "CAUGHT"
+ ],
+ [
+  "flow: no lock against a second updater",
+  "CAUGHT"
+ ],
+ [
+  "flow: disk space not checked for the old program copy",
+  "CAUGHT"
+ ],
+ [
+  "flow: snapshot size not compared [EQUIVALENT MUTANT: the copy is made by shutil.copytree, which fails by itself on a short copy; the size check is a second guard]",
+  "NOT CAUGHT (tests still pass)"
+ ],
+ [
+  "net: plain http allowed anywhere",
+  "CAUGHT"
+ ],
+ [
+  "net: a full 200 body appended to a partial file",
+  "CAUGHT"
+ ],
+ [
+  "net: more bytes than the manifest says accepted",
+  "CAUGHT"
+ ],
+ [
+  "net: short download renamed to the final name",
+  "CAUGHT"
+ ],
+ [
+  "net: no Range header on resume",
+  "CAUGHT"
+ ],
+ [
+  "net: oversized installer size in the manifest accepted",
+  "CAUGHT"
+ ],
+ [
+  "authenticode: any valid signature trusted (no pin)",
+  "CAUGHT"
+ ],
+ [
+  "authenticode: empty pin list accepted [EQUIVALENT MUTANT: the next rule (thumbprint must be in the pin set) refuses the same input; only the message differs]",
+  "NOT CAUGHT (tests still pass)"
+ ],
+ [
+  "authenticode: status not 'Valid'",
+  "CAUGHT"
+ ],
+ [
+  "authenticode: path put into the command line",
+  "CAUGHT"
+ ],
+ [
+  "state: stale lock never taken over",
+  "CAUGHT"
+ ],
+ [
+  "ports: silent switch /UPGRADE dropped",
+  "CAUGHT"
+ ],
+ [
+  "ports: restore without --replace-live",
+  "CAUGHT"
+ ],
+ [
+  "verify copy drifts from the release tool's file",
+  "CAUGHT"
+ ],
+ [
+  "gate: in-flight requests not counted",
+  "CAUGHT"
+ ],
+ [
+  "gate: recent write grace removed",
+  "CAUGHT"
+ ],
+ [
+  "gate: sync cycle ignored",
+  "CAUGHT"
+ ],
+ [
+  "gate: a LAN client may ask",
+  "CAUGHT"
+ ],
+ [
+  "gate: update endpoints counted as work",
+  "CAUGHT"
+ ],
+ [
+  "gate: last result open to every user",
+  "CAUGHT"
+ ],
+ [
+  "gate: last result returns every field of the file",
+  "CAUGHT"
+ ],
+ [
+  "service exe: db command not forwarded",
+  "CAUGHT"
+ ],
+ [
+  "ports: restore does not start PostgreSQL first",
+  "CAUGHT"
+ ],
+ [
+  "ports: PostgreSQL left running after the restore",
+  "CAUGHT"
+ ]
+]

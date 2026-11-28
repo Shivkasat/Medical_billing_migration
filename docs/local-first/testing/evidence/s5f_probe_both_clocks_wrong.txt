@@ -1,0 +1,1 @@
+PROBE both clocks wrong (A +3d, B -3d), same customer field, SQLite: A='A+3d' B='B-3d' -> devices DIVERGE (not fixed; decision D18 proposed)

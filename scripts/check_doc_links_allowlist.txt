@@ -4,5 +4,4 @@
 config_plan.md | planning document of the old billing_app_full upload; never part of this repo (PROJECT_DOCS.md itself says it was not in the repo)
 MIGRATION_BASELINE.md | document of the old Flask upload billing_app_full (Alembic baseline note); not in this repo
 billing_app_full/MIGRATION_BASELINE.md | same document, named with its folder in the old Flask upload
-docs/local-first/runbooks/RELEASE_HOWTO.md | planned by PLAN.md (the release step writes it); does not exist yet
 docs/cloud-saas/website/AI_WEBSITE_BUILDER_PROMPT.md :: README.md | the prompt tells the AI tool to generate a README.md inside the website project it builds; not a repo document

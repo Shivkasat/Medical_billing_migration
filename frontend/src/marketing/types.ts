@@ -1,4 +1,4 @@
-import { waPhone } from "../lib/format";
+import { waPhone } from "../lib/format.ts";
 
 export type CardTemplateId =
   | "royal-gold"

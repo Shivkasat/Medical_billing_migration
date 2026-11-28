@@ -1,0 +1,94 @@
+[
+ [
+  "B1 integrity: aliases not folded into the cloud sums",
+  "CAUGHT"
+ ],
+ [
+  "B1 integrity: fold ignores the alias map",
+  "CAUGHT"
+ ],
+ [
+  "B1 integrity: a real ledger difference is hidden once aliases exist",
+  "CAUGHT"
+ ],
+ [
+  "B2 negative stock: not reported",
+  "CAUGHT"
+ ],
+ [
+  "B2 negative stock: reported on EVERY recompute while negative",
+  "CAUGHT"
+ ],
+ [
+  "B2 negative stock: clamped to zero",
+  "CAUGHT"
+ ],
+ [
+  "B3 clock: local stamp never suspect",
+  "CAUGHT"
+ ],
+ [
+  "B3 clock: v2 merge ignores the local-stamp rule",
+  "CAUGHT"
+ ],
+ [
+  "B3 clock: legacy (v1) update ignores the local-stamp rule",
+  "CAUGHT"
+ ],
+ [
+  "B3 clock: ANY local stamp later than the event's receipt counts as suspect (limit 0 instead of 24 h)",
+  "CAUGHT"
+ ],
+ [
+  "B3 clock: a stamp in the PAST counts as suspect too [EQUIVALENT MUTANT: a past local stamp loses anyway, no outcome can change]",
+  "NOT CAUGHT (tests still pass)"
+ ],
+ [
+  "B4 maintenance: a last run in the future still blocks",
+  "CAUGHT"
+ ],
+ [
+  "B4 maintenance: no tolerance (NTP jitter makes it run in a loop)",
+  "CAUGHT"
+ ],
+ [
+  "B4 maintenance: 24 h interval ignored",
+  "CAUGHT"
+ ],
+ [
+  "server: a duplicate batch is rejected instead of acknowledged",
+  "CAUGHT"
+ ],
+ [
+  "apply: the same movement applied twice",
+  "CAUGHT"
+ ],
+ [
+  "server: the pull is not limited to the tenant",
+  "CAUGHT"
+ ],
+ [
+  "apply: the same medicine on two devices is not merged",
+  "CAUGHT"
+ ],
+ [
+  "contract: no equality check between devices",
+  "CAUGHT"
+ ],
+ [
+  "contract: independent ledger recomputation switched off",
+  "CAUGHT"
+ ],
+ [
+  "contract: unpushed events not checked",
+  "CAUGHT"
+ ],
+ [
+  "contract: the server log is not compared with what the devices wrote",
+  "CAUGHT"
+ ],
+ [
+  "contract: integrity_check verdict ignored",
+  "CAUGHT"
+ ]
+]

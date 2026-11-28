@@ -68,6 +68,8 @@ class TokenCache:
         self.token = None
 
 
+CLOCK_SET_BACK_TOLERANCE_SECONDS = 300
+
 class SyncAgent:
     def __init__(self, session_factory: Callable[[], Session], transport: Transport, tokens: TokenCache, *, app_version: str = "dev", label: str | None = None,
                  intervals: Intervals | None = None, now: Callable[[], datetime] | None = None):
@@ -442,9 +444,12 @@ class SyncAgent:
         if not last:
             return True
         try:
-            return (self.now() - datetime.fromisoformat(last)).total_seconds() >= gap
-        except ValueError:
+            elapsed = (self.now() - datetime.fromisoformat(last)).total_seconds()
+        except (ValueError, TypeError):
             return True
+        # S5f-B4: a last run that lies in the FUTURE means the clock was set back (it was wrong when the job last ran). Waiting for it to catch up could take days: run again.
+        # A few minutes of tolerance so NTP jitter never makes the job run in a loop.
+        return elapsed >= gap or elapsed < -CLOCK_SET_BACK_TOLERANCE_SECONDS
 
     def maintenance_once(self, *, force: bool = False) -> dict | None:
         """The sweep (rows written outside the ORM) and the ledger-vs-counters check, when due. REPORTS or ADDS events only: the ledger check is run WITHOUT fix, so a

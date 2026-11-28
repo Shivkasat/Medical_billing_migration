@@ -31,7 +31,9 @@ Voice_Input_Testing.zip
 Voice_Input_Testing_Local/
 Voice_Input_Testing_Local.zip
 
-# test folder
-mediverese test/
 
-
+# release pipeline output and any key (S6a)
+release_out*/
+release/out/
+*.key
+*.pfx

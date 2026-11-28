@@ -1,0 +1,798 @@
+[
+ {
+  "scenario": "S5f-9 large backlog (20000 events from one device)",
+  "backend": "sqlite",
+  "devices": 3,
+  "server_events": 20009,
+  "integrity": {
+   "A": "match",
+   "B": "match",
+   "C": "match"
+  },
+  "check_seconds": 188.29,
+  "note": "generate 167.3s, push 26.0s, pull (B then C) 214.7s, integrity summary 1.0s",
+  "scenario_seconds": 599.64,
+  "timings": {
+   "events": 20000,
+   "generate_s": 167.3,
+   "push_s": 26.0,
+   "pull_two_devices_s": 214.7,
+   "integrity_summary_s": 1.0
+  }
+ },
+ {
+  "scenario": "S5f-1 both bill offline, reconnect, converge",
+  "backend": "sqlite",
+  "devices": 2,
+  "server_events": 20,
+  "integrity": {
+   "A": "match",
+   "B": "match"
+  },
+  "check_seconds": 0.68,
+  "note": "",
+  "scenario_seconds": 5.98
+ },
+ {
+  "scenario": "S5f-1b three devices bill offline at once",
+  "backend": "sqlite",
+  "devices": 3,
+  "server_events": 21,
+  "integrity": {
+   "A": "match",
+   "B": "match",
+   "C": "match"
+  },
+  "check_seconds": 1.09,
+  "note": "",
+  "scenario_seconds": 4.8
+ },
+ {
+  "scenario": "S5f-2 duplicate delivery (batch twice, page twice, cursor rewound)",
+  "backend": "sqlite",
+  "devices": 2,
+  "server_events": 14,
+  "integrity": {
+   "A": "match",
+   "B": "match"
+  },
+  "check_seconds": 0.66,
+  "note": "",
+  "scenario_seconds": 3.63
+ },
+ {
+  "scenario": "S5f-4 both sell the last unit (stock -1, both bills stand, conflict recorded)",
+  "backend": "sqlite",
+  "devices": 2,
+  "server_events": 13,
+  "integrity": {
+   "A": "match",
+   "B": "match"
+  },
+  "check_seconds": 0.59,
+  "note": "",
+  "scenario_seconds": 3.72
+ },
+ {
+  "scenario": "S5f-4b negative stock repaired by a purchase",
+  "backend": "sqlite",
+  "devices": 2,
+  "server_events": 15,
+  "integrity": {
+   "A": "match",
+   "B": "match"
+  },
+  "check_seconds": 0.75,
+  "note": ""
+ },
+ {
+  "scenario": "S5f-4c three devices sell the last unit (stock -2)",
+  "backend": "sqlite",
+  "devices": 3,
+  "server_events": 15,
+  "integrity": {
+   "A": "match",
+   "B": "match",
+   "C": "match"
+  },
+  "check_seconds": 0.96,
+  "note": ""
+ },
+ {
+  "scenario": "S5f-5a same customer, different fields",
+  "backend": "sqlite",
+  "devices": 2,
+  "server_events": 11,
+  "integrity": {
+   "A": "match",
+   "B": "match"
+  },
+  "check_seconds": 0.6,
+  "note": "",
+  "scenario_seconds": 3.17
+ },
+ {
+  "scenario": "S5f-5b same customer, same field",
+  "backend": "sqlite",
+  "devices": 2,
+  "server_events": 11,
+  "integrity": {
+   "A": "match",
+   "B": "match"
+  },
+  "check_seconds": 0.61,
+  "note": "",
+  "scenario_seconds": 3.22
+ },
+ {
+  "scenario": "S5f-5c same customer created on both devices",
+  "backend": "sqlite",
+  "devices": 2,
+  "server_events": 10,
+  "integrity": {
+   "A": "match",
+   "B": "match"
+  },
+  "check_seconds": 0.78,
+  "note": ""
+ },
+ {
+  "scenario": "S5f-6a same medicine, same barcode (identity merge)",
+  "backend": "sqlite",
+  "devices": 2,
+  "server_events": 16,
+  "integrity": {
+   "A": "match",
+   "B": "match"
+  },
+  "check_seconds": 0.89,
+  "note": "",
+  "scenario_seconds": 3.02
+ },
+ {
+  "scenario": "S5f-6b same name no barcode merges; different barcode stays two",
+  "backend": "sqlite",
+  "devices": 2,
+  "server_events": 16,
+  "integrity": {
+   "A": "match",
+   "B": "match"
+  },
+  "check_seconds": 0.6,
+  "note": ""
+ },
+ {
+  "scenario": "S5f-7a refund on B of a sale made on A (online)",
+  "backend": "sqlite",
+  "devices": 2,
+  "server_events": 11,
+  "integrity": {
+   "A": "match",
+   "B": "match"
+  },
+  "check_seconds": 0.61,
+  "note": "",
+  "scenario_seconds": 3.35
+ },
+ {
+  "scenario": "S5f-7b refund on B of A's sale, offline, with other bills",
+  "backend": "sqlite",
+  "devices": 2,
+  "server_events": 13,
+  "integrity": {
+   "A": "match",
+   "B": "match"
+  },
+  "check_seconds": 0.61,
+  "note": "",
+  "scenario_seconds": 3.38
+ },
+ {
+  "scenario": "S5f-7c both devices refund the same sale offline",
+  "backend": "sqlite",
+  "devices": 2,
+  "server_events": 13,
+  "integrity": {
+   "A": "match",
+   "B": "match"
+  },
+  "check_seconds": 0.64,
+  "note": ""
+ },
+ {
+  "scenario": "S5f-3 interrupted sync: A dies at push:before_send, B and C also billed",
+  "backend": "sqlite",
+  "devices": 3,
+  "server_events": 18,
+  "integrity": {
+   "A": "match",
+   "B": "match",
+   "C": "match"
+  },
+  "check_seconds": 1.35,
+  "note": "",
+  "scenario_seconds": 4.19
+ },
+ {
+  "scenario": "S5f-3 interrupted sync: A dies at push:after_reply, B and C also billed",
+  "backend": "sqlite",
+  "devices": 3,
+  "server_events": 18,
+  "integrity": {
+   "A": "match",
+   "B": "match",
+   "C": "match"
+  },
+  "check_seconds": 1.4,
+  "note": "",
+  "scenario_seconds": 3.85
+ },
+ {
+  "scenario": "S5f-3 interrupted sync: A dies at push:before_mark, B and C also billed",
+  "backend": "sqlite",
+  "devices": 3,
+  "server_events": 18,
+  "integrity": {
+   "A": "match",
+   "B": "match",
+   "C": "match"
+  },
+  "check_seconds": 3.32,
+  "note": "",
+  "scenario_seconds": 7.49
+ },
+ {
+  "scenario": "S5f-3 interrupted sync: C dies at pull:after_fetch pulling A's and B's bills",
+  "backend": "sqlite",
+  "devices": 3,
+  "server_events": 15,
+  "integrity": {
+   "A": "match",
+   "B": "match",
+   "C": "match"
+  },
+  "check_seconds": 2.12,
+  "note": "",
+  "scenario_seconds": 7.26
+ },
+ {
+  "scenario": "S5f-3 interrupted sync: C dies at pull:after_store pulling A's and B's bills",
+  "backend": "sqlite",
+  "devices": 3,
+  "server_events": 15,
+  "integrity": {
+   "A": "match",
+   "B": "match",
+   "C": "match"
+  },
+  "check_seconds": 2.21,
+  "note": "",
+  "scenario_seconds": 8.46
+ },
+ {
+  "scenario": "S5f-3 interrupted sync: C dies at pull:after_apply pulling A's and B's bills",
+  "backend": "sqlite",
+  "devices": 3,
+  "server_events": 15,
+  "integrity": {
+   "A": "match",
+   "B": "match",
+   "C": "match"
+  },
+  "check_seconds": 2.4,
+  "note": "",
+  "scenario_seconds": 8.46
+ },
+ {
+  "scenario": "S5f-3 interrupted sync: C dies at pull:before_commit pulling A's and B's bills",
+  "backend": "sqlite",
+  "devices": 3,
+  "server_events": 15,
+  "integrity": {
+   "A": "match",
+   "B": "match",
+   "C": "match"
+  },
+  "check_seconds": 2.2,
+  "note": "",
+  "scenario_seconds": 8.13
+ },
+ {
+  "scenario": "S5f-3 interrupted sync: lost answers and a flapping link",
+  "backend": "sqlite",
+  "devices": 2,
+  "server_events": 18,
+  "integrity": {
+   "A": "match",
+   "B": "match"
+  },
+  "check_seconds": 0.8,
+  "note": "",
+  "scenario_seconds": 3.2
+ },
+ {
+  "scenario": "S5f-8 tenant isolation: store 1 (A, B)",
+  "backend": "sqlite",
+  "devices": 2,
+  "server_events": 10,
+  "integrity": {
+   "A": "match",
+   "B": "match"
+  },
+  "check_seconds": 0.62,
+  "note": "",
+  "scenario_seconds": 5.78
+ },
+ {
+  "scenario": "S5f-8 tenant isolation: store 2 (X, Y)",
+  "backend": "sqlite",
+  "devices": 2,
+  "server_events": 11,
+  "integrity": {
+   "X": "match",
+   "Y": "match"
+  },
+  "check_seconds": 0.63,
+  "note": ""
+ },
+ {
+  "scenario": "S5f-10a clocks +6 h and -5 h: numbering, ordering, convergence",
+  "backend": "sqlite",
+  "devices": 3,
+  "server_events": 18,
+  "integrity": {
+   "A": "match",
+   "B": "match",
+   "C": "match"
+  },
+  "check_seconds": 1.54,
+  "note": "",
+  "scenario_seconds": 5.22
+ },
+ {
+  "scenario": "S5f-10b same field, clock 6 h ahead (converges; both values on record)",
+  "backend": "sqlite",
+  "devices": 2,
+  "server_events": 11,
+  "integrity": {
+   "A": "match",
+   "B": "match"
+  },
+  "check_seconds": 0.64,
+  "note": ""
+ },
+ {
+  "scenario": "S5f-10c clock 3 days ahead: flagged, never wins alone",
+  "backend": "sqlite",
+  "devices": 2,
+  "server_events": 11,
+  "integrity": {
+   "A": "match",
+   "B": "match"
+  },
+  "check_seconds": 1.2,
+  "note": ""
+ },
+ {
+  "scenario": "S5f-10d clock jumps forward 2 days, back 3, numbers never repeat",
+  "backend": "sqlite",
+  "devices": 2,
+  "server_events": 12,
+  "integrity": {
+   "A": "match",
+   "B": "match"
+  },
+  "check_seconds": 0.7,
+  "note": ""
+ },
+ {
+  "scenario": "S5f-10e maintenance interval with a clock that was wrong",
+  "backend": "sqlite",
+  "devices": 2,
+  "server_events": 8,
+  "integrity": {
+   "A": "match",
+   "B": "match"
+  },
+  "check_seconds": 1.23,
+  "note": ""
+ },
+ {
+  "scenario": "S5f-9 large backlog (20000 events from one device)",
+  "backend": "postgresql16",
+  "devices": 3,
+  "server_events": 20009,
+  "integrity": {
+   "A": "match",
+   "B": "match",
+   "C": "match"
+  },
+  "check_seconds": 563.78,
+  "note": "generate 257.8s, push 38.6s, pull (B then C) 349.7s, integrity summary 1.0s (from the final run on the final code)",
+  "scenario_seconds": 1232.64,
+  "timings": {
+   "events": 20000,
+   "generate_s": 257.8,
+   "push_s": 38.6,
+   "pull_two_devices_s": 349.7,
+   "integrity_summary_s": 1.0
+  }
+ },
+ {
+  "scenario": "S5f-1 both bill offline, reconnect, converge",
+  "backend": "postgresql16",
+  "devices": 2,
+  "server_events": 20,
+  "integrity": {
+   "A": "match",
+   "B": "match"
+  },
+  "check_seconds": 0.98,
+  "note": "",
+  "scenario_seconds": 5.38
+ },
+ {
+  "scenario": "S5f-1b three devices bill offline at once",
+  "backend": "postgresql16",
+  "devices": 3,
+  "server_events": 21,
+  "integrity": {
+   "A": "match",
+   "B": "match",
+   "C": "match"
+  },
+  "check_seconds": 1.9,
+  "note": "",
+  "scenario_seconds": 7.97
+ },
+ {
+  "scenario": "S5f-2 duplicate delivery (batch twice, page twice, cursor rewound)",
+  "backend": "postgresql16",
+  "devices": 2,
+  "server_events": 14,
+  "integrity": {
+   "A": "match",
+   "B": "match"
+  },
+  "check_seconds": 1.43,
+  "note": "",
+  "scenario_seconds": 5.89
+ },
+ {
+  "scenario": "S5f-4 both sell the last unit (stock -1, both bills stand, conflict recorded)",
+  "backend": "postgresql16",
+  "devices": 2,
+  "server_events": 13,
+  "integrity": {
+   "A": "match",
+   "B": "match"
+  },
+  "check_seconds": 1.09,
+  "note": "",
+  "scenario_seconds": 6.58
+ },
+ {
+  "scenario": "S5f-4b negative stock repaired by a purchase",
+  "backend": "postgresql16",
+  "devices": 2,
+  "server_events": 15,
+  "integrity": {
+   "A": "match",
+   "B": "match"
+  },
+  "check_seconds": 0.95,
+  "note": ""
+ },
+ {
+  "scenario": "S5f-4c three devices sell the last unit (stock -2)",
+  "backend": "postgresql16",
+  "devices": 3,
+  "server_events": 15,
+  "integrity": {
+   "A": "match",
+   "B": "match",
+   "C": "match"
+  },
+  "check_seconds": 1.49,
+  "note": ""
+ },
+ {
+  "scenario": "S5f-5a same customer, different fields",
+  "backend": "postgresql16",
+  "devices": 2,
+  "server_events": 11,
+  "integrity": {
+   "A": "match",
+   "B": "match"
+  },
+  "check_seconds": 1.0,
+  "note": "",
+  "scenario_seconds": 5.64
+ },
+ {
+  "scenario": "S5f-5b same customer, same field",
+  "backend": "postgresql16",
+  "devices": 2,
+  "server_events": 11,
+  "integrity": {
+   "A": "match",
+   "B": "match"
+  },
+  "check_seconds": 1.11,
+  "note": "",
+  "scenario_seconds": 5.49
+ },
+ {
+  "scenario": "S5f-5c same customer created on both devices",
+  "backend": "postgresql16",
+  "devices": 2,
+  "server_events": 10,
+  "integrity": {
+   "A": "match",
+   "B": "match"
+  },
+  "check_seconds": 1.04,
+  "note": ""
+ },
+ {
+  "scenario": "S5f-6a same medicine, same barcode (identity merge)",
+  "backend": "postgresql16",
+  "devices": 2,
+  "server_events": 16,
+  "integrity": {
+   "A": "match",
+   "B": "match"
+  },
+  "check_seconds": 1.01,
+  "note": "",
+  "scenario_seconds": 5.73
+ },
+ {
+  "scenario": "S5f-6b same name no barcode merges; different barcode stays two",
+  "backend": "postgresql16",
+  "devices": 2,
+  "server_events": 16,
+  "integrity": {
+   "A": "match",
+   "B": "match"
+  },
+  "check_seconds": 1.11,
+  "note": ""
+ },
+ {
+  "scenario": "S5f-7a refund on B of a sale made on A (online)",
+  "backend": "postgresql16",
+  "devices": 2,
+  "server_events": 11,
+  "integrity": {
+   "A": "match",
+   "B": "match"
+  },
+  "check_seconds": 1.12,
+  "note": "",
+  "scenario_seconds": 6.22
+ },
+ {
+  "scenario": "S5f-7b refund on B of A's sale, offline, with other bills",
+  "backend": "postgresql16",
+  "devices": 2,
+  "server_events": 13,
+  "integrity": {
+   "A": "match",
+   "B": "match"
+  },
+  "check_seconds": 1.54,
+  "note": "",
+  "scenario_seconds": 5.95
+ },
+ {
+  "scenario": "S5f-7c both devices refund the same sale offline",
+  "backend": "postgresql16",
+  "devices": 2,
+  "server_events": 13,
+  "integrity": {
+   "A": "match",
+   "B": "match"
+  },
+  "check_seconds": 0.99,
+  "note": ""
+ },
+ {
+  "scenario": "S5f-3 interrupted sync: A dies at push:before_send, B and C also billed",
+  "backend": "postgresql16",
+  "devices": 3,
+  "server_events": 18,
+  "integrity": {
+   "A": "match",
+   "B": "match",
+   "C": "match"
+  },
+  "check_seconds": 2.14,
+  "note": "",
+  "scenario_seconds": 7.42
+ },
+ {
+  "scenario": "S5f-3 interrupted sync: A dies at push:after_reply, B and C also billed",
+  "backend": "postgresql16",
+  "devices": 3,
+  "server_events": 18,
+  "integrity": {
+   "A": "match",
+   "B": "match",
+   "C": "match"
+  },
+  "check_seconds": 1.7,
+  "note": "",
+  "scenario_seconds": 7.14
+ },
+ {
+  "scenario": "S5f-3 interrupted sync: A dies at push:before_mark, B and C also billed",
+  "backend": "postgresql16",
+  "devices": 3,
+  "server_events": 18,
+  "integrity": {
+   "A": "match",
+   "B": "match",
+   "C": "match"
+  },
+  "check_seconds": 2.12,
+  "note": "",
+  "scenario_seconds": 7.21
+ },
+ {
+  "scenario": "S5f-3 interrupted sync: C dies at pull:after_fetch pulling A's and B's bills",
+  "backend": "postgresql16",
+  "devices": 3,
+  "server_events": 15,
+  "integrity": {
+   "A": "match",
+   "B": "match",
+   "C": "match"
+  },
+  "check_seconds": 2.13,
+  "note": "",
+  "scenario_seconds": 7.48
+ },
+ {
+  "scenario": "S5f-3 interrupted sync: C dies at pull:after_store pulling A's and B's bills",
+  "backend": "postgresql16",
+  "devices": 3,
+  "server_events": 15,
+  "integrity": {
+   "A": "match",
+   "B": "match",
+   "C": "match"
+  },
+  "check_seconds": 2.05,
+  "note": "",
+  "scenario_seconds": 7.37
+ },
+ {
+  "scenario": "S5f-3 interrupted sync: C dies at pull:after_apply pulling A's and B's bills",
+  "backend": "postgresql16",
+  "devices": 3,
+  "server_events": 15,
+  "integrity": {
+   "A": "match",
+   "B": "match",
+   "C": "match"
+  },
+  "check_seconds": 2.26,
+  "note": "",
+  "scenario_seconds": 7.16
+ },
+ {
+  "scenario": "S5f-3 interrupted sync: C dies at pull:before_commit pulling A's and B's bills",
+  "backend": "postgresql16",
+  "devices": 3,
+  "server_events": 15,
+  "integrity": {
+   "A": "match",
+   "B": "match",
+   "C": "match"
+  },
+  "check_seconds": 2.12,
+  "note": "",
+  "scenario_seconds": 7.27
+ },
+ {
+  "scenario": "S5f-3 interrupted sync: lost answers and a flapping link",
+  "backend": "postgresql16",
+  "devices": 2,
+  "server_events": 18,
+  "integrity": {
+   "A": "match",
+   "B": "match"
+  },
+  "check_seconds": 1.3,
+  "note": "",
+  "scenario_seconds": 5.6
+ },
+ {
+  "scenario": "S5f-8 tenant isolation: store 1 (A, B)",
+  "backend": "postgresql16",
+  "devices": 2,
+  "server_events": 10,
+  "integrity": {
+   "A": "match",
+   "B": "match"
+  },
+  "check_seconds": 0.91,
+  "note": "",
+  "scenario_seconds": 9.43
+ },
+ {
+  "scenario": "S5f-8 tenant isolation: store 2 (X, Y)",
+  "backend": "postgresql16",
+  "devices": 2,
+  "server_events": 11,
+  "integrity": {
+   "X": "match",
+   "Y": "match"
+  },
+  "check_seconds": 0.93,
+  "note": ""
+ },
+ {
+  "scenario": "S5f-10a clocks +6 h and -5 h: numbering, ordering, convergence",
+  "backend": "postgresql16",
+  "devices": 3,
+  "server_events": 18,
+  "integrity": {
+   "A": "match",
+   "B": "match",
+   "C": "match"
+  },
+  "check_seconds": 1.53,
+  "note": "",
+  "scenario_seconds": 7.44
+ },
+ {
+  "scenario": "S5f-10b same field, clock 6 h ahead (converges; both values on record)",
+  "backend": "postgresql16",
+  "devices": 2,
+  "server_events": 11,
+  "integrity": {
+   "A": "match",
+   "B": "match"
+  },
+  "check_seconds": 1.14,
+  "note": ""
+ },
+ {
+  "scenario": "S5f-10c clock 3 days ahead: flagged, never wins alone",
+  "backend": "postgresql16",
+  "devices": 2,
+  "server_events": 11,
+  "integrity": {
+   "A": "match",
+   "B": "match"
+  },
+  "check_seconds": 1.87,
+  "note": ""
+ },
+ {
+  "scenario": "S5f-10d clock jumps forward 2 days, back 3, numbers never repeat",
+  "backend": "postgresql16",
+  "devices": 2,
+  "server_events": 12,
+  "integrity": {
+   "A": "match",
+   "B": "match"
+  },
+  "check_seconds": 1.09,
+  "note": ""
+ },
+ {
+  "scenario": "S5f-10e maintenance interval with a clock that was wrong",
+  "backend": "postgresql16",
+  "devices": 2,
+  "server_events": 8,
+  "integrity": {
+   "A": "match",
+   "B": "match"
+  },
+  "check_seconds": 0.89,
+  "note": ""
+ }
+]

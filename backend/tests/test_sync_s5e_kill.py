@@ -34,7 +34,7 @@ def test_a_real_kill_leaves_the_files_consistent_and_the_restart_finishes(tmp_pa
     r = run(["setup", str(tmp_path), scenario])
     assert r.returncode == 0 and "SETUP OK" in r.stdout, r.stdout[-800:] + r.stderr[-1500:]
     r = run(["crash", str(tmp_path), scenario, point])
-    assert r.returncode == -9, f"the child was not killed at {point}: rc={r.returncode}\n{r.stdout[-500:]}{r.stderr[-1500:]}"
+    assert r.returncode in (-9, 137), f"the child was not killed at {point}: rc={r.returncode}\n{r.stdout[-500:]}{r.stderr[-1500:]}"
     assert f"KILLING at {point}" in r.stdout
     r = run(["verify", str(tmp_path)])
     assert r.returncode == 0 and "VERIFY OK" in r.stdout, r.stdout[-800:] + r.stderr[-2500:]
@@ -44,4 +44,4 @@ def test_a_real_kill_leaves_the_files_consistent_and_the_restart_finishes(tmp_pa
 def test_zz_print_the_matrix():
     print("\nCRASH MATRIX (real SIGKILL, SQLite files):")
     for p, line in RESULTS:
-        print("  %-30s killed (-9) -> restart: %s" % (p, line))
+        print("  %-30s killed (-9 / 137) -> restart: %s" % (p, line))

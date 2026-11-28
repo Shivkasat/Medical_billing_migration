@@ -129,6 +129,26 @@ def _aliases(db: Session) -> dict[str, list[str]]:
     return out
 
 
+def _product_aliases(db: Session) -> dict[str, str]:
+    """remote product uuid -> the local product uuid that this device holds as the SAME medicine (identity merge by name + barcode). S5f-B1."""
+    out: dict[str, str] = {}
+    for k, v in json.loads(capture.get_state(db, "alias", "{}") or "{}").items():
+        table, _, u = k.partition(":")
+        if table == "products":
+            out[u.lower()] = str(v).lower()
+    return out
+
+
+def fold_aliases(cloud_sums: dict[str, int], alias: dict[str, str]) -> dict[str, int]:
+    """The cloud ledger is summed per product uuid as the WRITING device knew it. Two devices that created the same medicine each wrote under their own uuid; this device holds one
+    row (the twin) and every movement of both. Fold the remote uuid into the local one before comparing (zero sums dropped like the local side does). S5f-B1."""
+    out: dict[str, int] = {}
+    for pu, q in cloud_sums.items():
+        k = alias.get(pu, pu)
+        out[k] = out.get(k, 0) + int(q)
+    return {k: v for k, v in out.items() if v != 0}
+
+
 def local_summary(db: Session, client_id: int) -> dict:
     ents = {}
     sets = {}
@@ -183,6 +203,7 @@ def integrity_check(agent: SyncAgent) -> dict:
             parked = db.execute(select(func.count()).select_from(SyncOutbox).where(SyncOutbox.pushed_at.is_(None), SyncOutbox.attempts >= MAX_ATTEMPTS)).scalar_one()
             waiting = db.execute(select(func.count()).select_from(SyncInbox).where(SyncInbox.status != "applied", SyncInbox.status != "conflict")).scalar_one()
             cursor = int(capture.get_state(db, "pull_cursor", 0) or 0)
+            product_alias = _product_aliases(db)
             counters = {str(u).lower(): (n, int(q or 0)) for u, n, q in db.execute(select(Product.sync_uuid, Product.name, Product.stock_qty).where(Product.client_id == cid)).all() if u is not None}
         srv = cloud_get(agent, "/v1/integrity/summary")
         notes: list[str] = []
@@ -204,14 +225,19 @@ def integrity_check(agent: SyncAgent) -> dict:
                             "movements_match": lg["movements_digest"] == sg["movements_digest"], "products_match": lg["products"]["digest"] == sg["products"]["digest"],
                             "differences": [], "difference_count": 0}
         if not report["ledger"]["movements_match"] or not report["ledger"]["products_match"]:
+            bad_before_ledger = bad
             bad = True
             cloud_sums, truncated = _fetch_all_products(agent)
+            cloud_sums = fold_aliases(cloud_sums, product_alias)               # S5f-B1: a medicine created on two devices is ONE row here
             diffs = []
             for pu in sorted(set(cloud_sums) | set(loc["ledger"]["_sums"])):
                 c, l = cloud_sums.get(pu, 0), loc["ledger"]["_sums"].get(pu, 0)
                 if c != l:
                     name, counter = counters.get(pu, (None, None))
                     diffs.append({"product_uuid": pu, "name": name, "cloud_ledger": c, "local_ledger": l, "local_counter": counter})
+            if not diffs and report["ledger"]["movements_match"] and not truncated:
+                report["ledger"]["products_match"] = True                      # equal after folding: only the uuids differed, not one unit
+                bad = bad_before_ledger
             report["ledger"].update(difference_count=len(diffs), differences=diffs[:PRODUCT_CAP], listing_truncated=truncated)
         # local counters against the local ledger (R6): products only; the repair stays an explicit owner action
         wrong = [{"product_uuid": pu, "name": n, "local_counter": q, "local_ledger": loc["ledger"]["_sums"].get(pu, 0)} for pu, (n, q) in counters.items() if q != loc["ledger"]["_sums"].get(pu, 0)]

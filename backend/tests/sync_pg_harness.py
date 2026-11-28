@@ -77,6 +77,7 @@ class ScratchPg:
         say(f"initdb in {self.dir}")
         self._run([str(self.bin / "initdb"), "-D", str(self.dir), "-A", "trust", "-U", "sync_admin", "-E", "UTF8", "--no-sync"])
         opts = f"-p {self.port} -c listen_addresses=127.0.0.1 -c unix_socket_directories={self.sockdir} -c fsync=off -c synchronous_commit=off -c full_page_writes=off -c max_connections=120 -c shared_buffers=256MB"
+        self._opts = opts
         say(f"starting on port {self.port}")
         self._run([str(self.bin / "pg_ctl"), "-D", str(self.dir), "-l", str(self.log), "-o", opts, "-w", "-t", "60", "start"], timeout=90)
         self.started = True
@@ -86,6 +87,12 @@ class ScratchPg:
         self._timer.start()
         say("ready")
         return self
+
+    def start_again(self) -> None:
+        """S5f: the postmaster was killed with SIGKILL (a crashed PostgreSQL). Start the SAME cluster again: PostgreSQL runs its own crash recovery from the WAL. Process kill only (the OS
+        and its page cache survive), not a power cut: the scratch cluster runs with fsync=off by design."""
+        assert self.started and self._opts
+        self._run([str(self.bin / "pg_ctl"), "-D", str(self.dir), "-l", str(self.log), "-o", self._opts, "-w", "-t", "60", "start"], timeout=90)
 
     def _deadline(self) -> None:
         self.expired = True

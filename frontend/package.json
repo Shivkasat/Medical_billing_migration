@@ -9,7 +9,7 @@
     "build:desktop": "tsc --noEmit && vite build --mode desktop",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
-    "test": "node --test \"tests/**/*.test.mjs\""
+    "test": "node scripts/run_node_tests.mjs"
   },
   "dependencies": {
     "@tanstack/react-query": "^5.56.0",

@@ -31,7 +31,7 @@ def pg_cluster(tmp_path_factory):
     ok, why = sync_pg_harness.can_run()
     if not ok:
         pytest.skip(why)
-    pg = sync_pg_harness.ScratchPg(tmp_path_factory.mktemp("syncpg"), deadline_s=1500).start()
+    pg = sync_pg_harness.ScratchPg(tmp_path_factory.mktemp("syncpg"), deadline_s=float(os.environ.get("SYNC_TEST_PG_DEADLINE", "1500"))).start()      # S5f: the 20,000-event scenario needs longer
     yield pg
     pg.stop()
 

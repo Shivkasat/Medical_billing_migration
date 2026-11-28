@@ -1,0 +1,162 @@
+[
+ [
+  "verify: signature never checked",
+  "CAUGHT"
+ ],
+ [
+  "verify: domain prefix dropped from the signed bytes",
+  "CAUGHT"
+ ],
+ [
+  "verify: algorithm not pinned",
+  "CAUGHT"
+ ],
+ [
+  "verify: unknown key id not refused",
+  "CAUGHT"
+ ],
+ [
+  "verify: fake manifests accepted",
+  "CAUGHT"
+ ],
+ [
+  "verify: channel not compared",
+  "CAUGHT"
+ ],
+ [
+  "verify: downgrade allowed",
+  "CAUGHT"
+ ],
+ [
+  "verify: min supported version ignored",
+  "CAUGHT"
+ ],
+ [
+  "verify: installer hash not compared",
+  "CAUGHT"
+ ],
+ [
+  "verify: installer size not compared",
+  "CAUGHT"
+ ],
+ [
+  "verify: key registry of another purpose accepted",
+  "CAUGHT"
+ ],
+ [
+  "verify: min_supported newer than version accepted",
+  "CAUGHT"
+ ],
+ [
+  "verify: prerelease sorts after the release",
+  "CAUGHT"
+ ],
+ [
+  "guard: FAKE marker file ignored",
+  "CAUGHT"
+ ],
+ [
+  "guard: FAKE bytes in the installer ignored",
+  "CAUGHT"
+ ],
+ [
+  "guard: fake=true in the signed manifest ignored",
+  "CAUGHT"
+ ],
+ [
+  "guard: Authenticode not required at all",
+  "CAUGHT"
+ ],
+ [
+  "guard: only the manifest field is trusted, the PE is not looked at",
+  "CAUGHT"
+ ],
+ [
+  "guard: a .env.* name inside the folder is not refused [EQUIVALENT MUTANT: the 'unexpected file' rule still refuses .env.production]",
+  "NOT CAUGHT (tests still pass)"
+ ],
+ [
+  "guard: exact '.env' removed from the forbidden set [EQUIVALENT MUTANT: the startswith rule beside it still refuses '.env']",
+  "NOT CAUGHT (tests still pass)"
+ ],
+ [
+  "guard: unexpected files tolerated",
+  "CAUGHT"
+ ],
+ [
+  "guard: forbidden suffix list not applied [EQUIVALENT MUTANT: the 'unexpected file' rule and the 'private' name rule refuse the same files]",
+  "NOT CAUGHT (tests still pass)"
+ ],
+ [
+  "guard: raw (empty) Nuitka *.dist folder tolerated",
+  "CAUGHT"
+ ],
+ [
+  "guard: key allowlist accepts any channel name",
+  "CAUGHT"
+ ],
+ [
+  "guard: exactly-one-manifest rule dropped",
+  "CAUGHT"
+ ],
+ [
+  "publish: keys not re-checked right before sending",
+  "CAUGHT"
+ ],
+ [
+  "publish: a released version can be overwritten",
+  "CAUGHT"
+ ],
+ [
+  "publish: channel file not compared with the release",
+  "CAUGHT"
+ ],
+ [
+  "publish: promote allows a downgrade",
+  "CAUGHT"
+ ],
+ [
+  "publish: beta promote also copies to download/",
+  "CAUGHT"
+ ],
+ [
+  "build: Windows steps run on a machine that has no Windows",
+  "CAUGHT"
+ ],
+ [
+  "build: fake dry run reports the Windows steps as RAN",
+  "CAUGHT"
+ ],
+ [
+  "build: fake build claims Authenticode signed",
+  "CAUGHT"
+ ],
+ [
+  "build: no FAKE marker file",
+  "CAUGHT"
+ ],
+ [
+  "build: a released folder is rebuilt in place [EQUIVALENT MUTANT: mkdir(parents=True) without exist_ok raises FileExistsError anyway]",
+  "NOT CAUGHT (tests still pass)"
+ ],
+ [
+  "signing: key file inside the repo accepted",
+  "CAUGHT"
+ ],
+ [
+  "manifest: min_supported newer than version accepted",
+  "CAUGHT"
+ ],
+ [
+  "manifest: two Alembic heads accepted",
+  "CAUGHT"
+ ],
+ [
+  "cli: private key may be written inside the repo",
+  "CAUGHT"
+ ],
+ [
+  "cli: upload is a real run without --execute",
+  "CAUGHT"
+ ]
+]

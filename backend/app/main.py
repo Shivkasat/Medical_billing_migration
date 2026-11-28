@@ -315,6 +315,11 @@ def create_app(frontend_dist: Optional[Path] = None, deploy_mode: Optional[str] 
 
         app.include_router(lan_router)
 
+    if desktop:   # S6b: the updater's 'safe to update' question + the last update result (never registered in cloud)
+        from app.desktop.update_gate import install as install_update_gate
+
+        install_update_gate(app)
+
     if desktop:   # S3b: licence endpoints + read-only gate manager (never registered in cloud)
         from app.database import SessionLocal
         from app.licensing.factory import install as install_licensing

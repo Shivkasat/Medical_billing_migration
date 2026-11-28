@@ -29,6 +29,7 @@ const WebsitePane = __MEDVERSE_DESKTOP__ ? null : lazy(() => import("./pages/Web
 const ActivationPage = __MEDVERSE_DESKTOP__ ? lazy(() => import("./pages/ActivationPage")) : null;
 const LicencePage = __MEDVERSE_DESKTOP__ ? lazy(() => import("./pages/LicencePage")) : null;
 const SyncPage = __MEDVERSE_DESKTOP__ ? lazy(() => import("./pages/SyncPage")) : null;   // S5e
+const UpdatePage = __MEDVERSE_DESKTOP__ ? lazy(() => import("./pages/UpdatePage")) : null;   // S6b
 
 // Route map = the three portals of the old Flask app (tracker D10).
 // Client portal (Step 7b/7c): everything under <RequireAuth> + <AppLayout>. Super Admin = Step 9a (src/superadmin/), Sales Executive = Step 9b (src/sales/).
@@ -76,6 +77,7 @@ function AppRoutes() {
             <Route path="suppliers" element={<Navigate to="/config?tab=stockists" replace />} />
             {LicencePage && <Route path="licence" element={<LicencePage />} />}
             {SyncPage && <Route path="sync" element={<SyncPage />} />}
+            {UpdatePage && <Route path="update" element={<UpdatePage />} />}
             {NAV_BUTTONS.map((b) => (
               <Route
                 key={b.to}

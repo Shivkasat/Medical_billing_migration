@@ -4,6 +4,8 @@ SIGKILL at a named point and the next process finds only what reached the disk.
     python -m tests.crash_child setup  <dir> <scenario>        build the world (two desks in step, then some work); scenario = push | pull | maint
     python -m tests.crash_child crash  <dir> <scenario> <point> the same world, reopened, runs the step and is killed (SIGKILL) at <point>
     python -m tests.crash_child verify <dir>                    reopen, finish the work, and check everything (exit 0 = consistent)
+S5f: with S5F_PG_PORT set (a scratch PostgreSQL 16 that the TEST process started) the desktops and the sync server live in PostgreSQL databases instead of files; the kill is the same.
+A point prefixed `pgkill:` (for example `pgkill:push:after_reply`) first SIGKILLs the PostgreSQL postmaster (S5F_PG_PID) and then the child itself.
 Not a test module (no test_ prefix); never imported by the product."""
 from __future__ import annotations
 
@@ -32,24 +34,65 @@ H.create_engine = lambda url, **kw: _real_create(f"sqlite:///{DIR / ('desk_' + _
 H.server_engine = lambda url, **kw: _real_server_engine(f"sqlite:///{DIR / 'server.db'}" if url == "sqlite://" else url, **kw)
 
 
+PGPORT = os.environ.get("S5F_PG_PORT")
+
+
+class PgRef:
+    """What ServerRig / Desk need from a scratch PostgreSQL (url + admin), for a server that ANOTHER process started."""
+    port = int(PGPORT) if PGPORT else 0
+
+    def url(self, db):
+        return f"postgresql+psycopg2://sync_admin@127.0.0.1:{self.port}/{db}"
+
+    def admin(self, sql, dbname="postgres"):
+        import psycopg2
+        conn = psycopg2.connect(host="127.0.0.1", port=self.port, user="sync_admin", dbname=dbname, connect_timeout=10)
+        conn.autocommit = True
+        try:
+            with conn.cursor() as cur:
+                cur.execute(sql)
+        finally:
+            conn.close()
+
+
+PG = PgRef() if PGPORT else None
+
+
 def die(point):
     sys.stdout.write(f"KILLING at {point}\n")
     sys.stdout.flush()
-    os.kill(os.getpid(), signal.SIGKILL)
+    if os.environ.get("S5F_PGKILL") == "1":                            # the PostgreSQL server dies first (SIGKILL of its postmaster), then this process
+        os.kill(int(os.environ["S5F_PG_PID"]), signal.SIGKILL)
+        sys.stdout.write("POSTGRES KILLED\n")
+        sys.stdout.flush()
+    if hasattr(signal, "SIGKILL"):
+        os.kill(os.getpid(), signal.SIGKILL)                          # POSIX: a real SIGKILL (the parent sees -9)
+    os._exit(137)                                                     # Windows has no SIGKILL: an immediate exit with no cleanup, no atexit, no flush (the parent sees 137)
 
 
 def make_desk(rig, name):
     _CUR["name"] = name
+    if PG is not None:
+        d = H.Desk(rig, name, DIR, pg=PG)                              # a PostgreSQL database per desktop (name recorded in meta.json)
+        rig.__dict__.setdefault("_desks", []).append(d)
+        return d
     return rig.mk_desk(name, DIR)
+
+
+def new_rig():
+    return H.ServerRig(DIR, pg=PG) if PG is not None else H.ServerRig(DIR)
 
 
 def reopen(rig, name, meta):
     """The same desktop in a new process: engine on the file, a NEW agent, nothing in memory from before."""
     d = H.Desk.__new__(H.Desk)
-    d.rig, d.name, d.pg, d.db_name = rig, name, None, None
+    d.rig, d.name, d.pg, d.db_name = rig, name, PG, meta[name].get("db")
     d.licence_device_id = uuid.UUID(meta[name]["licence"])
     d.cid, d.main = meta[name]["cid"], meta[name]["main"]
-    d.engine = _real_create(f"sqlite:///{DIR / ('desk_' + name + '.db')}", connect_args={"check_same_thread": False})
+    if PG is not None:
+        d.engine = _real_create(PG.url(d.db_name), pool_pre_ping=True)
+    else:
+        d.engine = _real_create(f"sqlite:///{DIR / ('desk_' + name + '.db')}", connect_args={"check_same_thread": False})
     d.sf = sessionmaker(bind=d.engine, autoflush=True)
     d.transport = H.InProc(rig)
     d.agent = SyncAgent(d.sf, d.transport, TokenCache(lambda: (rig.token(d.licence_device_id), 3600, "ok")), app_version="test", label=name)
@@ -67,13 +110,18 @@ def some_work(a):
 def onboard(d, tag):
     f = DIR / f"pair-{tag}.code"
     f.write_text("PAIR-CODE-123456", encoding="utf-8")
-    ob = OB.Onboarding(d.sf, d.agent, pairing_file=f, backup=OB.SqliteBackup(d.engine, DIR / f"bk-{tag}"))
+    if PG is not None:
+        from tests import sync_pg_harness
+        backup = OB.PgBackup(PG.url(d.db_name), sync_pg_harness.pg_bin(), DIR / f"bk-{tag}")
+    else:
+        backup = OB.SqliteBackup(d.engine, DIR / f"bk-{tag}")
+    ob = OB.Onboarding(d.sf, d.agent, pairing_file=f, backup=backup)
     ob.start()
     assert ob.run() == "live", ob.reason
 
 
 def setup(scenario):
-    rig = H.ServerRig(DIR)
+    rig = new_rig()
     a = make_desk(rig, "A")
     os.environ["MEDVERSE_SYNC_CAPTURE"] = "0"                       # data made before sync existed
     a.add_product("Paracetamol", price=10, cost=5, barcode="8901")
@@ -93,18 +141,22 @@ def setup(scenario):
             db.execute(text("INSERT INTO customers (client_id, sync_uuid, name, mobile) VALUES (:c, :u, 'Raw', '9222222222')"), {"c": a.cid, "u": uuid.uuid4().hex})
             db.commit()
         H.sync_both(a, b)
-    meta = {n: {"licence": str(d.licence_device_id), "cid": d.cid, "main": d.main} for n, d in (("A", a), ("B", b))}
+    meta = {n: {"licence": str(d.licence_device_id), "cid": d.cid, "main": d.main, "db": d.db_name} for n, d in (("A", a), ("B", b))}
+    meta["server_db"] = rig.db_name
     (DIR / "meta.json").write_text(json.dumps(meta))
     print("SETUP OK", scenario)
 
 
 def world():
     meta = json.loads((DIR / "meta.json").read_text())
-    rig = H.ServerRig(DIR)
+    rig = H.ServerRig(DIR, pg=PG, attach=meta["server_db"]) if PG is not None else H.ServerRig(DIR)
     return rig, reopen(rig, "A", meta), reopen(rig, "B", meta)
 
 
 def crash(scenario, point):
+    if point.startswith("pgkill:"):
+        os.environ["S5F_PGKILL"] = "1"
+        point = point[len("pgkill:"):]
     rig, a, b = world()
     if point == "server:before_commit_push":
         armed = {"on": False}

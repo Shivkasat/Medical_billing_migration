@@ -86,6 +86,7 @@ class Applier:
         self.src_device: uuid.UUID | None = None
         self.src_code: str = "X"
         self.suspect: bool = False
+        self.received_at: datetime | None = None                         # the server time of the event being applied (set per event)
 
     # ───────────────────────── lookups ─────────────────────────
     def get(self, table: str, u):
@@ -203,6 +204,8 @@ class Applier:
         if self.suspect:                                                 # a v1 update from a clock that is far off: time alone never decides (already flagged `clock_suspect`)
             return "conflict" if diffs else "applied"
         remote_newer = (r_at, r_ver) > (l_at, l_ver) if (r_at and l_at) else r_ver > l_ver
+        if self._local_stamp_suspect(l_at):
+            remote_newer = True                                          # S5f-B3
         if remote_newer:
             if table == "branches":
                 vals.pop("is_default", None)
@@ -260,7 +263,15 @@ class Applier:
         def aware(d):
             return None if d is None else (d if d.tzinfo else d.replace(tzinfo=timezone.utc))
         r_at, l_at = aware(vals.get("updated_at")), aware(getattr(row, "updated_at", None))
+        if self._local_stamp_suspect(l_at):
+            return True                                                 # S5f-B3 (D16-E): see _local_stamp_suspect
         return bool(r_at and l_at and r_at > l_at)
+
+    def _local_stamp_suspect(self, l_at) -> bool:
+        """The MIRROR of `self.suspect`. The device that receives a skewed edit keeps its own value (the event is flagged). The device whose own clock is far ahead must not do the same: its
+        local stamp is more than 24 h after the server time at which the incoming (real) event was received, so it is just as untrustworthy and must not win on time. Only the future side:
+        a local stamp far in the PAST simply loses. Both sides then pick the same (real) value. (If BOTH stamps are suspect the time cannot decide; see OPEN_ISSUES.)"""
+        return bool(self.received_at and l_at and (l_at - self.received_at).total_seconds() > CLOCK_LIMIT_SECONDS)
 
     def delete_master(self, table: str, d: dict) -> str:
         u = _u(d["sync_uuid"])
@@ -312,8 +323,14 @@ class Applier:
         by_batch = dict(self.db.execute(select(M.batch_id, func.sum(M.qty_delta)).where(M.client_id == self.cid, M.product_id.in_(ids), M.batch_id.isnot(None)).group_by(M.batch_id)).all())
         by_branch = {(p, b): q for p, b, q in self.db.execute(select(M.product_id, M.branch_id, func.sum(M.qty_delta)).where(M.client_id == self.cid, M.product_id.in_(ids))
                                                               .group_by(M.product_id, M.branch_id)).all()}
+        before = {pid: (q, u, n) for pid, q, u, n in self.db.execute(select(Product.id, Product.stock_qty, Product.sync_uuid, Product.name).where(Product.id.in_(ids))).all()}
         for pid in ids:
             self.db.execute(update(Product).where(Product.id == pid).values(stock_qty=int(by_product.get(pid) or 0)).execution_options(synchronize_session=False))
+            old, new = int((before.get(pid) or (0, None, None))[0] or 0), int(by_product.get(pid) or 0)
+            if new < 0 <= old:                                              # S5f-B2 (D4): a merge made this stock negative: keep it (never clamp) and TELL the owner, once per crossing
+                _, puid, pname = before[pid]
+                self.conflict("products", puid, "stock_qty", old, new, "negative_stock")
+                capture.log_event(self.db, "warning", "negative_stock", f"{pname}: the stock is {new} after merging other devices' sales (it was {old}); check the physical stock")
         for bid in self.db.execute(select(ProductBatch.id).where(ProductBatch.client_id == self.cid, ProductBatch.product_id.in_(ids))).scalars().all():
             self.db.execute(update(ProductBatch).where(ProductBatch.id == bid).values(qty_remaining=int(by_batch.get(bid) or 0)).execution_options(synchronize_session=False))
         have = {(r.product_id, r.branch_id): r for r in self.db.execute(select(BranchStock).where(BranchStock.client_id == self.cid, BranchStock.product_id.in_(ids))).scalars()}
@@ -547,9 +564,13 @@ class Applier:
         if ver > max(KNOWN_VERSIONS):
             raise Upgrade(f"needs event schema version {ver}; this app understands up to {max(KNOWN_VERSIONS)}")
         self.suspect = False
+        self.received_at = None
         if ev.get("received_at"):
             try:
-                skew = (occurred - datetime.fromisoformat(str(ev["received_at"]).replace("Z", "+00:00"))).total_seconds()
+                self.received_at = datetime.fromisoformat(str(ev["received_at"]).replace("Z", "+00:00"))
+                if self.received_at.tzinfo is None:
+                    self.received_at = self.received_at.replace(tzinfo=timezone.utc)
+                skew = (occurred - self.received_at).total_seconds()
                 self.suspect = abs(skew) > CLOCK_LIMIT_SECONDS
             except ValueError:
                 pass

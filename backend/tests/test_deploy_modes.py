@@ -114,6 +114,9 @@ def test_desktop_routes_are_cloud_minus_cloud_only_features_in_the_same_order(mo
                   "/api/sync/integrity"]            # S5d + S5e: the owner API of the device (sync mode only; every one needs the shop owner)
     assert sorted(sync_routes) == (sorted(S5D_ROUTES) if mode == "sync" else [])
     desktop_all = [r for r in desktop_all if not r[1].startswith("/api/sync/")]
+    # S6b: the updater's two endpoints exist in every desktop mode (never in cloud); removed here and pinned, the counts below are unchanged
+    assert [r[1] for r in desktop_all if r[1].startswith("/api/update/")] == ["/api/update/safe", "/api/update/last-result"]
+    desktop_all = [r for r in desktop_all if not r[1].startswith("/api/update/")]
     # S3b: the licence endpoints exist in desktop modes only (never in cloud); everything else must stay cloud minus cloud-only
     desktop = [r for r in desktop_all if not r[1].startswith("/api/license/")]
     assert [r[1] for r in desktop_all if r[1].startswith("/api/license/")] == [

@@ -40,7 +40,7 @@ TENANT = "CL-STORE0001"
 
 
 class ServerRig:
-    def __init__(self, tmp, pg=None, limits=None, device_keys_file=None, ops_keys_file=None, clock=None):
+    def __init__(self, tmp, pg=None, limits=None, device_keys_file=None, ops_keys_file=None, clock=None, attach=None):
         self.signer, self.ops_signer = LocalSigner("lic-rig-1"), LocalSigner("ops-rig-1")
         d = Path(tmp)
         (d / "device.json").write_text(json.dumps(self.signer.public_key_file_doc("licence")))
@@ -52,10 +52,12 @@ class ServerRig:
             self.engine = server_engine(url)
             ServerBase.metadata.create_all(self.engine)
         else:
-            self.db_name = "srv_" + uuid.uuid4().hex[:10]
-            pg.admin(f'CREATE DATABASE "{self.db_name}"')
+            self.attached = attach is not None                       # S5f: reopen the server database of an earlier process (the SIGKILL tests): nothing is created or migrated
+            self.db_name = attach or "srv_" + uuid.uuid4().hex[:10]
             url = pg.url(self.db_name)
-            server_migrate.upgrade(url)
+            if not self.attached:
+                pg.admin(f'CREATE DATABASE "{self.db_name}"')
+                server_migrate.upgrade(url)
             self.engine = server_engine(url, lock_timeout_ms=20000, statement_timeout_ms=120000)
         self.app = create_server_app(Settings(env="test", database_url=url, device_keys_file=device_keys_file, ops_keys_file=ops_keys_file, limits=limits or Limits()), engine=self.engine, clock=clock)
         self.client = TestClient(self.app, raise_server_exceptions=False)
@@ -78,7 +80,7 @@ class ServerRig:
             d.close()
         self.client.close()
         self.engine.dispose()
-        if self.pg and self.db_name:
+        if self.pg and self.db_name and not getattr(self, 'attached', False):
             try:
                 self.pg.admin(f'DROP DATABASE IF EXISTS "{self.db_name}" WITH (FORCE)')
             except Exception:

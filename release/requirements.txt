@@ -1,0 +1,3 @@
+cryptography>=42
+# boto3 is only needed for a real upload (--execute); the tests use fakes
+# boto3>=1.34

@@ -310,3 +310,96 @@ Row counts: baseline 6, Single PC 29 (S2c-4..6 added), licence/installer/updates
 | S5e-6 | Frontend: `tsc --noEmit` clean; `vite build` (cloud) and `vite build --mode desktop` pass; the cloud bundle contains no `api/sync`; `npm test` 57 passed (7 of them for `sync.ts`) | pass (E1) |
 | S5e-7 | Deliberate breakages (`scripts/s5e_breakages.py`, 24): first run 20 caught; the 4 survivors were two equivalent / weak breakages of mine and two weak spots (a wrong counter alone was not tested; the pairing tests were not all selected); after fixing, 24 of 24 caught | pass (E1) |
 | S5e-8 | Windows, the Sync page in a browser, real AWS, real PostgreSQL (any S5e variant), a 24 h scheduler run, power-loss crashes, integrity timing on a large store, migration 0003 on a real database | **NOT RUN** (Test 19) |
+
+## S5f results (28 Nov 2026, sandbox)
+Evidence files: `evidence/s5f_scenarios.json` (every scenario, per backend), `evidence/s5f_breakage_results.json`, `evidence/s5f_probe_both_clocks_wrong.txt`. Numbers (N passed) live only here and in PROGRESS.md.
+
+**Tests (sandbox; real PostgreSQL 16 for the first time):** sync-server SQLite 127 passed / 64 skipped / 0 failed (baseline 127 / 64); sync-server PostgreSQL 191 passed / 0 skipped / 0 failed (0 skipped; before: 64 skipped). Backend SQLite, whole suite file by file (105 files): 3133 passed / 9 failed / 268 skipped (S5e baseline 3082 / 10 / 210; +49 passed and +57 skipped come from the S5f files, a +/-1 to 2 difference is not reconciled; the 9 failures are exactly the 9 old known ones; 4 files needed `argon2` in my venv and were run separately). Backend with `SYNC_TEST_PG_BIN` (25 files, all S5d, S5e, S5f sync tests plus the 5 old failing files): 585 passed / 9 failed / 8 skipped; the 9 failures are the same 9 old ones (they run on SQLite whatever the environment); the 8 skips are the S5D_VOLUME and S5D_MIG_ROWS opt-in rehearsals, 4 `pwsh` tests and, in `test_sync_migration_real.py`, a different variable (`MEDVERSE_TEST_PG_BIN`: 2 passed, 1 warning in 6.06s). Skipped before / after for the backend S5d + S5e sync files: 155 / 2 (table in TEST_MATRIX). Frontend `npm test` 57 passed with the portable runner (sandbox Node 22; Windows not verified). `check_doc_links.py`: 0 broken (run after the S5f documents were written).
+
+| scenario | SQLite | PostgreSQL 16 |
+|---|---|---|
+| S5f-1 both bill offline, reconnect, converge | pass (2 dev, 20 events) | pass (2 dev, 20 events) |
+| S5f-1b three devices bill offline at once | pass (3 dev, 21 events) | pass (3 dev, 21 events) |
+| S5f-2 duplicate delivery (batch twice, page twice, cursor rewound) | pass (2 dev, 14 events) | pass (2 dev, 14 events) |
+| S5f-3 interrupted sync: A dies at push:after_reply, B and C also billed | pass (3 dev, 18 events) | pass (3 dev, 18 events) |
+| S5f-3 interrupted sync: A dies at push:before_mark, B and C also billed | pass (3 dev, 18 events) | pass (3 dev, 18 events) |
+| S5f-3 interrupted sync: A dies at push:before_send, B and C also billed | pass (3 dev, 18 events) | pass (3 dev, 18 events) |
+| S5f-3 interrupted sync: C dies at pull:after_apply pulling A's and B's bills | pass (3 dev, 15 events) | pass (3 dev, 15 events) |
+| S5f-3 interrupted sync: C dies at pull:after_fetch pulling A's and B's bills | pass (3 dev, 15 events) | pass (3 dev, 15 events) |
+| S5f-3 interrupted sync: C dies at pull:after_store pulling A's and B's bills | pass (3 dev, 15 events) | pass (3 dev, 15 events) |
+| S5f-3 interrupted sync: C dies at pull:before_commit pulling A's and B's bills | pass (3 dev, 15 events) | pass (3 dev, 15 events) |
+| S5f-3 interrupted sync: lost answers and a flapping link | pass (2 dev, 18 events) | pass (2 dev, 18 events) |
+| S5f-4 both sell the last unit (stock -1, both bills stand, conflict recorded) | pass (2 dev, 13 events) | pass (2 dev, 13 events) |
+| S5f-4b negative stock repaired by a purchase | pass (2 dev, 15 events) | pass (2 dev, 15 events) |
+| S5f-4c three devices sell the last unit (stock -2) | pass (3 dev, 15 events) | pass (3 dev, 15 events) |
+| S5f-5a same customer, different fields | pass (2 dev, 11 events) | pass (2 dev, 11 events) |
+| S5f-5b same customer, same field | pass (2 dev, 11 events) | pass (2 dev, 11 events) |
+| S5f-5c same customer created on both devices | pass (2 dev, 10 events) | pass (2 dev, 10 events) |
+| S5f-6a same medicine, same barcode (identity merge) | pass (2 dev, 16 events) | pass (2 dev, 16 events) |
+| S5f-6b same name no barcode merges; different barcode stays two | pass (2 dev, 16 events) | pass (2 dev, 16 events) |
+| S5f-7a refund on B of a sale made on A (online) | pass (2 dev, 11 events) | pass (2 dev, 11 events) |
+| S5f-7b refund on B of A's sale, offline, with other bills | pass (2 dev, 13 events) | pass (2 dev, 13 events) |
+| S5f-7c both devices refund the same sale offline | pass (2 dev, 13 events) | pass (2 dev, 13 events) |
+| S5f-8 tenant isolation: store 1 (A, B) | pass (2 dev, 10 events) | pass (2 dev, 10 events) |
+| S5f-8 tenant isolation: store 2 (X, Y) | pass (2 dev, 11 events) | pass (2 dev, 11 events) |
+| S5f-9 large backlog (20000 events from one device) | pass (3 dev, 20009 events) | pass (3 dev, 20009 events) |
+| S5f-10a clocks +6 h and -5 h: numbering, ordering, convergence | pass (3 dev, 18 events) | pass (3 dev, 18 events) |
+| S5f-10b same field, clock 6 h ahead (converges; both values on record) | pass (2 dev, 11 events) | pass (2 dev, 11 events) |
+| S5f-10c clock 3 days ahead: flagged, never wins alone | pass (2 dev, 11 events) | pass (2 dev, 11 events) |
+| S5f-10d clock jumps forward 2 days, back 3, numbers never repeat | pass (2 dev, 12 events) | pass (2 dev, 12 events) |
+| S5f-10e maintenance interval with a clock that was wrong | pass (2 dev, 8 events) | pass (2 dev, 8 events) |
+
+Scenario 9: SQLite: 20000 events from one device: generate 167.3 s, push 26.0 s, pull (two devices) 214.7 s, integrity summary 1.0 s; PostgreSQL 16: 20000 events from one device: generate 257.8 s, push 38.6 s, pull (two devices) 349.7 s, integrity summary 1.0 s.
+
+| backend file | SQLite: passed / skipped | PostgreSQL 16: passed / skipped |
+|---|---|---|
+| test_sync_agent | 26 / 26 | 52 / 0 |
+| test_sync_s5d_api | 2 / 0 | 2 / 0 |
+| test_sync_s5d_conflicts | 23 / 23 | 46 / 0 |
+| test_sync_s5d_consistency | 22 / 22 | 44 / 0 |
+| test_sync_s5d_migration | 0 / 3 | 2 / 1 |
+| test_sync_s5d_numbering | 10 / 10 | 20 / 0 |
+| test_sync_s5d_onboarding | 32 / 32 | 64 / 0 |
+| test_sync_s5d_recovery | 9 / 9 | 18 / 0 |
+| test_sync_s5d_volume | 0 / 1 | 0 / 1 |
+| test_sync_s5e_crash | 14 / 13 | 27 / 0 |
+| test_sync_s5e_kill | 8 / 0 | 8 / 0 |
+| test_sync_s5e_ops | 18 / 16 | 34 / 0 |
+| test_sync_wiring | 7 / 0 | 7 / 0 |
+| **backend S5d + S5e sync files, skipped** | **155** | **2** |
+
+**Owner-reported (Windows, run by the owner, NOT verified by me):** backend 5 files (`test_sync_s5e_ops`, `_crash`, `_kill`, `test_deploy_modes`, `test_sync_s5d_api`): 76 passed, 29 skipped, 7 failed, all 7 in `test_sync_s5e_kill.py` (no `signal.SIGKILL` on Windows). The rest passed on Windows. Link checker 0 broken; `tsc` and both vite builds passed; `npm test` failed with `Could not find tests\**\*.test.mjs` (the shell glob). After S5f: `die()` uses `os._exit(137)` when there is no SIGKILL and the kill test accepts -9 or 137; `frontend/scripts/run_node_tests.mjs` finds the tests itself. Both are **unverified on Windows**: the owner must run them again.
+
+## S6a results (28 Nov 2026, sandbox: Linux, Python 3.12, SQLite; no PostgreSQL, no Windows, no AWS)
+
+| Item | Result | Command (from repo root) |
+|---|---|---|
+| Release tests: manifest sign / verify (good, tampered payload x5, tampered hash, wrong key, unknown kid, alg none, licence-domain signature, signature without domain, downgrade, same version, below min supported, prerelease order, wrong channel, fake, malformed, registry purpose, update key differs from every licence key, verifier stand-alone) | pass | `cd release && python -m pytest -q` |
+| Release tests: upload / promote refusals (FAKE three ways, unsigned, manifest says signed but PE has no certificate table, tampered installer / manifest, wrong key, channel file elsewhere, raw Nuitka `*.dist`, `.env`, `.env.production`, venv, node_modules, `.git`, `__pycache__`, `*.pem` / `*.key` / `*.pfx`, source file, unexpected file, two releases in one folder, key allowlist 5 accepted / 11 refused, overwrite of a released version, hand-made plan with a forbidden key, dry run is the default and never imports boto3, `--execute` without bucket / without boto3, promote re-sign + copy + invalidation, promote downgrade, promote of fake / unsigned) | pass | same |
+| Release tests: key custody (env key, key file inside repo / through a symlink refused, key never in an error, `gen-keypair` refuses repo path and overwrite and writes mode 600, no private key material in the repo, build output never holds the seed) | pass | same |
+| Release tests: build (FAKE dry run: Windows steps NOT RUN, marker, `fake: true`, `authenticode: not_run`, Alembic head `0027` from the real migrations, Linux without `--fake-windows` refuses, rebuild in place refused, Windows branch: command construction only, `_run` replaced, nothing executed) | pass (93 passed in total) | same |
+| Deliberate breakages `scripts/s6a_breakages.py` (40) | 36 caught; 4 equivalent mutants (labelled in the script); 2 test gaps found and closed first (domain prefix, two releases in one folder) | `python scripts/s6a_breakages.py <copy of the repo>`; evidence `evidence/s6a_breakage_results.json` |
+| sync-server SQLite, 11 files | 127 passed / 64 skipped / 0 failed (S5f baseline 127 / 64) | `cd sync-server; python -m pytest tests/<file>` per file |
+| sync-server PostgreSQL | **NOT RUN** (no PostgreSQL in the sandbox; code untouched; S5f: 191 passed) | - |
+| backend SQLite, 105 files one by one | 3133 passed / 9 failed / 268 skipped (S5f baseline 3133 / 9 / 268). The 9 are the old ones: test_desktop_backup_migrate 1, test_desktop_build 2, test_migrations 1, test_models 1, test_sync_s5d_migration 4 | `cd backend; python -m pytest tests/<file> -q` per file |
+| license-server, cloud-gateway suites | **NOT RUN** (not touched; their requirements were installed so `argon2` exists for the backend files) | - |
+| frontend `tsc`, `npm test` | **NOT RUN** (frontend not touched) | - |
+| check_doc_links | 0 broken | `python scripts/check_doc_links.py` |
+| Windows: npm build, Nuitka, Inno, signtool, silent upgrade, `release` tests on Windows | **NOT RUN** (Test 21) | - |
+| AWS: real upload, promote, CloudFront, IAM | **NOT RUN** (Test 21, step 7) | - |
+
+## S6b results (28 Nov 2026, sandbox: Linux, Python 3.12, SQLite; no Windows, no PostgreSQL, no AWS)
+
+| Item | Result | Command (from repo root) |
+|---|---|---|
+| Updater flow scenarios against a real local HTTP server: success (data, config, licence byte for byte unchanged), bad signature, tampered manifest, fake / wrong channel, 404, downgrade, below min supported, database newer than release, missing install marker, bad hash (file deleted), interrupted download resumed with `Range`, server ignores `Range`, server sends too much, Authenticode refused, disk full, not safe (postponed, nothing changed), waits for idle, silent safe endpoint, person says not yet, backup failure, failed migration rolls back, installer exit code, health never arrives, wrong version running, migration not done, roll back order, rolled-back version unhealthy, failed roll back names the backup, only `updates\` / program folder / app backup change, second updater refused | pass | `cd updater && python -m pytest -q` (63 passed with the unit tests below) |
+| Updater units: https-only URLs, size limits, Authenticode rules and pin, PowerShell command (path in environment, not in the command line), silent installer command, backup / restore command construction and parsing, `sc.exe` state, lock, result file, CLI exit codes, `verify.py` byte-identical to the release tool's file | pass (command construction only; nothing executed) | same |
+| Backend: `/api/update/safe` (loopback only, busy reasons, real slow POST counted, sync cycle lock), `/api/update/last-result` (owner, fields filtered), absent in cloud; `medverse_service.exe db` forwards to the CLI | 15 passed | `cd backend && python -m pytest tests/test_update_gate.py tests/test_service_db_passthrough.py -q` |
+| `test_deploy_modes.py` with the two new routes pinned | pass (counts 161 / 166 / 103 unchanged) | `cd backend && python -m pytest tests/test_deploy_modes.py -q` |
+| Frontend `tsc --noEmit`, `npm test` (62), `vite build --mode desktop`, cloud `vite build` without update page / `/api/update` | pass (`npm ci` worked this time) | `cd frontend && npx tsc --noEmit && npm test && npx vite build --mode desktop` |
+| Deliberate breakages `scripts/s6b_breakages.py` (51) | 49 caught; 2 equivalent mutants labelled; 4 test gaps found and closed | `python scripts/s6b_breakages.py <copy of the repo>`; evidence `evidence/s6b_breakage_results.json` |
+| Backend SQLite, 107 files one by one | 3148 passed / 9 failed / 268 skipped (S6a 3133 / 9 / 268 + 15 new); the 9 are the old ones, untouched | `cd backend; python -m pytest tests/<file> -q` per file |
+| `release/tests` | 93 passed (owner Windows run before the fix: 90 passed, 2 failed, see OPEN_ISSUES) | `cd release && python -m pytest -q` |
+| sync-server (SQLite, PostgreSQL), license-server, cloud-gateway | **NOT RUN** (not touched in S6b) | - |
+| `check_doc_links` | 0 broken | `python scripts/check_doc_links.py` |
+| Windows: service, PostgreSQL, `sc.exe`, `db restore` on roll back, Inno silent upgrade, Authenticode via PowerShell, packaging | **NOT RUN** (Test 22) | - |

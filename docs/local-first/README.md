@@ -3,8 +3,8 @@
 **What it is.** A programme that turns the billing product into a Windows desktop product next to the hosted SaaS. The same backend runs in a `DEPLOY_MODE`:
 `cloud` (the SaaS), `single` (one PC), `lan_server` and `lan_client` (shop network, HTTPS with a per-store CA), `sync` (desktop with cloud sync).
 Around it: a bundled PostgreSQL 16 managed by a Windows service plus a launcher, an installer, a licence server, a cloud gateway for OCR / email / WhatsApp,
-and a cloud sync server with a device sync agent (events, inventory ledger, merge, recovery). Decisions are in [decisions/DECISIONS.md](decisions/DECISIONS.md) (D1 to D16).
-Steps are named S0 to S5e (done in the sandbox); S5f is next. Current state: [status/PROGRESS.md](status/PROGRESS.md).
+and a cloud sync server with a device sync agent (events, inventory ledger, merge, recovery). Decisions are in [decisions/DECISIONS.md](decisions/DECISIONS.md) (D1 to D20).
+Steps are named S0 to S6b (done in the sandbox); the next step is chosen in [plan/PLAN.md](plan/PLAN.md). Current state: [status/PROGRESS.md](status/PROGRESS.md).
 
 ## Reading order
 1. [status/PROGRESS.md](status/PROGRESS.md): where we are (one screen).
@@ -18,13 +18,13 @@ Steps are named S0 to S5e (done in the sandbox); S5f is next. Current state: [st
 | Folder | Files |
 |---|---|
 | `plan/` | PLAN, ARCHITECTURE, DATA_CATEGORIES, ARCHIVAL_PLAN (the 5-year archival job: plan only) |
-| `decisions/` | DECISIONS (D1 to D16 and addenda, one file) |
+| `decisions/` | DECISIONS (D1 to D20 and addenda, one file) |
 | `status/` | PROGRESS (short), PENDING_MANUAL_TESTS (Tests 1 to 18), OPEN_ISSUES |
 | `history/` | PROGRESS_HISTORY (S0 to S5e detail), CHANGELOG (commit text of every step) |
 | `testing/` | TEST_MATRIX, BASELINE (S0 measurements), `evidence/*.json` (volume, rehearsal, breakages, LAN load) |
 | `risks/` | SYNC_RISKS |
 | `sync/` | SYNC_EVENTS |
-| `runbooks/` | LAN_RUNBOOK, LAN_TEST_RUNBOOK, RUN_LOCAL |
+| `runbooks/` | LAN_RUNBOOK, LAN_TEST_RUNBOOK, RUN_LOCAL, RELEASE_HOWTO |
 
 ## Where updates go (rules for every later step)
 - **Current step, NOT RUN of the last step, next step** -> `status/PROGRESS.md`. Keep it to one screen; move older text to history.
