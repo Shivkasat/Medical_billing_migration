@@ -98,8 +98,8 @@ Prepared 10 Nov 2026 from repo_5f28beb.zip (419 files). This is a read-only audi
 - Phase 3: Licence server, desktop activation, installer, cloud gateway (S3a to S3d)
 - Phase 4: LAN server, LAN client, concurrency tests (S4a to S4c)
 - Phase 5: Cloud Sync: schema prep, cloud server, agent, conflicts and numbering, dashboard and recovery, simulator tests (S5a to S5f)
-- Phase 6: Release pipeline and updater (S6a, S6b)
-- Phase 7: Admin dashboard and release management (S7)
+- Phase 6: Release pipeline and updater (S6a, S6b, S6c)
+- Phase 7: Admin dashboard and release management (S7; built, see D22: release management is a register, promote stays on the release PC)
 - Phase 8: Security audit and full test matrix (S8a, S8b)
 - Phase 9 (optional): Migrate existing cloud customers (S9)
 
@@ -581,6 +581,17 @@ STEP S6b: Separate updater program (not inside the main exe).
 ACCEPTANCE: tests green; Windows commands for me to run a real update v1.0 to v1.1 and a
 forced failure.
 BRING BACK: results of both Windows runs.
+```
+
+### S6c. Package the updater (added after S6b; PLAN had no S6c text, this is what the S6c prompt asked)
+
+```
+STEP S6c: Put the S6b updater on the customer PC. No new feature.
+Nuitka target medverse_updater.exe; installer puts it in {app}\updater with the public update key;
+updater.json written once (never overwritten on upgrade); self-replacement solved (the updater runs
+from a copy); Start menu "Check for updates"; optional check-only schedule; "update available"
+shown in the app; release manifest says updater.included.
+ACCEPTANCE: tests green (Linux), Windows commands for Test 23. Nothing silent, ever.
 ```
 
 ### S7. Admin dashboard

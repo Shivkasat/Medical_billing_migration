@@ -64,7 +64,8 @@ FORBIDDEN_DIR_NAMES: tuple[str, ...] = ("__pycache__", "tests", ".git", ".github
 
 # Patterns that look like a secret inside any file (regular expressions on bytes).
 SECRET_PATTERNS: dict[str, str] = {
-    "private key block": r"-----BEGIN (?:RSA |EC |DSA |OPENSSH |ENCRYPTED |PGP )?PRIVATE KEY",
+    # Cryptography embeds the OpenSSH header as a string constant. A PEM block adds a line break after it.
+    "private key block": r"-----BEGIN (?:(?:RSA |EC |DSA |ENCRYPTED |PGP )?PRIVATE KEY|OPENSSH PRIVATE KEY-----(?:\r?\n|(?:\\r)?\\n))",
     "AWS access key id": r"AKIA[0-9A-Z]{16}",
     "Google API key": r"AIza[0-9A-Za-z_\-]{35}",
     "Anthropic API key": r"sk-ant-[A-Za-z0-9_\-]{20,}",
@@ -126,16 +127,42 @@ TARGETS: dict[str, dict] = {
     "launcher": {
         "entry": "entry_launcher.py", "exe": "medverse_launcher", "console": "disable",
         "product": "Medverse",
-        "packages": ["app.desktop", "app.runtime", "app.frozen", "webview"],
+        # Nuitka's pywebview plugin selects the platform modules for the target Windows build.
+        "packages": ["app.desktop", "app.runtime", "app.frozen"],
         "modules": ["app", "app.version"],
         "package_data": ["webview"],
         "data_dirs": [],
         "nofollow": ["sqlalchemy", "psycopg2", "alembic", "fastapi", "uvicorn", "pytest", "unittest", "setuptools", "app.main",
                      "app.desktop.supervisor", "app.desktop.pg_manager", "app.desktop.migrate", "app.desktop.backup", "app.desktop.cli"],
     },
+    # S6c: the updater (D20 A: a separate program, standard library + cryptography). Its source is updater/medverse_updater, copied into the stage
+    # next to app/. It must never carry the backend, a database driver or any part of the release tool's signing code.
+    "updater": {
+        "entry": "entry_updater.py", "exe": "medverse_updater", "console": "force",
+        "product": "Medverse updater",
+        "packages": ["medverse_updater", "cryptography"],
+        "modules": [],
+        "package_data": [],
+        "data_dirs": [],
+        "nofollow": ["app", "sqlalchemy", "psycopg2", "alembic", "fastapi", "uvicorn", "starlette", "pydantic", "slowapi", "reportlab", "webview",
+                     "pytest", "unittest", "setuptools", "IPython"],
+    },
 }
+
+# ── the updater build (S6c) ──────────────────────────────────────────────────────────────────────────────────────
+UPDATER_PACKAGE = "medverse_updater"                      # folder name inside the stage; source: <repo>/updater/medverse_updater
+UPDATER_SOURCE_REL = ("updater", "medverse_updater")
+# Text that must not appear in the staged updater source nor in the compiled folder: the backend and database, and the signing side of the release tool
+# (the updater holds only the PUBLIC update key; the private half and the code that uses it never leave the release PC).
+UPDATER_FORBIDDEN_STRINGS: tuple[str, ...] = (
+    "sqlalchemy", "psycopg2", "alembic", "fastapi", "uvicorn", "app.routers", "app.main", "app.core", "app.models",
+    "medverse_release.signing", "MEDVERSE_UPDATE_SIGNING_KEY", "sign_payload", "generate_keypair", "MEDVERSE_SIGN_PASSWORD", "MEDVERSE_SIGN_PFX",
+)
+# OpenSSL and cryptography export this symbol even in a verification-only program.
+UPDATER_SOURCE_ONLY_FORBIDDEN_STRINGS: tuple[str, ...] = ("load_private_key",)
 
 ENTRY_SOURCES: dict[str, str] = {
     "entry_service.py": "import sys\nfrom app.desktop.medverse_service import main\n\nif __name__ == \"__main__\":\n    sys.exit(main())\n",
     "entry_launcher.py": "import sys\nfrom app.desktop.launcher import main\n\nif __name__ == \"__main__\":\n    sys.exit(main())\n",
+    "entry_updater.py": "import sys\nfrom medverse_updater.__main__ import main\n\nif __name__ == \"__main__\":\n    sys.exit(main())\n",
 }

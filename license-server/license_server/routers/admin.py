@@ -1,6 +1,7 @@
 """Admin API for the later dashboard (S7). Bearer session token, role checks, per-session rate limit, audit log for every change."""
 from __future__ import annotations
 
+import re
 import uuid
 from typing import Any
 
@@ -10,13 +11,17 @@ from sqlalchemy import func, select
 from .. import errors as E
 from ..clock import iso
 from ..db import unit_of_work
-from ..models import Activation, AdminUser, AuditLog, Customer, Device, Licence, Tenant
-from ..schemas import (AdminUserCreate, AdminUserPatch, ChangePassword, CustomerCreate, CustomerPatch, LicenceCreate, LicencePatch, LoginRequest,
-                       RenewRequest, RevokeRequest, TenantCreate)
+from ..models import Activation, AdminUser, AuditLog, Customer, Device, Licence, Release, Tenant
+from ..schemas import (AdminUserCreate, AdminUserPatch, ChangePassword, CustomerCreate, CustomerPatch, LicenceCreate, LicencePatch, LoginRequest, MfaCode, MfaDisable,
+                       ReleaseRegister, RenewRequest, RevokeRequest, TenantCreate)
 from ..services import admin as svc
-from .deps import ANY, OWNER, SUPPORT, client_ip, get_ctx, limit
+from ..services import fleet as fleet_svc
+from ..services import releases as rel_svc
+from ..services import sync_status as sync_svc
+from .deps import ANY, OWNER, SELF, SUPPORT, client_ip, get_ctx, limit
 
 router = APIRouter(prefix="/admin/v1", tags=["admin"])
+STORE_ID_RE = r"[A-Za-z0-9][A-Za-z0-9_-]{2,19}"
 
 
 # ---------------------------------------------------------------- auth
@@ -25,11 +30,11 @@ def login(body: LoginRequest, request: Request):
     ctx = get_ctx(request)
     ip = client_ip(request, ctx.settings.trust_proxy_hops)
     limit(ctx, "adm_login_ip", ip or "-", ctx.settings.rl_admin_login_ip_per_min, 60)
-    return svc.login(ctx, body.username, body.password, ip)
+    return svc.login(ctx, body.username, body.password, ip, body.otp)
 
 
 @router.post("/auth/logout")
-def logout(request: Request, p: svc.Principal = Depends(ANY)):
+def logout(request: Request, p: svc.Principal = Depends(SELF)):
     ctx = get_ctx(request)
     with unit_of_work(ctx.sessionmaker) as db:
         svc.logout(db, p, ctx.clock.now(), client_ip(request, ctx.settings.trust_proxy_hops))
@@ -37,16 +42,43 @@ def logout(request: Request, p: svc.Principal = Depends(ANY)):
 
 
 @router.get("/auth/me")
-def me(p: svc.Principal = Depends(ANY)):
-    return {"id": str(p.user_id), "username": p.username, "role": p.role}
+def me(request: Request, p: svc.Principal = Depends(SELF)):
+    ctx = get_ctx(request)
+    return {"id": str(p.user_id), "username": p.username, "role": p.role, "mfa_enabled": p.mfa, "mfa_available": bool(ctx.settings.mfa_key),
+            "mfa_required": ctx.settings.admin_require_mfa, "sync_configured": bool(ctx.settings.sync_server_url)}
 
 
 @router.post("/auth/change-password")
-def change_password(body: ChangePassword, request: Request, p: svc.Principal = Depends(ANY)):
+def change_password(body: ChangePassword, request: Request, p: svc.Principal = Depends(SELF)):
     ctx = get_ctx(request)
     with unit_of_work(ctx.sessionmaker) as db:
         svc.change_own_password(db, ctx.clock.now(), p, body.current_password, body.new_password, client_ip(request, ctx.settings.trust_proxy_hops))
     return {"status": "changed"}
+
+
+@router.post("/auth/mfa/setup")
+def mfa_setup(request: Request, p: svc.Principal = Depends(SELF)):
+    ctx = get_ctx(request)
+    with unit_of_work(ctx.sessionmaker) as db:
+        return svc.mfa_setup(ctx, db, p, client_ip(request, ctx.settings.trust_proxy_hops))
+
+
+@router.post("/auth/mfa/enable")
+def mfa_enable(body: MfaCode, request: Request, p: svc.Principal = Depends(SELF)):
+    ctx = get_ctx(request)
+    with unit_of_work(ctx.sessionmaker) as db:
+        svc.mfa_enable(ctx, db, p, body.code, client_ip(request, ctx.settings.trust_proxy_hops))
+    return {"status": "enabled"}
+
+
+@router.post("/auth/mfa/disable")
+def mfa_disable(body: MfaDisable, request: Request, p: svc.Principal = Depends(SELF)):
+    ctx = get_ctx(request)
+    if ctx.settings.admin_require_mfa:
+        raise E.Forbidden("This server requires two-step sign-in; it cannot be turned off.")
+    with unit_of_work(ctx.sessionmaker) as db:
+        svc.mfa_disable(ctx, db, p, body.password, body.code, client_ip(request, ctx.settings.trust_proxy_hops))
+    return {"status": "disabled"}
 
 
 # ---------------------------------------------------------------- admin users (owner only)
@@ -70,6 +102,13 @@ def patch_admin_user(user_id: uuid.UUID, body: AdminUserPatch, request: Request,
     ctx = get_ctx(request)
     with unit_of_work(ctx.sessionmaker) as db:
         return svc.admin_user_out(svc.patch_admin_user(db, ctx.clock.now(), user_id, body, p, client_ip(request, ctx.settings.trust_proxy_hops)))
+
+
+@router.post("/admin-users/{user_id}/reset-mfa")
+def reset_mfa(user_id: uuid.UUID, request: Request, p: svc.Principal = Depends(OWNER)):
+    ctx = get_ctx(request)
+    with unit_of_work(ctx.sessionmaker) as db:
+        return svc.admin_user_out(svc.mfa_reset(db, ctx.clock.now(), user_id, p, client_ip(request, ctx.settings.trust_proxy_hops)))
 
 
 # ---------------------------------------------------------------- customers / tenants
@@ -251,6 +290,72 @@ def summary(request: Request, p: svc.Principal = Depends(ANY)):
             "licences_revoked": count(select(func.count()).select_from(Licence).where(Licence.status == "revoked")),
             "devices_active": count(select(func.count()).select_from(Device).where(Device.status == "active")),
         }
+
+
+# ---------------------------------------------------------------- fleet and releases (S7, read-only except registering a signed manifest)
+@router.get("/fleet/overview")
+def fleet_overview(request: Request, p: svc.Principal = Depends(ANY)):
+    """Numbers for the dashboard's first screen: stale devices, licences ending soon, refused requests, sync pushes waiting (/summary is unchanged)."""
+    ctx = get_ctx(request)
+    with unit_of_work(ctx.sessionmaker) as db:
+        return fleet_svc.overview(db, ctx.clock.now())
+
+
+@router.get("/fleet/devices")
+def fleet_devices(request: Request, status: str | None = Query(None, pattern="^(active|deactivated)$"), version: str | None = Query(None, max_length=40),
+                  stale_days: int | None = Query(None, ge=1, le=3650), store_id: str | None = Query(None, max_length=20), q: str | None = Query(None, max_length=80),
+                  limit_: int = Query(50, alias="limit", ge=1, le=200), offset: int = Query(0, ge=0), p: svc.Principal = Depends(ANY)):
+    ctx = get_ctx(request)
+    with unit_of_work(ctx.sessionmaker) as db:
+        return fleet_svc.devices(db, ctx.clock.now(), status=status, version=version, stale_days=stale_days, store_id=store_id, q=q, limit=limit_, offset=offset)
+
+
+@router.get("/fleet/versions")
+def fleet_versions(request: Request, p: svc.Principal = Depends(ANY)):
+    ctx = get_ctx(request)
+    with unit_of_work(ctx.sessionmaker) as db:
+        return fleet_svc.versions(db, ctx.clock.now())
+
+
+@router.get("/fleet/denied")
+def fleet_denied(request: Request, hours: int = Query(24, ge=1, le=720), limit_: int = Query(100, alias="limit", ge=1, le=500), p: svc.Principal = Depends(SUPPORT)):
+    ctx = get_ctx(request)
+    with unit_of_work(ctx.sessionmaker) as db:
+        return fleet_svc.denied(db, ctx.clock.now(), hours=hours, limit=limit_)
+
+
+@router.get("/fleet/sync/{store_id}")
+def fleet_sync(store_id: str, request: Request, p: svc.Principal = Depends(OWNER)):
+    """Sync health of one shop (from the sync server). Owner only: the sync server's ops API is owner-scoped."""
+    ctx = get_ctx(request)
+    if not re.fullmatch(STORE_ID_RE, store_id):
+        raise E.InvalidRequest("store_id is malformed.")
+    return sync_svc.tenant_status(ctx, store_id, p.username, getattr(request.app.state, "sync_transport", None))
+
+
+@router.get("/releases")
+def list_releases(request: Request, p: svc.Principal = Depends(ANY)):
+    ctx = get_ctx(request)
+    with unit_of_work(ctx.sessionmaker) as db:
+        return {"items": [rel_svc.release_out(r) for r in rel_svc.list_releases(db)],
+                "note": "Registered from signed manifests. Moving a channel (promote) is done on the release PC, not here."}
+
+
+@router.get("/releases/{release_id}")
+def get_release(release_id: uuid.UUID, request: Request, p: svc.Principal = Depends(ANY)):
+    ctx = get_ctx(request)
+    with unit_of_work(ctx.sessionmaker) as db:
+        r = db.get(Release, release_id)
+        if r is None:
+            raise E.NotFound()
+        return rel_svc.release_out(r, with_manifest=True)
+
+
+@router.post("/releases", status_code=201)
+def register_release(body: ReleaseRegister, request: Request, p: svc.Principal = Depends(OWNER)):
+    ctx = get_ctx(request)
+    with unit_of_work(ctx.sessionmaker) as db:
+        return rel_svc.release_out(rel_svc.register(ctx, db, body.manifest, p, client_ip(request, ctx.settings.trust_proxy_hops)))
 
 
 @router.get("/keys")

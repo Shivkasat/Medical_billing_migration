@@ -21,4 +21,4 @@ A SEPARATE program (not inside the service or the launcher): it downloads the si
 
 Backend side (same step): `GET /api/update/safe` (loopback only) and `GET /api/update/last-result` (owner) in `backend/app/desktop/update_gate.py`; `medverse_service.exe db ...` (the database CLI inside the compiled exe); the owner's **Updates** page in the frontend.
 
-**Not packaged yet:** the updater is not built into `medverse_updater.exe`, not part of the installer and not scheduled (see OPEN_ISSUES S6b). `updater.included` in the release manifest is therefore still `false`.
+**Packaged (S6c, never run on Windows):** Nuitka target `updater` (`backend\scripts\build_desktop.ps1 -Target updater`, release check role `updater`), installed to `{app}\updater\` by `installer\medverse.iss`. New in S6c: `selfcopy.py` (apply runs from `<home>\updates\runner\`, D21 A), `installcfg.py` (`write-config`, used by the installer; never overwrites), `update` (the Start-menu command: check, notes, ask, apply), `updates\available.json` written by `check`, health settings in `updater.json`. `updater.included` is `true` in the release manifest. See RELEASE_HOWTO and Test 23.

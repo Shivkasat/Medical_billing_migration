@@ -1,5 +1,6 @@
 import { motion, useReducedMotion, useScroll, useTransform } from 'framer-motion'
 import { useRef } from 'react'
+import { WINDOWS_DOWNLOAD_URL } from '../config'
 import { useDialog } from '../dialog'
 import { DashboardMock } from './mockups'
 import { Btn, ScaledStage } from './primitives'
@@ -57,8 +58,8 @@ export function Hero() {
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.9, delay: 0.85, ease }}
         >
-          <Btn href="#platform" className="w-full sm:w-auto">
-            Explore Medverse
+          <Btn href={WINDOWS_DOWNLOAD_URL ?? '#platform'} className="w-full sm:w-auto">
+            {WINDOWS_DOWNLOAD_URL ? 'Download for Windows' : 'Explore Medverse'}
           </Btn>
           <Btn variant="outline" onClick={() => open('demo')} className="w-full sm:w-auto">
             Get a Demo

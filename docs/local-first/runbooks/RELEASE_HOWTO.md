@@ -35,15 +35,19 @@ You also need (D7, still open): Python 3.12 64-bit, Node 20+, Visual Studio 2022
         cd release
         python -m medverse_release build --version 1.1 --channel beta --min-supported 1.0 `
           --notes "Faster billing screen, bug fixes." --out C:\MedverseReleases\v1.1 `
-          --pg-dist C:\Tools\pgsql --winsw C:\Tools\WinSW-x64.exe
-   It runs, in order: `npm ci` + `npm run build:desktop` (frontend desktop bundle), `backend\scripts\build_desktop.ps1` for the service (with the bundle) and the launcher (Nuitka, 10 to 60 minutes the first time), `installer\build_installer.ps1` (release check, Inno Setup, signtool with your `.pfx`), then SHA-256, manifest, Ed25519 signature, layout. If you already built the Nuitka folders by hand add `--nuitka-done --service-dist <dist\service> --launcher-dist <dist\launcher>`. `--skip-frontend` skips npm.
+          --pg-dist C:\Tools\pgsql --winsw C:\Tools\WinSW-x64.exe `
+          --update-base-url https://downloads.<your domain> --license-server-url https://licence.<your domain> `
+          --trusted-thumbprints <40 hex thumbprint of your code signing certificate>
+   It runs, in order: `npm ci` + `npm run build:desktop` (frontend desktop bundle), `backend\scripts\build_desktop.ps1` for the service (with the bundle), the launcher **and the updater** (`medverse_updater.exe`, S6c; Nuitka, 10 to 60 minutes the first time), `installer\build_installer.ps1` (release check of all three folders, Inno Setup, signtool with your `.pfx`), then SHA-256, manifest, Ed25519 signature, layout. If you already built the Nuitka folders by hand add `--nuitka-done --service-dist <dist\service> --launcher-dist <dist\launcher> --updater-dist <dist\updater>`. `--skip-frontend` skips npm.
+   **`--license-server-url` is required too:** the installer writes it into the customer's new `medverse.env` (`MEDVERSE_LICENSE_SERVER_URL`), so the customer never types an address. `https://` only; `http://127.0.0.1:<port>` is accepted for a test build on the same PC. An existing `medverse.env` is never changed by an install or upgrade. The licence PUBLIC key is inside the app (`backend/app/licensing/embedded_keys.py`): it is still the DEV key, replace it with your production licence key before a real release (OPEN_ISSUES S3b).
+   **`--update-base-url` and `--trusted-thumbprints` are required** (S6c): the installer writes them into the customer's `updater.json`. An installer whose updater trusts no certificate would refuse every update, so the release tool and `build_installer.ps1` refuse to build without them (and the Inno compile stops on an empty list). Find the thumbprint with `Get-PfxCertificate C:\MedverseKeys\codesign.pfx | Select Thumbprint`. `--update-channel stable|beta` (default `stable`) is the channel a NEW install follows.
 4. **Look at the result** (`C:\MedverseReleases\v1.1`):
 
         releases\v1.1\Medverse_Setup.exe       the signed installer
         releases\v1.1\manifest.json            signed manifest (channel beta)
-        releases\v1.1\PLACEHOLDER_S6B.txt      reserved place of the updater (S6b); local only
         channels\beta.json                     same signed manifest, channel pointer
         Medverse_Setup.sha256.txt, release_report.json     local only (the report lists every step: RAN / NOT RUN)
+   The manifest says `"updater": {"included": true, "version": "1.1", ...}`: the updater is INSIDE the installer (`{app}\updater\`), so the installer's size, SHA-256 and signature cover it; nothing extra is uploaded.
    Run `python -m medverse_release verify C:\MedverseReleases\v1.1`. It must print the manifest and say nothing is wrong. It refuses an installer without an Authenticode signature block (`"authenticode": "unsigned"` in the manifest means the PFX variables were missing: build again). Then run `signtool verify /pa releases\v1.1\Medverse_Setup.exe` yourself (the Python check only proves a signature block exists; Windows proves it is valid).
 5. **Test the installer** on a clean VM and as an upgrade from v1.0 ([Test 10](../status/PENDING_MANUAL_TESTS.md) and the silent upgrade below).
 6. **Upload the beta (dry run first, always):**
@@ -53,7 +57,7 @@ You also need (D7, still open): Python 3.12 64-bit, Node 20+, Visual Studio 2022
 
         python -m medverse_release upload C:\MedverseReleases\v1.1 --execute --bucket <your-bucket>
    Order of upload: installer, manifest, then the channel file last (the channel never points at something that is not there yet). A released `releases/vX/...` object is never overwritten: the script stops if it exists.
-7. **Test the update on a pilot customer / test PC from the beta channel** (S6b will do this automatically; until then check `https://<downloads domain>/channels/beta.json` downloads and verifies).
+7. **Test the update on a pilot customer / test PC from the beta channel** (an installed v1.0 with `"channel": "beta"` in its `updater.json`: see "Updater on a customer PC" below and [Test 23](../status/PENDING_MANUAL_TESTS.md)).
 8. **Promote beta to stable** (re-signs the same installer description for the stable channel, writes `channels\latest-stable.json`, copies the installer to `download/Medverse_Setup.exe` for the website, invalidates CloudFront):
 
         python -m medverse_release promote C:\MedverseReleases\v1.1 --to stable                      # dry run
@@ -93,8 +97,20 @@ Check the exit code (0 = ok) and `http://127.0.0.1:8470/healthz`. It refuses whe
     python -m medverse_release build --version 1.0 --channel beta --min-supported 1.0 --notes "dry run" --out /tmp/rel --fake-windows
 The folder gets a FAKE placeholder installer, `FAKE_DO_NOT_UPLOAD.txt`, `fake: true` in the signed manifest and a throw-away key (public half in `FAKE_public_key.json`). `upload` / `promote` refuse it three independent ways.
 
-## Updater on a customer PC (S6b; NOT packaged into the installer yet, so this is for a test PC)
-The updater (`updater/`) is a separate program. Until it is packaged (OPEN_ISSUES S6b) you can only try it on a test PC that has Python 3.12 and the repo:
+## Updater on a customer PC (S6c: packaged; NOT run on Windows yet)
+### How an update runs on a customer PC (what the customer sees)
+1. Every installer (new customer or upgrade) puts the updater and the PUBLIC update key into `C:\Program Files\Medverse\updater\` and, on a PC that has a database (Single / LAN Server / Sync), creates `C:\ProgramData\Medverse\config\updater.json` **only if there is none** (an upgrade never overwrites it; if you changed the channel or the certificate pin there, it stays). A LAN Client gets the files but no `updater.json`, no shortcut and no schedule: it is updated by running the new full installer by hand.
+2. **Start menu > Medverse > Check for updates** (asks for administrator rights): looks at the signed manifest, shows the release notes, asks "Install version X now?", then (after "is all work saved?") backs up, upgrades silently, checks health and rolls back by itself if anything fails. The update continues in a second window (see "Why a copy" below); the result is under **Updates** in Medverse and in `C:\ProgramData\Medverse\updates\last_update_result.json`.
+3. **Optional daily check:** the installer has a task "Look for new versions once a day" (off by default; a silent install turns it on with `/TASKS="schedcheck"`). It creates the Windows task `Medverse\Check for updates` (13:00 daily, as SYSTEM) that runs `medverse_updater.exe check` ONLY. It never installs: when a new version exists it writes `updates\available.json`, and the owner sees a blue line "A new version of Medverse (X) is available" above the tabs and on the Updates page. Silent install does not exist anywhere (D20 G, D21 D). Remove the task: `schtasks /Delete /F /TN "Medverse\Check for updates"` (uninstall removes it too).
+4. `available.json` is kept apart from `last_update_result.json` on purpose: a check must never hide a failed update. The page shows both. The banner disappears by itself when the running version is no longer older than the offered one.
+
+### Why a copy (self-replacement)
+The installer replaces `{app}\updater\` and the roll back renames the whole program folder; Windows refuses both while a program of that folder runs or has it as working folder. So `apply` / `update` copy the updater to `C:\ProgramData\Medverse\updates\runner\<time>-<pid>\` and start the copy; the first process exits at once. Consequences: (a) the exit code of the first process is always 0 ("continues in a separate window"); the real result is in `last_update_result.json`, or run the copy yourself with `--from-runner` to get the real exit code; (b) old copies are removed at the next update; (c) if the copy cannot be made the update stops with nothing changed and says `runner_failed`. `check` and `status` run in place (short, they change nothing, and a schedule must not leave a child behind).
+
+### Settings you may change in `updater.json`
+`base_url`, `channel` (`stable` | `beta`), `trusted_thumbprints` (a list: add the new certificate BEFORE you ship the first release signed with it; otherwise customers' updaters refuse it), `health_timeout_seconds` (30 to 1800, default 300: how long to wait for the new version to answer after the upgrade) and `health_interval_seconds` (0.5 to 30, default 2). The defaults are guesses: [Test 22](../status/PENDING_MANUAL_TESTS.md) is meant to measure how long the service really needs, and then these numbers are set from it.
+
+### Running the updater from the repo on a test PC (before or without an installed updater)
 1. Install Medverse from a v1.0 `Medverse_Setup.exe` (Test 10). Copy `release\keys\update_public_keys.json` somewhere on that PC.
 2. Create `C:\ProgramData\Medverse\config\updater.json`:
 

@@ -17,12 +17,12 @@ from ..crypto_util import (check_password_policy, generate_licence_key, hash_lic
                            verify_password)
 from ..models import AdminSession, AdminUser, Customer, Device, Licence, Tenant
 from ..plans import DEFAULT_OFFLINE_GRACE_DAYS, PLANS
-from . import audit
+from . import audit, mfa as mfa_svc
 
 
 class Principal:
-    def __init__(self, user_id: uuid.UUID, username: str, role: str, session_id: uuid.UUID):
-        self.user_id, self.username, self.role, self.session_id = user_id, username, role, session_id
+    def __init__(self, user_id: uuid.UUID, username: str, role: str, session_id: uuid.UUID, mfa: bool = False):
+        self.user_id, self.username, self.role, self.session_id, self.mfa = user_id, username, role, session_id, mfa
 
     @property
     def actor_id(self) -> str:
@@ -30,7 +30,7 @@ class Principal:
 
 
 # ---------------------------------------------------------------- auth
-def login(ctx: Context, username: str, password: str, ip: str | None) -> dict[str, Any]:
+def login(ctx: Context, username: str, password: str, ip: str | None, otp: str | None = None) -> dict[str, Any]:
     """Lock-out counters are committed even when the login fails, so they survive the error."""
     now = ctx.clock.now()
     s = ctx.settings
@@ -50,13 +50,30 @@ def login(ctx: Context, username: str, password: str, ip: str | None) -> dict[st
                 audit.write(db, now, actor_type="system", actor_id=str(user.id), action="admin.locked", entity_type="admin_user", entity_id=str(user.id), ip=ip)
             db.commit()
             raise E.LoginFailed()
+        if user.mfa_enabled:
+            secret = mfa_svc.decrypt(s.mfa_key, user.totp_secret_enc) if (s.mfa_key and user.totp_secret_enc) else None
+            if secret is None:
+                raise E.MfaNotConfigured()                      # key lost or changed: an owner must reset the user's two-step sign-in, nobody is let in without it
+            if not otp:
+                raise E.MfaRequired()
+            step = mfa_svc.verify(secret, otp, now.timestamp(), user.mfa_last_step)
+            if step is None:                                    # a wrong code counts like a wrong password (lock-out), and looks the same
+                user.failed_logins += 1
+                if user.failed_logins >= s.admin_max_failed_logins:
+                    user.locked_until = now + timedelta(minutes=s.admin_lock_minutes)
+                    user.failed_logins = 0
+                    audit.write(db, now, actor_type="system", actor_id=str(user.id), action="admin.locked", entity_type="admin_user", entity_id=str(user.id), ip=ip)
+                db.commit()
+                raise E.LoginFailed()
+            user.mfa_last_step = step
         user.failed_logins, user.locked_until, user.last_login_at = 0, None, now
         token = new_session_token()
         expires = now + timedelta(hours=s.admin_session_hours)
         db.add(AdminSession(user_id=user.id, token_hash=sha256_hex(token), created_at=now, expires_at=expires, ip=ip))
         audit.write(db, now, actor_type="admin", actor_id=str(user.id), action="admin.login", entity_type="admin_user", entity_id=str(user.id), ip=ip)
         db.commit()
-        return {"token": token, "expires_at": iso(expires), "role": user.role, "username": user.username}
+        return {"token": token, "expires_at": iso(expires), "role": user.role, "username": user.username, "mfa_enabled": user.mfa_enabled,
+                "mfa_setup_required": bool(s.admin_require_mfa and not user.mfa_enabled)}
     except BaseException:
         db.rollback()
         raise
@@ -72,7 +89,7 @@ def principal_from_token(db: Session, token: str, now: datetime) -> Principal | 
     sess, user = row
     if sess.revoked_at is not None or sess.expires_at <= now or not user.is_active:
         return None
-    return Principal(user.id, user.username, user.role, sess.id)
+    return Principal(user.id, user.username, user.role, sess.id, bool(user.mfa_enabled))
 
 
 def logout(db: Session, p: Principal, now: datetime, ip: str | None) -> None:
@@ -350,4 +367,58 @@ def tenant_out(t: Tenant) -> dict[str, Any]:
 
 
 def admin_user_out(u: AdminUser) -> dict[str, Any]:
-    return {"id": str(u.id), "username": u.username, "role": u.role, "is_active": u.is_active, "last_login_at": iso(u.last_login_at) if u.last_login_at else None}
+    return {"id": str(u.id), "username": u.username, "role": u.role, "is_active": u.is_active, "last_login_at": iso(u.last_login_at) if u.last_login_at else None,
+            "mfa_enabled": bool(u.mfa_enabled)}
+
+
+# ---------------------------------------------------------------- two-step sign-in (S7)
+def mfa_setup(ctx: Context, db: Session, p: Principal, ip: str | None) -> dict[str, Any]:
+    """Make a NEW secret (not active yet) and show it once. Calling it again before enabling replaces the pending secret."""
+    if not ctx.settings.mfa_key:
+        raise E.MfaNotConfigured()
+    user = db.get(AdminUser, p.user_id)
+    if user.mfa_enabled:
+        raise E.MfaState("Two-step sign-in is already on. Turn it off first to set it up again.")
+    secret = mfa_svc.new_secret()
+    user.totp_secret_enc, user.mfa_last_step = mfa_svc.encrypt(ctx.settings.mfa_key, secret), None
+    audit.write(db, ctx.clock.now(), actor_type="admin", actor_id=p.actor_id, action="admin.mfa_setup", entity_type="admin_user", entity_id=p.actor_id, ip=ip)
+    return {"secret": secret, "otpauth_uri": mfa_svc.otpauth_uri(secret, user.username),
+            "notice": "Scan this in an authenticator app, then confirm with a code. The secret is not shown again."}
+
+
+def mfa_enable(ctx: Context, db: Session, p: Principal, code: str, ip: str | None) -> None:
+    user = db.get(AdminUser, p.user_id)
+    if user.mfa_enabled or not user.totp_secret_enc or not ctx.settings.mfa_key:
+        raise E.MfaState("Start the set-up first.")
+    secret = mfa_svc.decrypt(ctx.settings.mfa_key, user.totp_secret_enc)
+    step = mfa_svc.verify(secret, code, ctx.clock.now().timestamp(), None) if secret else None
+    if step is None:
+        raise E.InvalidRequest("That code is not right. Check the time on your phone and try the next code.")
+    user.mfa_enabled, user.mfa_last_step = True, step
+    now = ctx.clock.now()
+    for s in db.execute(select(AdminSession).where(AdminSession.user_id == user.id, AdminSession.revoked_at.is_(None), AdminSession.id != p.session_id)).scalars():
+        s.revoked_at = now                                      # other sessions were opened without the second factor
+    audit.write(db, now, actor_type="admin", actor_id=p.actor_id, action="admin.mfa_enable", entity_type="admin_user", entity_id=p.actor_id, ip=ip)
+
+
+def mfa_disable(ctx: Context, db: Session, p: Principal, password: str, code: str, ip: str | None) -> None:
+    user = db.get(AdminUser, p.user_id)
+    if not user.mfa_enabled:
+        raise E.MfaState("Two-step sign-in is not on.")
+    secret = mfa_svc.decrypt(ctx.settings.mfa_key, user.totp_secret_enc) if (ctx.settings.mfa_key and user.totp_secret_enc) else None
+    if not verify_password(user.password_hash, password) or secret is None or mfa_svc.verify(secret, code, ctx.clock.now().timestamp(), user.mfa_last_step) is None:
+        raise E.LoginFailed("Password or code is wrong.")
+    user.mfa_enabled, user.totp_secret_enc, user.mfa_last_step = False, None, None
+    audit.write(db, ctx.clock.now(), actor_type="admin", actor_id=p.actor_id, action="admin.mfa_disable", entity_type="admin_user", entity_id=p.actor_id, ip=ip)
+
+
+def mfa_reset(db: Session, now: datetime, user_id: uuid.UUID, actor: Principal, ip: str | None) -> AdminUser:
+    """Owner only: the user lost the phone. Their sessions end; with LICENSE_ADMIN_REQUIRE_MFA they must set it up again at the next sign-in."""
+    user = db.get(AdminUser, user_id)
+    if user is None:
+        raise E.NotFound()
+    user.mfa_enabled, user.totp_secret_enc, user.mfa_last_step = False, None, None
+    for s in db.execute(select(AdminSession).where(AdminSession.user_id == user.id, AdminSession.revoked_at.is_(None))).scalars():
+        s.revoked_at = now
+    audit.write(db, now, actor_type="admin", actor_id=actor.actor_id, action="admin.mfa_reset", entity_type="admin_user", entity_id=str(user.id), ip=ip)
+    return user

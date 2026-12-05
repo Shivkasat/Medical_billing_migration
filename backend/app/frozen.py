@@ -5,7 +5,7 @@ A source checkout runs from `backend/`; the Nuitka standalone build runs from on
 next to its `alembic/` data folder. Code that needs a data folder asks here instead of guessing from `__file__`.
 
 Nuitka puts a name `__compiled__` into the globals of every module it compiles; a plain Python run has no such name.
-`__compiled__.containing_dir` is the folder of the compiled program (for a standalone build: the dist folder).
+In a standalone build, `sys.executable` is the executable alongside the data folders.
 """
 from __future__ import annotations
 
@@ -24,11 +24,7 @@ def is_compiled() -> bool:
 def install_dir() -> Path:
     """Compiled: the folder with the program. Source: `backend/`."""
     if is_compiled():
-        compiled = globals().get("__compiled__")
-        containing = getattr(compiled, "containing_dir", None)
-        if containing:
-            return Path(containing).resolve()
-        return Path(sys.argv[0]).resolve().parent
+        return Path(sys.executable).resolve().parent
     return Path(__file__).resolve().parent.parent
 
 

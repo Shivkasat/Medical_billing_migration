@@ -9,6 +9,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 LAST_RESULT = "last_update_result.json"
+AVAILABLE = "available.json"          # S6c: written by `check` only; shown by the Updates page / banner. Kept apart from the last RESULT so a check never hides a failed update.
+NOTES_LIMIT = 4000
 LOG_NAME = "update.log"
 LOCK_NAME = "update.lock"
 STALE_LOCK_SECONDS = 6 * 3600
@@ -41,6 +43,22 @@ def write_result(updates_dir: Path, result: dict) -> Path:
         json.dump(result, fh, indent=2, sort_keys=True); fh.flush(); os.fsync(fh.fileno())
     os.replace(tmp, target)
     return target
+
+
+def write_available(updates_dir: Path, *, version: str, installed_version: str, channel: str, notes: str, released_at: str | None) -> Path:
+    doc = {"version": version, "installed_version": installed_version, "channel": channel, "notes": (notes or "")[:NOTES_LIMIT],
+           "released_at": released_at, "checked_at": now_iso()}
+    updates_dir = Path(updates_dir); updates_dir.mkdir(parents=True, exist_ok=True)
+    target = updates_dir / AVAILABLE
+    tmp = updates_dir / (AVAILABLE + ".tmp")
+    with open(tmp, "w", encoding="utf-8") as fh:
+        json.dump(doc, fh, indent=2, sort_keys=True); fh.flush(); os.fsync(fh.fileno())
+    os.replace(tmp, target)
+    return target
+
+
+def clear_available(updates_dir: Path) -> None:
+    (Path(updates_dir) / AVAILABLE).unlink(missing_ok=True)
 
 
 class UpdateLock:

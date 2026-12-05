@@ -60,6 +60,14 @@ def test_one_installer_with_upgrade_mode():
     assert "/UPGRADE" in ISS and "--upgrade" in ISS
     assert "PrivilegesRequired=admin" in ISS and "SetupLogging=yes" in ISS
     assert "-Action stop" in ISS                                # the service is stopped before files are replaced
+
+
+def test_upgrade_uses_embedded_stop_helper_with_installed_app_path():
+    assert "ExtractTemporaryFile('service_setup_upgrade.ps1')" in ISS
+    assert '" -Action stop -Home "' in ISS
+    assert '" -AppDir "' in ISS
+    assert "[Alias('Home')][string]$ServiceHome" in SVC
+    assert "Run $exe @('stop', '--timeout', '85')" in SVC
     skip = ISS.split("function ShouldSkipPage", 1)[1].split("end;", 1)[0]
     for page in ("ModePage", "ServerPage", "SyncPage", "wpSelectDir"):
         assert page in skip

@@ -41,4 +41,9 @@ LoginFailed = _make("LoginFailed", 401, "login_failed", "Wrong username or passw
 AccountLocked = _make("AccountLocked", 423, "account_locked", "Too many failed sign-ins. Try again later.")
 Forbidden = _make("Forbidden", 403, "forbidden", "Your role may not do this.")
 NotFound = _make("NotFound", 404, "not_found", "Not found.")
+# S7: second factor
+MfaRequired = _make("MfaRequired", 401, "mfa_required", "Enter the 6-digit code of your authenticator app.")
+MfaSetupRequired = _make("MfaSetupRequired", 403, "mfa_setup_required", "This server requires a second factor: set it up first (Account > Two-step sign-in).")
+MfaNotConfigured = _make("MfaNotConfigured", 503, "mfa_not_configured", "Two-step sign-in is not configured on this server (LICENSE_MFA_KEY).")
+MfaState = _make("MfaState", 409, "mfa_state", "Two-step sign-in is not in the right state for this.")
 Conflict = _make("Conflict", 409, "conflict", "The request conflicts with the current state.")

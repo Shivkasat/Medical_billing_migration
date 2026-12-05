@@ -1,6 +1,7 @@
 import { AnimatePresence, motion } from 'framer-motion'
 import { Plus } from 'lucide-react'
 import { useState } from 'react'
+import { WINDOWS_DOWNLOAD_URL } from '../config'
 
 const items = [
   {
@@ -25,11 +26,15 @@ const items = [
   },
   {
     q: 'Which platforms are supported?',
-    a: 'Medverse runs in a modern web browser today. A dedicated Windows installer, including shared-network setups for stores with several counters, is planned and will be announced when it is ready.',
+    a: WINDOWS_DOWNLOAD_URL
+      ? 'Medverse runs in a modern web browser and is available as a Windows desktop app. Select Download for Windows at the top of this page to get the installer.'
+      : 'Medverse runs in a modern web browser today. A dedicated Windows installer, including shared-network setups for stores with several counters, is planned and will be announced when it is ready.',
   },
   {
     q: 'Does it work without an internet connection?',
-    a: 'Medverse is delivered as a web application today, so it needs a connection. An offline-ready desktop edition is part of our roadmap. Tell us about your connectivity during a demo and we will be straightforward about what fits.',
+    a: WINDOWS_DOWNLOAD_URL
+      ? 'The Windows desktop app can run billing offline within its licence allowance. Internet access is needed for activation and periodic licence checks.'
+      : 'Medverse is delivered as a web application today, so it needs a connection. An offline-ready desktop edition is part of our roadmap. Tell us about your connectivity during a demo and we will be straightforward about what fits.',
   },
   {
     q: 'How does setup work?',

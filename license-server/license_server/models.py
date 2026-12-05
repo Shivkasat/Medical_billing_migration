@@ -121,6 +121,10 @@ class AdminUser(Base):
     locked_until: Mapped[datetime | None] = mapped_column(UTCDateTime)
     last_login_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False)
+    # S7: TOTP second factor. The secret is stored ENCRYPTED (Fernet, key from LICENSE_MFA_KEY), never returned after set-up.
+    totp_secret_enc: Mapped[str | None] = mapped_column(String(200))
+    mfa_enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="0")
+    mfa_last_step: Mapped[int | None] = mapped_column(BigInteger)          # time step of the last accepted code: a code cannot be used twice
 
 
 class AdminSession(Base):
@@ -161,6 +165,26 @@ class RateLimitBucket(Base):
     bucket: Mapped[str] = mapped_column(String(120), primary_key=True)
     window_start: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=False)   # unix seconds of the window start
     count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+
+
+class Release(Base):
+    """S7: a RELEASE that the owner registered from its signed manifest (the release PC signs, this server only verifies and records; it never signs an update).
+    The signed manifest is kept as it was uploaded so it can be shown and re-verified."""
+    __tablename__ = "releases"
+    __table_args__ = (UniqueConstraint("version", "channel", name="uq_releases_version_channel"),)
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=_uuid)
+    version: Mapped[str] = mapped_column(String(40), nullable=False)
+    channel: Mapped[str] = mapped_column(String(10), nullable=False)
+    min_supported_version: Mapped[str] = mapped_column(String(40), nullable=False)
+    db_schema_revision: Mapped[str] = mapped_column(String(40), nullable=False)
+    notes: Mapped[str] = mapped_column(Text, nullable=False)
+    installer_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    installer_size: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    released_at: Mapped[str] = mapped_column(String(30), nullable=False)       # as written in the manifest (UTC text)
+    signed_by_kid: Mapped[str] = mapped_column(String(60), nullable=False)
+    manifest: Mapped[dict[str, Any]] = mapped_column(JsonType, nullable=False)
+    registered_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False)
+    registered_by: Mapped[str] = mapped_column(String(80), nullable=False)
 
 
 class SyncNotification(Base):

@@ -3,6 +3,16 @@
 
 export type UpdateState = "none" | "up_to_date" | "update_available" | "success" | "deferred" | "failed_no_change" | "rolled_back" | "rollback_failed" | "needs_manual";
 
+// S6c: what `medverse_updater check` found (updates/available.json), sent next to the last result by GET /api/update/last-result. Only present when it is newer than the running version.
+export interface UpdateAvailable {
+  version: string;
+  installed_version?: string | null;
+  channel?: string | null;
+  notes?: string | null;
+  released_at?: string | null;
+  checked_at?: string | null;
+}
+
 export interface UpdateResult {
   state: UpdateState | string;
   from_version?: string | null;
@@ -12,6 +22,7 @@ export interface UpdateResult {
   message?: string | null;
   rolled_back?: boolean | null;
   log_file?: string | null;
+  available?: UpdateAvailable | null;
 }
 
 export type Tone = "success" | "info" | "warning" | "danger" | "secondary";
@@ -43,4 +54,16 @@ export function versionLine(r: UpdateResult | null | undefined): string {
   if (!r?.from_version && !r?.to_version) return "";
   if (r.state === "success") return `${r.from_version ?? "?"} → ${r.to_version ?? "?"}`;
   return `installed ${r.from_version ?? "?"}, offered ${r.to_version ?? "?"}`;
+}
+
+// S6c: the one-line strip above the tabs. Never says "install": updating is always started by a person from the Start menu (D20 G).
+export function availableBanner(r: UpdateResult | null | undefined): { text: string } | null {
+  const a = r?.available;
+  if (!a || typeof a.version !== "string" || !a.version.trim()) return null;
+  if (r?.state === "rollback_failed") return null; // the danger message of the Updates page matters more than a new version
+  return { text: `A new version of Medverse (${a.version.trim()}) is available. When the shop is quiet, open "Check for updates" from the Windows Start menu.` };
+}
+
+export function releaseNotes(r: UpdateResult | null | undefined): string {
+  return (r?.available?.notes ?? "").trim();
 }

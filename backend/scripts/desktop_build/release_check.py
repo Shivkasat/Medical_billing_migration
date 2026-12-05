@@ -2,7 +2,7 @@
 The release check (TEST_MATRIX X-8, S2d-2): FAILS when a desktop build folder (or the staged source) holds anything of
 the Super Admin / Sales Exec / Storefront / Website Manager / marketing code, a source or map file, a .env, a key or a secret.
 
-    python -m scripts.desktop_build.release_check <build folder> [--report nuitka-report.xml] [--role service|launcher|any]
+    python -m scripts.desktop_build.release_check <build folder> [--report nuitka-report.xml] [--role service|launcher|updater|any]
     python -m scripts.desktop_build.release_check --stage <staged folder>
 
 Exit code: 0 = clean, 1 = at least one FAIL, 2 = usage / unreadable folder. Output has one line per finding and NEVER prints
@@ -52,6 +52,9 @@ def _allowed_prefix(rel: str) -> bool:
 _FORBIDDEN_RE = re.compile(b"|".join(re.escape(s.encode()) for s in M.FORBIDDEN_STRINGS))
 _SECRET_RES = {name: re.compile(pat.encode()) for name, pat in M.SECRET_PATTERNS.items()}
 _OVERLAP = 256
+_UPDATER_RE = re.compile(b"|".join(re.escape(s.encode()) for s in M.UPDATER_FORBIDDEN_STRINGS))
+# S6c: folders / programs that belong to the OTHER programs of the product; none of them may be inside the updater folder.
+_UPDATER_FOREIGN_PARTS = ("alembic", "frontend", "pgsql", "service", "launcher", "winsw", "app")
 
 
 def _scan_file(path: Path) -> tuple[set[str], set[str]]:
@@ -70,6 +73,21 @@ def _scan_file(path: Path) -> tuple[set[str], set[str]]:
                     secrets.add(name)
             tail = data[-_OVERLAP:]
     return hits, secrets
+
+
+def _scan_updater_file(path: Path) -> set[str]:
+    """S6c: strings of M.UPDATER_FORBIDDEN_STRINGS found in a file of the compiled updater folder."""
+    hits: set[str] = set()
+    with open(path, "rb") as fh:
+        tail = b""
+        while True:
+            block = fh.read(_CHUNK)
+            if not block:
+                break
+            data = tail + block
+            hits.update(m.group(0).decode("ascii", "replace") for m in _UPDATER_RE.finditer(data))
+            tail = data[-_OVERLAP:]
+    return hits
 
 
 # ── the build folder ─────────────────────────────────────────────────────────────────────────────────────────
@@ -123,6 +141,8 @@ def check_build(folder: Path, *, report: Optional[Path] = None, role: str = "any
         parts = [p.lower() for p in rel.split("/")]
         name = parts[-1]
         if parts[0] == "frontend":
+            if role == "updater":
+                out.append(Finding(FAIL, "B7", rel, "inside a 'frontend' folder: that belongs to another program, not the updater"))
             continue   # the bundle has its own, stricter rules F0..F6 (below): file names such as SaClientsPage need the stem patterns
 
         # B1 forbidden names (panel code in a path, e.g. superadmin.pyd, SuperAdminDashboard-ab12.js)
@@ -131,6 +151,12 @@ def check_build(folder: Path, *, report: Optional[Path] = None, role: str = "any
                 if frag in low:
                     out.append(Finding(FAIL, "B1", rel, f"file or folder name contains '{frag}' (owner rule D6)"))
                     break
+
+        # B7 (updater only): nothing of the backend, the database, the service, the launcher or the frontend inside the updater folder
+        if role == "updater":
+            foreign = next((d for d in parts[:-1] if d in _UPDATER_FOREIGN_PARTS), None)
+            if foreign:
+                out.append(Finding(FAIL, "B7", rel, f"inside a '{foreign}' folder: that belongs to another program, not the updater"))
 
         # B3 sources, maps, env files, keys, caches, tests
         if name.endswith(".py") and not any(rel == a or rel.startswith(a) for a in M.ALLOWED_SOURCE_FILES):
@@ -155,6 +181,12 @@ def check_build(folder: Path, *, report: Optional[Path] = None, role: str = "any
                 out.append(Finding(FAIL, "B2", rel, f"contains panel-only text '{h}'"))
         for s in sorted(secrets):
             out.append(Finding(FAIL, "B4", rel, f"looks like a secret ({s})"))
+        if role == "updater":
+            try:
+                for h in sorted(_scan_updater_file(f)):
+                    out.append(Finding(FAIL, "B7", rel, f"contains '{h}': the updater must not carry the backend, a database driver or the signing side of the release tool"))
+            except OSError as exc:
+                out.append(Finding(FAIL, "B7", rel, f"cannot read ({exc.__class__.__name__})"))
         if "sourceMappingURL=" in _read_tail_text(f):
             out.append(Finding(FAIL, "B3", rel, "refers to a source map (sourceMappingURL)"))
 
@@ -307,6 +339,33 @@ def residual_references(stage_dir: Path) -> dict[str, list[str]]:
     return found
 
 
+def check_stage_updater(stage_dir: Path) -> list[Finding]:
+    """S6c: the staged updater source (if there is one): no panel / backend / signing text in its strings and names, no secret anywhere in it."""
+    out: list[Finding] = []
+    src = Path(stage_dir) / M.UPDATER_PACKAGE
+    if not src.is_dir():
+        return out
+    if not (src / "__main__.py").is_file():
+        out.append(Finding(FAIL, "S5", M.UPDATER_PACKAGE, "no __main__.py: the updater cannot start"))
+    banned = (*M.FORBIDDEN_STRINGS, *M.UPDATER_FORBIDDEN_STRINGS, *M.UPDATER_SOURCE_ONLY_FORBIDDEN_STRINGS)
+    for f in sorted(src.rglob("*")):
+        if not f.is_file():
+            continue
+        rel = _rel(Path(stage_dir), f)
+        data = f.read_bytes()
+        for name, rx in _SECRET_RES.items():
+            if rx.search(data):
+                out.append(Finding(FAIL, "S6", rel, f"looks like a secret ({name})"))
+        if f.suffix != ".py":
+            out.append(Finding(FAIL, "S5", rel, "only Python source belongs in the staged updater (no data, key or cache file)"))
+            continue
+        text = "\n".join(_string_and_name_tokens(data))
+        for b in banned:
+            if b in text:
+                out.append(Finding(FAIL, "S5", rel, f"contains '{b}': the updater must not carry the backend, panel code or the signing side of the release tool"))
+    return out
+
+
 def check_stage(stage_dir: Path) -> list[Finding]:
     stage_dir = Path(stage_dir)
     out: list[Finding] = []
@@ -323,6 +382,7 @@ def check_stage(stage_dir: Path) -> list[Finding]:
         for s in M.FORBIDDEN_STRINGS:
             if s in text:
                 out.append(Finding(FAIL, "S2", rel, f"contains panel-only text '{s}'"))
+    out.extend(check_stage_updater(stage_dir))
     for rel, hits in residual_references(stage_dir).items():
         if rel in M.RESIDUAL_ALLOWED_FILES or rel.startswith(M.RESIDUAL_ALLOWED_PREFIXES):
             out.append(Finding(INFO, "S4", rel, f"known residual ({', '.join(hits)})"))
@@ -341,7 +401,7 @@ def main(argv=None) -> int:
     p.add_argument("--stage", help="check a staged source folder instead of a build folder")
     p.add_argument("--frontend", help="check a built frontend folder (frontend/dist-desktop) on its own")
     p.add_argument("--report", help="Nuitka --report XML (module list)")
-    p.add_argument("--role", default="any", choices=["any", "service", "launcher"])
+    p.add_argument("--role", default="any", choices=["any", "service", "launcher", "updater"])
     p.add_argument("--quiet", action="store_true", help="hide INFO lines")
     a = p.parse_args(argv)
     target = a.stage or a.frontend or a.folder

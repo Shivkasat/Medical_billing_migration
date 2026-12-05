@@ -94,11 +94,20 @@ Public keys: `{"schema":1,"purpose":"licence","environment":"prod","token_alg":"
 ## 4. Admin API (for the S7 dashboard)
 
 Auth: `POST /admin/v1/auth/login {"username","password"}` -> `{"token","expires_at","role","username"}`; send `Authorization: Bearer <token>`. Session 8 h (configurable), stored server-side as a hash, revocable (`/auth/logout`). 5 failed logins lock the account for 15 min. Password: at least 12 characters, Argon2id. MFA is NOT built (S7 item "if feasible").
-Roles: `owner` (everything), `support` (customers, tenants, device deactivation, audit log, all reads), `viewer` (reads, no audit log).
+Roles: `owner` (everything), `support` (customers, tenants, device deactivation, audit log, refused-request list, all reads), `viewer` (reads, no audit log, no refused-request list). With `LICENSE_ADMIN_REQUIRE_MFA=1` an account without two-step sign-in gets 403 `mfa_setup_required` everywhere except `/auth/*`.
 
 | method + path | role | purpose |
 |---|---|---|
-| POST `/auth/login`, `/auth/logout`, `/auth/change-password`; GET `/auth/me` | any | session |
+| POST `/auth/login` `{username, password, otp?}`, `/auth/logout`, `/auth/change-password`; GET `/auth/me` | any | session. With two-step sign-in on, a login without `otp` answers 401 `mfa_required`; a wrong code answers `login_failed` and counts towards the lock-out; a code works once |
+| POST `/auth/mfa/setup`, `/auth/mfa/enable {code}`, `/auth/mfa/disable {password, code}` | any (own account) | two-step sign-in (TOTP, 6 digits, 30 s). `setup` shows the secret once (503 `mfa_not_configured` without `LICENSE_MFA_KEY`); `enable` ends the account's other sessions; `disable` is refused (403) when the server requires it |
+| POST `/admin-users/{id}/reset-mfa` | owner | lost phone: removes the second factor and ends that user's sessions |
+| GET `/fleet/overview` | any | stale computers (14+ days), licences ending in 30 days, refused requests (24 h), sync pushes waiting / failing |
+| GET `/fleet/devices?status=&version=&stale_days=&store_id=&q=&limit=&offset=` | any | every computer with shop, customer, reported version, `standing` (current / behind / unsupported / unknown, against the newest registered stable release), last seen. No fingerprint, no secret |
+| GET `/fleet/versions` | any | count of active computers per reported version |
+| GET `/fleet/denied?hours=&limit=` | support | recent refused activations / refreshes |
+| GET `/fleet/sync/{store_id}` | owner | live sync health of one shop from the sync server (read-only; a 60 s owner ops token is minted per request). 502 `sync_unreachable`, 503 `sync_not_configured`, 404 when the sync server knows no such shop |
+| GET `/releases`, GET `/releases/{id}` | any | the release register (detail includes the signed manifest as uploaded) |
+| POST `/releases` `{manifest}` | owner | register a release: the manifest must verify against the PUBLIC update keys; FAKE, unsigned, wrong-key, licence-signed or malformed manifests are refused (422); same version + channel twice is 409. Records only: nothing is signed, uploaded or promoted |
 | GET/POST `/admin-users`, PATCH `/admin-users/{id}` | owner | users (last active owner cannot be removed) |
 | GET/POST `/customers`, GET/PATCH `/customers/{id}` | read any / write support | customers |
 | GET/POST `/tenants` | read any / write support | stores; `store_id` generated as `CL-XXXXXXXX` unless given |

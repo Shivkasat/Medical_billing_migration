@@ -1,7 +1,7 @@
 """Stand-alone verifier for signed UPDATE manifests (D7: its own Ed25519 key pair, its own signing domain).
 
 COPY THIS FILE INTO THE UPDATER (S6b). Standard library + `cryptography` only; it imports nothing from the rest of
-medverse_release (a test enforces that). The licence verifier (backend/app/licensing/verify.py) is a different file with a
+medverse_release (a test enforces that). The licence verifier (licensing/verify.py in the desktop app) is a different file with a
 different DOMAIN, so a licence signature can never pass here and an update signature can never pass there.
 
 File format (UTF-8 JSON):

@@ -11,6 +11,7 @@ import SettingsModal from "./SettingsModal";
 // Desktop-only (S3c): licence strip. Not in the cloud bundle.
 const LicenceBanner = __MEDVERSE_DESKTOP__ ? lazy(() => import("./LicenceBanner")) : null;
 const ConnectionBanner = __MEDVERSE_DESKTOP__ ? lazy(() => import("./ConnectionBanner")) : null;
+const UpdateBanner = __MEDVERSE_DESKTOP__ ? lazy(() => import("./UpdateBanner")) : null;   // S6c
 
 interface SettingsResponse {
   settings: { name: string; address: string; phone: string };
@@ -133,6 +134,7 @@ function Shell() {
         </ul>
         {ConnectionBanner && <Suspense fallback={null}><ConnectionBanner /></Suspense>}
         {LicenceBanner && <Suspense fallback={null}><LicenceBanner /></Suspense>}
+        {UpdateBanner && !!user?.is_owner && <Suspense fallback={null}><UpdateBanner /></Suspense>}
         {isAll && (
           <div className="alert alert-info py-1 px-2 small mb-2">
             Showing <strong>all branches</strong> together. To bill, add stock or purchase, choose one branch in the top bar.

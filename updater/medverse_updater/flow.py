@@ -82,6 +82,7 @@ class Updater:
         self.notes_cb, self.progress_cb, self.confirm_cb = notes_cb, progress_cb, confirm_cb
         self.log = state.UpdateLog(cfg.updates / state.LOG_NAME)
         self.pre_revision = None
+        self.found = None
 
     # ── step 1 to 3 ─────────────────────────────────────────────
     def check(self) -> tuple[dict, dict]:
@@ -128,10 +129,22 @@ class Updater:
         self.log.event("result", **{k: v for k, v in res.items() if k != "log_file"})
         if not check_only or res["state"] not in ("update_available", "up_to_date"):
             state.write_result(self.cfg.updates, res)
+        self._update_available_file(res, check_only)
         return res
+
+    def _update_available_file(self, res: dict, check_only: bool) -> None:
+        """S6c: `check` says 'a new version exists' in updates\\available.json (never in last_update_result.json: a check must not hide a failed update).
+        It is removed when the PC is up to date or an update succeeded; a failed check (no network ...) leaves it as it was."""
+        st = res["state"]
+        if check_only and st == "update_available" and self.found:
+            state.write_available(self.cfg.updates, version=self.found["version"], installed_version=res["from_version"], channel=self.cfg.channel,
+                                  notes=self.found.get("notes", ""), released_at=self.found.get("released_at"))
+        elif st in ("up_to_date", "success"):
+            state.clear_available(self.cfg.updates)
 
     def _run_locked(self, res: dict, check_only: bool) -> None:
         inst, payload = self.check()
+        self.found = payload
         res.update(from_version=inst["version"], to_version=payload["version"])
         self.log.event("update_found", from_version=inst["version"], to_version=payload["version"], channel=self.cfg.channel)
         if self.notes_cb:

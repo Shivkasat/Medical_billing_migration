@@ -4,6 +4,28 @@
 
 ## Open issues
 
+- **Licence server address in the installer (30 Nov 2026):** the release tool and `build_installer.ps1` now REQUIRE `--license-server-url` / `-LicenseServerUrl` (https; http only for 127.0.0.1 / localhost) and the installer writes it into a NEW `medverse.env` through `tool configure --license-url` (an existing file is never touched, so a customer installed BEFORE this change has no address until their file is edited or the file is removed; a LAN client gets none). Tested on Linux only (`test_installer_license_url.py`, 19 tests, 5 breakages caught); the Inno part and the first real install are Test 23 / Test 21. The embedded licence public key is still the DEV key.
+- **S7 (30 Nov 2026), admin dashboard (D22 proposed):** built and tested on Linux / SQLite only; **never opened in a browser and never run on PostgreSQL** (Test 24).
+  - **Not run:** a real browser (the page was built, served and its files fetched; no click-through), PostgreSQL (migration 0003 runs on SQLite; the JSONB column and the `server_default` on PostgreSQL are untested), the real sync server (the proxy is tested against a fake reader; the S5e response fields the page shows were read from the sync server's code).
+  - **Release management is a register only** (D22 A). No promote, no upload, no minimum-supported editing in the browser: the prompt asked for them, the owner accepted the register in chat. The shipped `keys/update_public_keys.json` is the DEV public key, so a real release signed with the production key is refused until that file is replaced.
+  - **Two-step sign-in is off until `LICENSE_MFA_KEY` is set;** no recovery codes; if the key is lost every two-step user is locked out until an owner resets them (and an owner who lost both must use the CLI `create-admin`).
+  - **Versions are self-reported** and "not seen" uses the last licence check, not the last sync. "Failed sync events" = revocation pushes that keep failing (S5c queue) plus refused licence requests; per-event sync failures inside the sync server are not shown.
+  - **No pagination controls** on the customer, licence and computer lists (first 100 to 200 rows; search and filters narrow them). **No licence edit screen** (the API has PATCH; the page offers create, renew, revoke, reinstate, deactivate).
+  - The dashboard uses `window.confirm`-free two-step buttons and a plain CSS file; not tested with a screen reader; light and dark follow the browser.
+
+- **S6c (29 Nov 2026), packaged updater (D21 proposed):** closes S6b item "not packaged"; everything below was **never run on Windows** (Test 23).
+  - **Not run:** the Nuitka build of `medverse_updater.exe`, the Inno compile, install, Start-menu shortcut, `schtasks`, and the self-replacement on a real locked file. On Linux a `/proc` scan stands in for "file in use" (it proves the running copy has no working folder, program or open file inside `{app}\updater\`; it is not Windows).
+  - **Assumptions to confirm in Test 23:** (1) under a Nuitka standalone exe `sys.executable` is `medverse_updater.exe` (`selfcopy.own_exe()` falls back to `sys.argv[0]`); if the second window never opens, that is the line to look at. (2) Release-check rule B7 (no `sqlalchemy`, `psycopg2`, `alembic`, `fastapi`, `app.*`, signing text in the updater folder) could give a false alarm on a DLL; the exact line will tell. (3) The service account can read `updates\available.json` (the folder is created by the updater, ACLs not set by us). (4) Task Scheduler runs the check once a day at 13:00 as SYSTEM; a missed run (PC off) is not repeated.
+  - **Test 21 and Test 22 results were not reported** (the S6c prompt had empty placeholders), so nothing from them was fixed and **the health timing defaults are unchanged** (300 s / 2 s). They are now settings in `updater.json` with bounds (D21 F).
+  - **Whether S5f / S6a / S6b were committed is unknown:** the zip has no `.git`. `PROGRESS.md` still says "not committed" for them; the owner confirms.
+  - **First process always exits 0** after starting the copy (D21 A); the real result is in `last_update_result.json`. `--from-runner` gives the real exit code.
+  - **A `check` that is running when the installer upgrades** (it runs from `{app}\updater\`) is closed by Inno's CloseApplications (Restart Manager), not by name; not tested on Windows.
+  - **Certificate rotation:** an upgrade never changes an existing `updater.json`, so a new signing certificate must be added to `trusted_thumbprints` by hand before the first release signed with it.
+  - **LAN Clients** are not updated by the updater (no `updater.json`; run the new full installer by hand).
+  - **The Start-menu shortcut uses PowerShell `Start-Process -Verb RunAs`:** an install folder with an apostrophe in its name would break it. Inno cannot set "Run as administrator" on a shortcut itself.
+  - **The key in `release/keys/update_public_keys.json` is still the DEV key** (S6a item); `build_installer.ps1` now prints a loud warning while `"environment": "dev"` is in the file.
+  - **The 9 old failing backend tests** are unchanged and not part of S6c (see PROGRESS for the run).
+
 - **S5f (28 Nov 2026), found by the simulator, decisions in D18 (proposed):**
   - **Double refund:** two offline devices can refund the same sale; both stand and the stock returned is more than was sold (same as two refunds on one device; Flask parity). Not flagged. D18-A.
   - **Two wrong clocks:** if BOTH devices' clocks are more than 24 h off and both edit the same field, the devices keep different values (both on record). One wrong clock is fixed (B3). D18-B.

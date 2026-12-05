@@ -8,6 +8,7 @@ from typing import Mapping
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_PUBLIC_KEYS_FILE = PROJECT_ROOT / "keys" / "license_public_keys.json"
+DEFAULT_UPDATE_KEYS_FILE = PROJECT_ROOT / "keys" / "update_public_keys.json"
 
 
 class ConfigError(RuntimeError):
@@ -55,6 +56,11 @@ class Settings:
     sync_token_ttl_seconds: int = 3600           # S5c: lifetime of a sync access token (the sync server refuses tokens over 24 h)
     sync_server_url: str | None = None           # S5c: where revocations are pushed (the sync server's base URL); None = queued only
     docs_enabled: bool = False
+    # S7
+    update_public_keys_file: Path = DEFAULT_UPDATE_KEYS_FILE      # PUBLIC update keys: releases are registered only when their signature verifies against these
+    mfa_key: str | None = field(default=None, repr=False)         # Fernet key that encrypts the admin TOTP secrets
+    admin_require_mfa: bool = False                              # 1 = an admin without MFA can only set it up (everything else answers mfa_setup_required)
+    admin_ui_dir: Path | None = None                             # built admin dashboard (admin-dashboard/dist); None = API only
 
     def safe_dict(self) -> dict:
         """For logging: no database URL, no key material."""
@@ -106,5 +112,17 @@ def load_settings(environ: Mapping[str, str] | None = None) -> Settings:
         sync_token_ttl_seconds=_int(env, "LICENSE_SYNC_TOKEN_TTL_SECONDS", 3600, 300, 86400),
         sync_server_url=(env.get("LICENSE_SYNC_SERVER_URL") or "").strip().rstrip("/") or None,
         docs_enabled=(mode != "prod" and (env.get("LICENSE_DOCS") or "") == "1"),
+        update_public_keys_file=Path(env["LICENSE_UPDATE_PUBLIC_KEYS_FILE"]) if env.get("LICENSE_UPDATE_PUBLIC_KEYS_FILE") else DEFAULT_UPDATE_KEYS_FILE,
+        mfa_key=(env.get("LICENSE_MFA_KEY") or "").strip() or None,
+        admin_require_mfa=(env.get("LICENSE_ADMIN_REQUIRE_MFA") or "") == "1",
+        admin_ui_dir=Path(env["LICENSE_ADMIN_UI_DIR"]) if env.get("LICENSE_ADMIN_UI_DIR") else None,
     )
+    if s.admin_require_mfa and not s.mfa_key:
+        raise ConfigError("LICENSE_ADMIN_REQUIRE_MFA=1 needs LICENSE_MFA_KEY (a Fernet key) to store the second-factor secrets")
+    if s.mfa_key:
+        try:
+            from cryptography.fernet import Fernet
+            Fernet(s.mfa_key.encode())
+        except Exception:
+            raise ConfigError("LICENSE_MFA_KEY is not a valid Fernet key (32 url-safe base64 bytes; python -m license_server.cli gen-mfa-key)") from None
     return s

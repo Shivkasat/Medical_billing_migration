@@ -2,6 +2,8 @@
 ; Build: installer\build_installer.ps1 (it passes the /D values below).
 ;   /DAppVersion=1.0.0  /DServiceDist=<Nuitka dist of medverse_service, with frontend\ inside>  /DLauncherDist=<Nuitka dist of medverse_launcher>
 ;   /DPgDist=<PostgreSQL 16 folder with bin\>  /DWinSwExe=<WinSW-x64.exe>  /DRepoRoot=<repo folder>  /DOutDir=<folder>
+;   S6c: /DUpdaterDist=<Nuitka dist of medverse_updater>  /DUpdateBaseUrl=https://downloads.example.com  /DTrustedThumbprints=<40 hex[;40 hex]>  /DUpdateChannel=stable
+;        (the compile STOPS without UpdaterDist, UpdateBaseUrl, or with an empty TrustedThumbprints: an updater that trusts nobody would refuse every update)
 ; ONE file, two jobs: fresh install (wizard) and UPGRADE (an existing <ProgramData>\Medverse\config\install.json is found: wizard skipped,
 ; mode / licence / data kept, service stopped, program files replaced, service started).
 ;
@@ -17,6 +19,26 @@
   #define OutDir "Output"
 #endif
 #define AppName "Medverse"
+
+; ---- S6c: the updater is part of every installer (D21). The compile refuses to produce one that cannot update.
+#ifndef UpdaterDist
+  #error UpdaterDist is required: the Nuitka folder of medverse_updater (installer\build_installer.ps1 -UpdaterDist)
+#endif
+#ifndef UpdateBaseUrl
+  #error UpdateBaseUrl is required: the https address of the release downloads (installer\build_installer.ps1 -UpdateBaseUrl)
+#endif
+#ifndef TrustedThumbprints
+  #define TrustedThumbprints ""
+#endif
+#if TrustedThumbprints == ""
+  #error TrustedThumbprints is empty: pass the thumbprint(s) of your code signing certificate (installer\build_installer.ps1 -TrustedThumbprints)
+#endif
+#ifndef LicenseServerUrl
+  #error LicenseServerUrl is required: the address your customers' app activates against (installer\build_installer.ps1 -LicenseServerUrl)
+#endif
+#ifndef UpdateChannel
+  #define UpdateChannel "stable"
+#endif
 
 [Setup]
 AppId={{6E1C3B0A-5B7D-4C58-9D2A-3F1D5C8A7E41}
@@ -50,10 +72,15 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 Name: "{app}\tools"
 
 [Files]
+Source: "{#RepoRoot}\installer\service_setup.ps1"; DestName: "service_setup_upgrade.ps1"; Flags: dontcopy noencryption
 ; every install type: the launcher (the program the shop owner double-clicks) and the installer helper files
 Source: "{#LauncherDist}\*"; DestDir: "{app}\launcher"; Flags: recursesubdirs ignoreversion
 Source: "{#RepoRoot}\installer\service_setup.ps1"; DestDir: "{app}\tools"; Flags: ignoreversion
 Source: "{#RepoRoot}\backend\scripts\service\medverse-service-installed.xml.template"; DestDir: "{app}\tools"; Flags: ignoreversion
+; S6c: the updater program and the PUBLIC update key. Installed for every type (a LAN client gets the files but no updater.json, no shortcut, no schedule: it is inert there).
+; It is never started from this folder for an update: `apply` copies itself to <home>\updates\runner first, so this folder can be replaced by the next upgrade (D21 A).
+Source: "{#UpdaterDist}\*"; DestDir: "{app}\updater"; Flags: recursesubdirs ignoreversion
+Source: "{#RepoRoot}\release\keys\update_public_keys.json"; DestDir: "{app}\updater"; Flags: ignoreversion
 ; ONLY a PC that has a database (single / lan_server / sync). A LAN CLIENT gets none of these: no backend, no PostgreSQL.
 Source: "{#ServiceDist}\*"; DestDir: "{app}\service"; Flags: recursesubdirs ignoreversion; Check: HasBackend
 Source: "{#PgDist}\*"; DestDir: "{app}\pgsql"; Flags: recursesubdirs ignoreversion; Check: HasBackend
@@ -63,13 +90,22 @@ Source: "{#WinSwExe}"; DestDir: "{app}\winsw"; DestName: "WinSW-x64.exe"; Flags:
 Name: "{group}\Medverse"; Filename: "{app}\launcher\medverse_launcher.exe"; Parameters: "{code:LauncherArgs}"; WorkingDir: "{app}\launcher"
 Name: "{autodesktop}\Medverse"; Filename: "{app}\launcher\medverse_launcher.exe"; Parameters: "{code:LauncherArgs}"; WorkingDir: "{app}\launcher"
 Name: "{group}\Uninstall Medverse"; Filename: "{uninstallexe}"
+; S6c: "Check for updates" (a PC with a database only). Asks for administrator rights (UAC), checks, shows the release notes, asks "install now?". Never silent.
+Name: "{group}\Check for updates"; Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -Command ""Start-Process -Verb RunAs -FilePath '{app}\updater\medverse_updater.exe' -ArgumentList 'update','--pause'"""; WorkingDir: "{sys}"; Comment: "Look for a new version of Medverse"; Check: HasBackend
+
+[Tasks]
+; S6c, optional, OFF by default (a silent install turns it on with /TASKS="schedcheck"). The task runs `check` ONLY: it never installs anything (D20 G, D21 D).
+Name: "schedcheck"; Description: "Look for new versions of Medverse once a day (it only checks and tells you inside Medverse; it never installs by itself)"; Flags: unchecked; Check: HasBackend
 
 [Run]
 ; Opens Medverse on the first screen (activation). Not run by a silent install.
 Filename: "{app}\launcher\medverse_launcher.exe"; Parameters: "{code:LauncherArgs}"; Description: "Open Medverse now"; Flags: postinstall nowait skipifsilent
+; S6c: the daily check (only when the task was chosen). 13:00 local time, as SYSTEM, `check` only. An existing task is replaced (/F); an upgrade without the task chosen leaves it alone.
+Filename: "{sys}\schtasks.exe"; Parameters: "/Create /F /TN ""Medverse\Check for updates"" /SC DAILY /ST 13:00 /RU SYSTEM /RL HIGHEST /TR ""\""{app}\updater\medverse_updater.exe\"" check"""; Flags: runhidden waituntilterminated; Tasks: schedcheck; Check: HasBackend; StatusMsg: "Scheduling the daily update check..."
 
 [UninstallRun]
-Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\tools\service_setup.ps1"" -Action uninstall -Home ""{commonappdata}\Medverse"""; Flags: runhidden waituntilterminated; RunOnceId: "RemoveService"
+Filename: "{sys}\schtasks.exe"; Parameters: "/Delete /F /TN ""Medverse\Check for updates"""; Flags: runhidden waituntilterminated; RunOnceId: "RemoveUpdateCheck"
+Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\tools\service_setup.ps1"" -Action uninstall -Home ""{commonappdata}\Medverse"" -AppDir ""{app}"""; Flags: runhidden waituntilterminated; RunOnceId: "RemoveService"
 
 [Code]
 const
@@ -217,7 +253,7 @@ begin
   if UpgradeMode then
   begin
     // upgrade: no wizard questions at all
-    Result := (PageID = ModePage.ID) or (PageID = ServerPage.ID) or (PageID = SyncPage.ID) or (PageID = wpSelectDir);
+    Result := (PageID = ModePage.ID) or (PageID = ServerPage.ID) or (PageID = SyncPage.ID) or (PageID = wpSelectDir) or (PageID = wpSelectTasks);
     Exit;
   end;
   if WizardSilent then Exit;
@@ -272,10 +308,13 @@ begin
   end;
   if UpgradeMode and FileExists(ExpandConstant('{app}\tools\service_setup.ps1')) then
   begin
-    // stop the service (PostgreSQL stops with it) and close the launcher before files are replaced
+    // stop the service (PostgreSQL stops with it) and close the launcher before files are replaced.
+    // The updater is NOT killed by name here: the copy that is running THIS upgrade is also called medverse_updater.exe (it lives in updates\runner).
+    // A `check` still running from {app}\updater is closed by CloseApplications (Restart Manager) because it holds a file of this folder.
     RunHidden('taskkill.exe', '/IM medverse_launcher.exe /F', Code);
-    if (not RunHidden('powershell.exe', '-NoProfile -ExecutionPolicy Bypass -File "' + ExpandConstant('{app}\tools\service_setup.ps1') +
-        '" -Action stop -Home "' + DataRoot + '"', Code)) or (Code <> 0) then
+    ExtractTemporaryFile('service_setup_upgrade.ps1');
+    if (not RunHidden('powershell.exe', '-NoProfile -ExecutionPolicy Bypass -File "' + ExpandConstant('{tmp}\service_setup_upgrade.ps1') +
+        '" -Action stop -Home "' + DataRoot + '" -AppDir "' + ExpandConstant('{app}') + '"', Code)) or (Code <> 0) then
       Result := 'The Medverse service could not be stopped, so nothing was changed. Close Medverse and try again.';
   end;
 end;
@@ -299,6 +338,8 @@ begin
   end
   else
     Args := 'tool configure --home "' + DataRoot + '" --mode ' + Mode + ' --version {#AppVersion}';
+  // The licence server address goes into a NEW medverse.env so the customer never types it (an existing file is never touched). A LAN client activates nothing itself.
+  if not IsClient then Args := Args + ' --license-url "{#LicenseServerUrl}"';
   if UpgradeMode then Args := Args + ' --upgrade'
   else
   begin
@@ -321,6 +362,16 @@ begin
   end;
   if (not WizardSilent) and (PairFile <> '') then DeleteFile(PairFile);
 
+  // 1b) S6c: <home>\config\updater.json, written by the (tested) updater program ONLY when there is none: an upgrade never overwrites the owner's file.
+  //     Not fatal: without it the updater says "not configured" and nothing else is affected. A PC without a database gets none.
+  if HasBackend then
+  begin
+    if (not Exec(Dir + '\updater\medverse_updater.exe', 'write-config --home "' + DataRoot + '" --base-url "{#UpdateBaseUrl}" --app-dir "' + Dir +
+        '" --service-name Medverse --thumbprints "{#TrustedThumbprints}" --config-channel {#UpdateChannel}', '', SW_HIDE, ewWaitUntilTerminated, Code)) or (Code <> 0) then
+      SuppressibleMsgBox('Medverse is installed, but the update settings could not be written (exit code ' + IntToStr(Code) +
+        '). Updating from inside Medverse will not work until this is fixed. See the setup log, then run Medverse_Setup again.', mbInformation, MB_OK, IDOK);
+  end;
+
   // 2) service + permissions + start (not for a client)
   if HasBackend then
   begin
@@ -337,7 +388,9 @@ begin
         SuppressibleMsgBox('Medverse is installed, but the Windows Firewall rule for the other PCs could not be created (exit code ' + IntToStr(Code) +
           '). Run Medverse_Setup again as Administrator, or see docs\\local-first\\LAN_RUNBOOK.md.', mbInformation, MB_OK, IDOK);
     end;
-    RunHidden('powershell.exe', '-NoProfile -ExecutionPolicy Bypass -File "' + Dir + '\tools\service_setup.ps1" -Action start -Home "' + DataRoot + '"', Code);
+    if (not RunHidden('powershell.exe', '-NoProfile -ExecutionPolicy Bypass -File "' + Dir + '\tools\service_setup.ps1" -Action start -Home "' + DataRoot + '"', Code)) or (Code <> 0) then
+      SuppressibleMsgBox('Medverse files were installed, but the service did not become ready (exit code ' + IntToStr(Code) +
+        '). Check the Medverse service log in ' + DataRoot + '\logs\service.log.', mbError, MB_OK, IDOK);
   end;
 end;
 

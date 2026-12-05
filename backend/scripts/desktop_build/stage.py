@@ -177,7 +177,7 @@ def _module_file(module: str) -> str:
     return module.replace(".", "/") + ".py"
 
 
-def stage(backend_dir: Path, out_dir: Path, version: str = "0.0.0-spike") -> dict:
+def stage(backend_dir: Path, out_dir: Path, version: str = "0.0.0-spike", *, updater_src: Path | None = None, require_updater: bool = False) -> dict:
     backend_dir, out_dir = Path(backend_dir), Path(out_dir)
     if out_dir.exists():
         shutil.rmtree(out_dir)
@@ -194,6 +194,13 @@ def stage(backend_dir: Path, out_dir: Path, version: str = "0.0.0-spike") -> dic
     shutil.copytree(src_alembic, out_dir / M.ALEMBIC_DATA_DIR, ignore=ignore)
 
     applied: list[str] = []
+    # S6c: the updater package (a separate program, not part of app/) is copied next to app/ so Nuitka can compile the `updater` target from the same stage.
+    usrc = Path(updater_src) if updater_src else backend_dir.resolve().parent.joinpath(*M.UPDATER_SOURCE_REL)
+    if usrc.is_dir() and (usrc / "__main__.py").is_file():
+        shutil.copytree(usrc, out_dir / M.UPDATER_PACKAGE, ignore=ignore)
+        applied.append(f"{M.UPDATER_PACKAGE}/ copied from {'/'.join(M.UPDATER_SOURCE_REL)} ({sum(1 for _ in (out_dir / M.UPDATER_PACKAGE).rglob('*.py'))} files)")
+    elif require_updater:
+        raise StageError(f"the updater source {usrc} was not found (it is needed for the updater target)")
     for module in M.EXCLUDED_MODULES:
         f = out_dir / _module_file(module)
         if not f.exists():
@@ -243,9 +250,11 @@ def main(argv=None) -> int:
     p.add_argument("--backend", default=".", help="the backend folder (default: current)")
     p.add_argument("--out", required=True)
     p.add_argument("--version", default="0.0.0-spike")
+    p.add_argument("--updater-src", help="folder medverse_updater (default: ../updater/medverse_updater next to the backend)")
+    p.add_argument("--require-updater", action="store_true", help="fail when the updater source is missing (building the updater target)")
     a = p.parse_args(argv)
     try:
-        info = stage(Path(a.backend), Path(a.out), a.version)
+        info = stage(Path(a.backend), Path(a.out), a.version, updater_src=Path(a.updater_src) if a.updater_src else None, require_updater=a.require_updater)
     except StageError as exc:
         print(f"STAGE FAILED: {exc}", file=sys.stderr)
         return 1

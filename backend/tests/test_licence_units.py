@@ -30,7 +30,9 @@ def test_embedded_keys_equal_the_published_key_file():
     from app.licensing.embedded_keys import KEY_FILE
     assert KEY_FILE == json.loads((SERVER / "keys/license_public_keys.json").read_text(encoding="utf-8"))
     ks = keymod.load_embedded()
-    assert ks.active_kid == "lic-dev-1" and ks.environment == "dev" and len(ks.keys["lic-dev-1"]) == 32
+    assert ks.active_kid == next(key["kid"] for key in KEY_FILE["keys"] if key["status"] == "active")
+    assert ks.environment == KEY_FILE["environment"]
+    assert all(len(public_key) == 32 for public_key in ks.keys.values())
 
 
 def test_licensing_code_never_imports_the_licence_server_or_holds_private_material():
@@ -73,7 +75,7 @@ def test_key_file_rules():
     with pytest.raises(keymod.KeyFileError, match="private"):
         keymod.parse_key_file(d)
     d = _doc()
-    d["keys"].append(dict(d["keys"][0], kid="other"))
+    d["keys"].append(dict(d["keys"][0], kid="other", status="active"))
     with pytest.raises(keymod.KeyFileError, match="exactly one active"):
         keymod.parse_key_file(d)
     d = _doc()
@@ -85,9 +87,10 @@ def test_key_file_rules():
     with pytest.raises(keymod.KeyFileError, match="valid Ed25519"):
         keymod.parse_key_file(d)
     d = _doc()
-    d["keys"].append(dict(d["keys"][0], kid="lic-dev-2", status="next"))
+    d["keys"].append(dict(d["keys"][0], kid="next-fixture-key", status="next"))
     ks = keymod.parse_key_file(d)
-    assert set(ks.keys) == {"lic-dev-1", "lic-dev-2"} and ks.active_kid == "lic-dev-1"      # every listed kid is accepted
+    assert set(ks.keys) == {key["kid"] for key in d["keys"]}
+    assert ks.active_kid == next(key["kid"] for key in d["keys"] if key["status"] == "active")
 
 
 def test_key_override_only_for_dev_runs_and_never_for_prod_keys(tmp_path):

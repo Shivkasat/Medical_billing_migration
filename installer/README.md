@@ -34,3 +34,7 @@ It finds `ProgramData\Medverse\config\install.json`, skips every question, keeps
 
 ## Uninstall
 `Program Files\Medverse\uninstall\unins000.exe`. Data in `ProgramData\Medverse` is KEPT. The normal uninstaller has an unticked box to delete it (plus a second question); silent: `/REMOVEDATA=1`.
+
+## S6c: the updater in the installer
+`build_installer.ps1` now also needs `-UpdaterDist` (Nuitka folder of `medverse_updater`, `build_desktop.ps1 -Target updater`), `-UpdateBaseUrl` (https) and `-TrustedThumbprints` (40-hex SHA-1 of your code signing certificate; **an empty list is refused**, here and in `medverse.iss`). `-UpdateChannel stable|beta` is the channel of a NEW install.
+The installer puts the updater and `update_public_keys.json` in `{app}\updater\` for every install type; on a PC with a database it also calls `medverse_updater.exe write-config`, which creates `<home>\config\updater.json` only if there is none (an upgrade never overwrites it), adds the Start-menu entry **Check for updates** (UAC, then check, notes, "install now?") and offers the task "Look for new versions once a day" (off by default; `/TASKS="schedcheck"` for a silent install) that runs `check` only. See RELEASE_HOWTO "Updater on a customer PC" and Test 23.

@@ -47,6 +47,20 @@ class DeactivateRequest(Strict):
 class LoginRequest(Strict):
     username: str = Field(min_length=1, max_length=80)
     password: str = Field(min_length=1, max_length=200)
+    otp: str | None = Field(default=None, max_length=12)          # S7: 6-digit TOTP code, required when the user has two-step sign-in on
+
+
+class MfaCode(Strict):
+    code: str = Field(min_length=6, max_length=12)
+
+
+class MfaDisable(Strict):
+    password: str = Field(min_length=1, max_length=200)
+    code: str = Field(min_length=6, max_length=12)
+
+
+class ReleaseRegister(Strict):
+    manifest: str = Field(min_length=2, max_length=70_000, description="the signed manifest.json exactly as the release tool wrote it")
 
 
 class AdminUserCreate(Strict):

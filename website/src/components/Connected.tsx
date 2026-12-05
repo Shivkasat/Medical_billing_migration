@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react'
+import { WINDOWS_DOWNLOAD_URL } from '../config'
 import { BillingMock, PhoneStore, WhatsAppMock } from './mockups'
 import { ScaledStage } from './primitives'
 
@@ -53,11 +54,15 @@ export function Connected() {
           <Tile
             className="lg:col-span-7"
             title="Desktop billing"
-            text="The complete Medverse workspace on your counter computer, in the browser today. A dedicated Windows installer is planned."
+            text={WINDOWS_DOWNLOAD_URL
+              ? 'Run Medverse on your Windows counter computer or use the web app in your browser.'
+              : 'The complete Medverse workspace on your counter computer, in the browser today. A dedicated Windows installer is planned.'}
             status={
               <>
                 <Status available>Available</Status>
-                <Status available={false}>Windows installer upcoming</Status>
+                <Status available={Boolean(WINDOWS_DOWNLOAD_URL)}>
+                  {WINDOWS_DOWNLOAD_URL ? 'Windows installer available' : 'Windows installer upcoming'}
+                </Status>
               </>
             }
           >

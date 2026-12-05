@@ -91,6 +91,9 @@ Status values: **Verified** (with date and where), **NOT RUN**, **Blocked by Qn*
 | U-3 | Safe-to-update endpoint | S6b | Sandbox | E1 | Returns not-safe while a bill is in progress or sync is mid-batch | NOT RUN |
 | U-4 | Real update v1.0 to v1.1 | S6b | You-Win | E5 | Backup taken, installer runs in upgrade mode, health ok, database preserved | NOT RUN |
 | U-5 | Forced failed update then rollback | S6b | You-Win | E5 | Old app folder and pre-update dump restored, app works, failure reported | NOT RUN |
+| U-6 | Updater packaged: Nuitka `medverse_updater.exe`, installer puts it in `{app}\updater` with `updater.json` written once (an upgrade keeps the owner's file) | S6c | You-Win | E5 | Release check `updater` passes; Inno refuses an empty thumbprint list; file and settings as documented | NOT RUN (Test 23); Linux part (stage, command plan, release check, `write-config`, static installer checks) Verified 29 Nov 2026 |
+| U-7 | Self-replacement: the updater runs from `updates\runner`, the installer replaces `{app}\updater`, the roll back renames the program folder | S6c | You-Win | E5 | No "file in use"; `rolled_back` also works when started from Program Files | NOT RUN (Test 23); Linux `/proc` stand-in Verified |
+| U-8 | Start-menu "Check for updates" and the optional daily check: check only, banner from `available.json`, nothing installed silently | S6c | You-Win | E5 | Task `Medverse\Check for updates` runs `check` only; banner appears and disappears; uninstall removes the task | NOT RUN (Test 23); banner logic and endpoint Verified (sandbox) |
 
 ## 4. LAN (Phase 4)
 
@@ -403,3 +406,33 @@ Scenario 9: SQLite: 20000 events from one device: generate 167.3 s, push 26.0 s,
 | sync-server (SQLite, PostgreSQL), license-server, cloud-gateway | **NOT RUN** (not touched in S6b) | - |
 | `check_doc_links` | 0 broken | `python scripts/check_doc_links.py` |
 | Windows: service, PostgreSQL, `sc.exe`, `db restore` on roll back, Inno silent upgrade, Authenticode via PowerShell, packaging | **NOT RUN** (Test 22) | - |
+
+## S6c results (29 Nov 2026, sandbox: Linux, Python 3.12, SQLite; no Windows, no Nuitka-Windows, no Inno Setup, no signtool, no PostgreSQL, no AWS)
+
+| Item | Result | Command |
+|---|---|---|
+| `updater/tests` (S6b 63 + 46 new: self-copy and relaunch, loop guard, copy / spawn failure leaves nothing changed, `check` in place, `update` asks, public keys next to the running program, health settings and bounds, `write-config` never overwrites and refuses bad input, `available.json` written / cleared / kept, fake installer vs a live copy using a `/proc` scan, with a control that proves the scan can fail) | 109 passed | `cd updater && python -m pytest -q` |
+| `release/tests` (S6a 93 + 6; two existing tests edited for the now required update address and thumbprints, see PROGRESS) | 99 passed | `cd release && python -m pytest -q` |
+| Backend new files `test_update_available.py` 24, `test_desktop_build_updater.py` 33, `test_installer_updater_static.py` 14 | 71 passed | `cd backend && python -m pytest tests/test_update_available.py tests/test_desktop_build_updater.py tests/test_installer_updater_static.py -q` |
+| Backend SQLite, 110 files one by one | 3220 passed / 9 failed / 267 skipped (71 new tests). The 9: `test_desktop_backup_migrate` 1, `test_desktop_build` 1, `test_migrations` 1, `test_models` 1, `test_sync_s5d_migration` 4 (old) + `test_desktop_frontend_check` 1 (MarketingPage.tsx has no desktop guard: **already failing in the uploaded zip**, not S6c). The second old `test_desktop_build` failure did not fail in this sandbox | `cd backend; python -m pytest tests/<file> -q` per file |
+| Frontend `tsc --noEmit`, `npm test` (Node 22), desktop and cloud `vite build`; the cloud bundle has no update page, banner or `/api/update`; desktop bundle passes the frontend release check | 73 passed / 0 failed | `cd frontend && npx tsc --noEmit && npm test && npm run build:desktop` |
+| Deliberate breakages `scripts/s6c_breakages.py` (72) | 71 caught; 1 equivalent mutant labelled (atomic write of `available.json`); 1 test gap found and closed (a test that passed for the wrong reason) | `python scripts/s6c_breakages.py <copy of the repo>`; evidence `evidence/s6c_breakage_results.json` |
+| Local dry run `python -m medverse_release build --fake-windows ...` | folder as documented, `updater.included: true`, no placeholder file | see PROGRESS |
+| sync-server, license-server, cloud-gateway | **NOT RUN** (not touched) | - |
+| `check_doc_links` | 0 broken | `python scripts/check_doc_links.py` |
+| Windows: Nuitka updater build, Inno compile, install, shortcut, `schtasks`, self-replacement, upgrade keeps `updater.json`, service timing | **NOT RUN** (Test 23). Owner results of Test 21 / 22 were not reported | - |
+
+## S7 results (30 Nov 2026, sandbox: Linux, Python 3.12, SQLite; no browser, no PostgreSQL, no real sync server, no AWS)
+
+| Item | Result | Command |
+|---|---|---|
+| `license-server/tests` (baseline 139 passed + 8 skipped in the uploaded zip; S7 adds fleet, releases, sync proxy, UI mount, TOTP, migration, CLI tests) | **199 passed / 8 skipped (PostgreSQL-only)** | `cd license-server && python -m pytest -q` |
+| TOTP against the RFC 6238 test vectors (5 times), drift window, replay, encrypted secret | passed (inside the 199) | `tests/test_s7_mfa.py` |
+| Migration 0003 up, down, models = migrated schema, existing admins kept (SQLite) | passed; **PostgreSQL NOT RUN** | `tests/test_s7_migration_cli.py` |
+| `admin-dashboard` `tsc --noEmit`, `npm run build`, `npm test` (helpers + source rules: no localStorage, no console output, no token in a URL, only `lib/api.ts` calls `fetch`, no promote / upload request) | clean / built / **22 passed** | `cd admin-dashboard && npm run build && npm test` |
+| Built dashboard served by the licence server: page, JS, CSS fetched with the right types, security headers, traversal refused | passed (script + tests); **no browser click-through: NOT RUN** | see Test 24 |
+| Deliberate breakages `scripts/s7_breakages.py` (51) | **49 caught**, 2 equivalent mutants labelled (constant-time compare; no-store already set by a global middleware); 1 real test gap found (version table counted deactivated computers) and closed with a test | `python scripts/s7_breakages.py <copy of the repo>`; evidence `evidence/s7_breakage_results.json` |
+| `updater/tests`, `release/tests` after the `update_verify` docstring edit | 109 passed, 99 passed | as in S6c |
+| Backend, sync-server | NOT RUN again (not touched in S7; S6c numbers above stand) | - |
+| `check_doc_links` | 0 broken | `python scripts/check_doc_links.py` |
+| Real browser, PostgreSQL run of the licence-server suite, real sync server, production update key | **NOT RUN** (Test 24) | - |

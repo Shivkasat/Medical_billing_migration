@@ -11,6 +11,7 @@ runs the release check on the folder. Never prints a password. Exit 0 = every st
 """
 from __future__ import annotations
 
+from http.cookiejar import CookieJar
 import json
 import os
 import re
@@ -55,11 +56,16 @@ def find_exe(dist: Path, name: str = "medverse_service") -> Path:
     raise FileNotFoundError(f"{name} not found in {dist}")
 
 
-def _http(url: str, method: str = "GET", timeout: float = 10.0) -> tuple[int, str]:
+def _http(url: str, method: str = "GET", timeout: float = 10.0, *, opener=None,
+          csrf_token: str | None = None) -> tuple[int, str]:
+    opener = opener or urllib.request.build_opener()
+    headers = {"Content-Type": "application/json"} if method == "POST" else {}
+    if method == "POST" and csrf_token:
+        headers["X-CSRF-Token"] = csrf_token
     req = urllib.request.Request(url, method=method, data=b"{}" if method == "POST" else None,
-                                 headers={"Content-Type": "application/json"} if method == "POST" else {})
+                                 headers=headers)
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as r:
+        with opener.open(req, timeout=timeout) as r:
             return r.status, r.read().decode("utf-8", "replace")
     except urllib.error.HTTPError as e:
         return e.code, e.read().decode("utf-8", "replace")
@@ -82,7 +88,8 @@ class Smoke:
                 if k.upper() in ("PATH", "SYSTEMROOT", "WINDIR", "TEMP", "TMP", "COMSPEC", "PATHEXT", "LANG", "LC_ALL", "HOME", "USERPROFILE",
                                  "LOCALAPPDATA", "APPDATA", "PROGRAMDATA", "ALLUSERSPROFILE", "PROCESSOR_ARCHITECTURE", "NUMBER_OF_PROCESSORS", "OS")}
         keep.update({"DEPLOY_MODE": "single", "MEDVERSE_HOME": str(self.home), "MEDVERSE_PORT": str(self.port),
-                     "MEDVERSE_PG_PORT": str(self.pg_port), "MEDVERSE_PG_BIN": self.pg_bin, "APP_ENV": "production"})
+                     "MEDVERSE_PG_PORT": str(self.pg_port), "MEDVERSE_PG_BIN": self.pg_bin, "APP_ENV": "production",
+                     "PYTHONDONTWRITEBYTECODE": "1"})
         return keep
 
     def say(self, text: str) -> None:
@@ -123,11 +130,13 @@ class Smoke:
         self.proc = subprocess.Popen([str(self.exe), "run", "--pg-bin", self.pg_bin], env=self.env(), stdout=out, stderr=subprocess.STDOUT,
                                      cwd=str(self.home))
         health, last = None, ""
+        cookies = CookieJar()
+        opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(cookies))
         while time.time() - t0 < self.timeout:
             if self.proc.poll() is not None:
                 break
             try:
-                code, body = _http(self.url("/healthz"), timeout=3)
+                code, body = _http(self.url("/healthz"), timeout=3, opener=opener)
                 last = f"{code} {body[:200]}"
                 if code == 200:
                     health = json.loads(body)
@@ -153,8 +162,9 @@ class Smoke:
                 ("POST", "/api/sales-exec/login"), ("GET", "/api/storefront/admin/settings"), ("GET", "/api/storefront/public/shop"),
                 ("GET", "/api/auth/support-handoff/abc"), ("GET", "/api/superadmin/clients/1/website/versions")]
         bad = []
+        csrf_token = next((cookie.value for cookie in cookies if cookie.name == "csrf_token"), None)
         for method, path in gone:
-            code, _ = _http(self.url(path), method)
+            code, _ = _http(self.url(path), method, opener=opener, csrf_token=csrf_token)
             if code != 404:
                 bad.append(f"{method} {path} -> {code}")
         self.step("X-8 every Super Admin / Sales Exec / Storefront / support-handoff URL is 404", not bad, "; ".join(bad))

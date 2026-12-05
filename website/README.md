@@ -15,6 +15,10 @@ npm run preview    # serve the production build
 The site can be deployed to any static host, or served by the billing backend on the app host (landing at "/", login at "/login") (see `../docs/cloud-saas/website/MARKETING_SITE.md`).
 Dev server port: 5174. Bundles are emitted to `dist/site-assets/`.
 
+## Windows installer download
+
+After promoting a signed customer release to stable, set `VITE_MEDVERSE_WINDOWS_DOWNLOAD_URL` in the website build environment to the published HTTPS URL ending in `/download/Medverse_Setup.exe`. Rebuild and deploy `dist/`. The hero displays **Download for Windows** when this URL is set. With the variable unset, it shows **Explore Medverse**. Keep the variable unset until the customer installer and cloud licence service are ready. See [Release runbook](../docs/local-first/runbooks/RELEASE_HOWTO.md).
+
 ## Where to edit
 
 | What | File |

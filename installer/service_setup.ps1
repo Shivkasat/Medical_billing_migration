@@ -13,7 +13,7 @@
 param(
     [Parameter(Mandatory = $true)][ValidateSet('stop', 'install', 'start', 'uninstall')][string]$Action,
     [string]$AppDir,
-    [string]$Home,
+    [Alias('Home')][string]$ServiceHome,
     [ValidateSet('single', 'lan_server', 'sync')][string]$Mode = 'single',
     [string]$ServiceName = 'Medverse',
     [int]$Port = 8470
@@ -30,42 +30,53 @@ function Run([string]$file, [string[]]$arguments) {
     if ($code -ne 0) { Fail "$file exited with code $code" }
 }
 
+function Stop-Medverse {
+    $service = Get-Svc
+    if (-not $service -or $service.Status -eq 'Stopped') { return }
+
+    if ($service.Status -ne 'StopPending') {
+        $service.Stop()
+    }
+    if ($AppDir -and $ServiceHome) {
+        $exe = Join-Path $AppDir 'service\medverse_service.exe'
+        if (Test-Path -LiteralPath $exe -PathType Leaf) {
+            $env:MEDVERSE_HOME = $ServiceHome
+            Run $exe @('stop', '--timeout', '85')
+        }
+    }
+    $service.WaitForStatus('Stopped', [TimeSpan]::FromSeconds(15))
+}
+
 switch ($Action) {
     'stop' {
-        $s = Get-Svc
-        if ($s -and $s.Status -ne 'Stopped') {
-            Stop-Service -Name $ServiceName -Force
-            $end = (Get-Date).AddSeconds(100)
-            while ((Get-Date) -lt $end -and (Get-Svc).Status -ne 'Stopped') { Start-Sleep -Seconds 1 }
-            if ((Get-Svc).Status -ne 'Stopped') { Fail 'The Medverse service did not stop within 100 seconds. Nothing was changed.' }
-        }
+        Stop-Medverse
         Write-Host 'OK stopped'
     }
     'install' {
-        if (-not $AppDir -or -not $Home) { Fail '-AppDir and -Home are required.' }
+        if (-not $AppDir -or -not $ServiceHome) { Fail '-AppDir and -Home are required.' }
         $exe  = Join-Path $AppDir 'service\medverse_service.exe'
         $wsw  = Join-Path $AppDir 'winsw\WinSW-x64.exe'
         $tmpl = Join-Path $AppDir 'tools\medverse-service-installed.xml.template'
         $pg   = Join-Path $AppDir 'pgsql\bin'
         foreach ($f in @($exe, $wsw, $tmpl, (Join-Path $pg 'initdb.exe'))) { if (-not (Test-Path $f)) { Fail "Missing file: $f" } }
-        $svcDir = Join-Path $Home 'service'
-        New-Item -ItemType Directory -Force -Path $svcDir, (Join-Path $Home 'logs\winsw') | Out-Null
+        $svcDir = Join-Path $ServiceHome 'service'
+        New-Item -ItemType Directory -Force -Path $svcDir, (Join-Path $ServiceHome 'logs\winsw') | Out-Null
         $wrapper = Join-Path $svcDir ($ServiceName + '.exe')
         $xmlOut  = Join-Path $svcDir ($ServiceName + '.xml')
         if (Get-Svc) {       # upgrade: the registration stays, only the program files and the XML are refreshed
             Write-Host 'The service exists already: keeping its registration.'
         }
         Copy-Item -Force $wsw $wrapper
-        Run $exe @('tool', 'service-xml', '--template', $tmpl, '--out', $xmlOut, '--exe', $exe, '--home', $Home, '--mode', $Mode, '--pg-bin', $pg, '--service-name', $ServiceName)
+        Run $exe @('tool', 'service-xml', '--template', $tmpl, '--out', $xmlOut, '--exe', $exe, '--home', $ServiceHome, '--mode', $Mode, '--pg-bin', $pg, '--service-name', $ServiceName)
         if (-not (Get-Svc)) {
             Run $wrapper @('install')
             Run 'sc.exe' @('config', $ServiceName, 'obj=', $account)
             Run 'sc.exe' @('failureflag', $ServiceName, '1')
         }
         foreach ($p in @($AppDir)) { Run 'icacls.exe' @($p, '/grant', "${account}:(OI)(CI)RX") }
-        Run 'icacls.exe' @((Join-Path $Home 'logs'), '/grant', "${account}:(OI)(CI)M")
+        Run 'icacls.exe' @((Join-Path $ServiceHome 'logs'), '/grant', "${account}:(OI)(CI)M")
         Run 'icacls.exe' @($svcDir, '/inheritance:r', '/grant:r', '*S-1-5-18:(OI)(CI)F', '*S-1-5-32-544:(OI)(CI)F', "${account}:(OI)(CI)RX")
-        Run $exe @('tool', 'acl', '--home', $Home, '--account', $account)
+        Run $exe @('tool', 'acl', '--home', $ServiceHome, '--account', $account)
         Write-Host "OK service '$ServiceName' installed (mode $Mode, account $account)"
     }
     'start' {
@@ -81,8 +92,8 @@ switch ($Action) {
     'uninstall' {
         $s = Get-Svc
         if ($s) {
-            if ($s.Status -ne 'Stopped') { Stop-Service -Name $ServiceName -Force; Start-Sleep -Seconds 5 }
-            $wrapper = if ($Home) { Join-Path $Home ("service\" + $ServiceName + '.exe') } else { $null }
+            Stop-Medverse
+            $wrapper = if ($ServiceHome) { Join-Path $ServiceHome ("service\" + $ServiceName + '.exe') } else { $null }
             if ($wrapper -and (Test-Path $wrapper)) { Run $wrapper @('uninstall') } else { Run 'sc.exe' @('delete', $ServiceName) }
         }
         Write-Host 'OK service removed (shop data not touched)'

@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { api } from "../lib/api";
-import { describeResult, versionLine, type UpdateResult } from "../lib/update";
+import { describeResult, releaseNotes, versionLine, type UpdateResult } from "../lib/update";
 
 // Desktop bundle only (S6b). Shows the result of the last update run by the Medverse updater (owner only). It never starts an update itself.
 function when(iso?: string | null): string {
@@ -22,6 +22,14 @@ export default function UpdatePage() {
         <strong>{d.title}</strong>
         {d.hint && <div>{d.hint}</div>}
       </div>
+      {r?.available && (
+        <div className="alert alert-info" role="status">
+          <strong>Version {r.available.version} is available.</strong>
+          <div>Close all bills, then open "Check for updates" from the Windows Start menu. Medverse will show what is new, ask you, back up your data and update; if anything goes wrong it puts the old version back.</div>
+          {releaseNotes(r) && <div className="mt-2" style={{ whiteSpace: "pre-wrap" }}>{releaseNotes(r)}</div>}
+          {r.available.checked_at && <div className="small text-muted mt-1">Checked {when(r.available.checked_at)}</div>}
+        </div>
+      )}
       {r && r.state !== "none" && (
         <dl className="row">
           <dt className="col-sm-4">Versions</dt><dd className="col-sm-8">{versionLine(r) || "—"}</dd>

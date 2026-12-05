@@ -28,7 +28,7 @@ def limit(ctx: Context, name: str, ident: str, per: int, window: int) -> None:
     hit(ctx.engine, name, ident, per, window, ctx.clock.now())
 
 
-def principal_dep(request: Request) -> admin_svc.Principal:
+def principal_dep(request: Request, enforce_mfa: bool = True) -> admin_svc.Principal:
     ctx = get_ctx(request)
     header = request.headers.get("authorization", "")
     if not header.lower().startswith("bearer ") or len(header) > 200:
@@ -39,6 +39,8 @@ def principal_dep(request: Request) -> admin_svc.Principal:
     if p is None:
         raise E.AuthRequired()
     limit(ctx, "adm_api", str(p.session_id), ctx.settings.rl_admin_api_per_min, 60)
+    if enforce_mfa and ctx.settings.admin_require_mfa and not p.mfa:
+        raise E.MfaSetupRequired()                  # S7: until the second factor is set up the account can only reach SELF endpoints
     return p
 
 
@@ -53,6 +55,12 @@ def role_dep(*roles: str):
     return dep
 
 
+def self_dep(request: Request) -> admin_svc.Principal:
+    """Who am I / sign out / change password / set up two-step sign-in: allowed before the second factor exists."""
+    return principal_dep(request, enforce_mfa=False)
+
+
 ANY = role_dep("owner", "support", "viewer")
+SELF = self_dep
 SUPPORT = role_dep("owner", "support")
 OWNER = role_dep("owner")

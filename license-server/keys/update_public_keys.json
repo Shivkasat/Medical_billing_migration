@@ -1,0 +1,14 @@
+{
+  "schema": 1,
+  "purpose": "update",
+  "keys": [
+    {
+      "kid": "upd-dev-1",
+      "alg": "Ed25519",
+      "public_key_b64": "RXPG5yMbRTku4BMYaJi8smtCb6N/MM2gwlrO/soxByU=",
+      "status": "active",
+      "note": "DEV KEY ONLY. The private half was generated in the build sandbox and is NOT delivered. Generate your own production key (python -m medverse_release gen-keypair) and replace this file before the first real release."
+    }
+  ],
+  "environment": "dev"
+}

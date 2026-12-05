@@ -30,6 +30,11 @@ def main(argv=None) -> int:
     b.add_argument("--kid", default="upd-1"); b.add_argument("--fake-windows", action="store_true", help="Linux dry run: FAKE installer, never uploadable")
     b.add_argument("--service-dist"); b.add_argument("--launcher-dist"); b.add_argument("--pg-dist"); b.add_argument("--winsw")
     b.add_argument("--nuitka-done", action="store_true"); b.add_argument("--skip-frontend", action="store_true")
+    b.add_argument("--updater-dist", help="Nuitka folder of medverse_updater (default: backend/build/dist/updater)")
+    b.add_argument("--update-base-url", help="https address of the release downloads; written into the customer's updater.json (required on Windows)")
+    b.add_argument("--trusted-thumbprints", help="SHA-1 thumbprint(s) of your code signing certificate, separated by ; (required on Windows)")
+    b.add_argument("--license-server-url", help="https address of YOUR licence server; the installer writes it into the customer's medverse.env (required on Windows)")
+    b.add_argument("--update-channel", default="stable", choices=V.CHANNELS, help="channel a NEW install follows (default stable)")
     v = sub.add_parser("verify"); v.add_argument("folder"); v.add_argument("--public-keys"); v.add_argument("--allow-fake", action="store_true")
     for name in ("upload", "promote"):
         u = sub.add_parser(name); u.add_argument("folder"); u.add_argument("--public-keys")
@@ -62,7 +67,8 @@ def main(argv=None) -> int:
                 pub = base64.b64encode(signing.public_raw(key)).decode()
             else:
                 key, pub = signing.load_private_key(), None
-            w = dict(service_dist=a.service_dist, launcher_dist=a.launcher_dist, pg_dist=a.pg_dist, winsw=a.winsw, nuitka_done=a.nuitka_done, skip_frontend=a.skip_frontend)
+            w = dict(service_dist=a.service_dist, launcher_dist=a.launcher_dist, pg_dist=a.pg_dist, winsw=a.winsw, nuitka_done=a.nuitka_done, skip_frontend=a.skip_frontend,
+     updater_dist=a.updater_dist, update_base_url=a.update_base_url, license_server_url=a.license_server_url, trusted_thumbprints=a.trusted_thumbprints, update_channel=a.update_channel)
             rep = B.build(out=Path(a.out), version=a.version, channel=a.channel, min_supported=a.min_supported, notes=a.notes, key=key, kid=a.kid,
                           public_b64=pub, fake_windows=a.fake_windows, windows=w)
             for s in rep.steps:

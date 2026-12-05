@@ -49,7 +49,7 @@ def _run(cmd: list[str], cwd: Path) -> None:
 
 def finalize_release(out: Path, installer: Path, *, version: str, channel: str, min_supported: str, notes: str,
                      key, kid: str, fake: bool, public_b64: str | None = None, repo: Path = REPO,
-                     report: Report | None = None) -> dict:
+                     report: Report | None = None, updater_version: str | None = None) -> dict:
     """Layout + SHA-256 + manifest + signature. Everything here is real on every OS."""
     report = report or Report()
     out = Path(out)
@@ -62,7 +62,7 @@ def finalize_release(out: Path, installer: Path, *, version: str, channel: str, 
     head = M.alembic_head(repo / "backend" / "alembic" / "versions")
     authenticode = "not_run" if fake else ("signed" if guard.has_pe_certificate_table(exe) else "unsigned")
     payload = M.build_payload(version=version, channel=channel, min_supported_version=min_supported, db_schema_revision=head,
-                              notes=notes, installer=exe, fake=fake, authenticode=authenticode)
+                              notes=notes, installer=exe, fake=fake, authenticode=authenticode, updater_version=updater_version)
     doc = signing.sign_payload(payload, key, kid)
     text = json.dumps(doc, indent=2, sort_keys=True) + "\n"
     (rel / "manifest.json").write_text(text, encoding="utf-8")
@@ -70,7 +70,6 @@ def finalize_release(out: Path, installer: Path, *, version: str, channel: str, 
     (out / chan).parent.mkdir(parents=True, exist_ok=True)
     (out / chan).write_text(text, encoding="utf-8")
     (out / "Medverse_Setup.sha256.txt").write_text(f"{payload['installer']['sha256']}  {M.INSTALLER_NAME}\n", encoding="ascii")
-    (rel / "PLACEHOLDER_S6B.txt").write_text("The separate updater program (S6b) is not built yet. manifest field updater.included is false.\n")
     report.add("layout + SHA-256 + manifest + Ed25519 signature", "linux-real", "RAN", f"{M.INSTALLER_NAME} {payload['installer']['size']} bytes, sha256 {payload['installer']['sha256'][:16]}..., alembic head {head}")
     if fake:
         (out / "FAKE_DO_NOT_UPLOAD.txt").write_text(f"{BANNER}\nThis folder was made by a dry run without Windows. The installer is a text placeholder.\n")
@@ -91,7 +90,7 @@ def build(*, out: Path, version: str, channel: str, min_supported: str, notes: s
     report.add("preflight (version, notes, Alembic head)", "linux-real", "RAN", f"head {head}")
     if system == "Windows" and not fake_windows:
         w = windows or {}
-        for need in ("pg_dist", "winsw"):
+        for need in ("pg_dist", "winsw", "update_base_url", "trusted_thumbprints", "license_server_url"):     # the last two: an installer that cannot update must not be built (S6c)
             if not w.get(need):
                 raise ValueError(f"--{need.replace('_', '-')} is required on Windows")
         ps = ["powershell", "-ExecutionPolicy", "Bypass", "-File"]
@@ -99,26 +98,29 @@ def build(*, out: Path, version: str, channel: str, min_supported: str, notes: s
         dist = backend / "build" / "dist"
         service_dist = w.get("service_dist") or str(dist / "service")
         launcher_dist = w.get("launcher_dist") or str(dist / "launcher")
+        updater_dist = w.get("updater_dist") or str(dist / "updater")
         if not w.get("skip_frontend"):
             _run(["npm", "ci"], repo / "frontend")
             _run(["npm", "run", "build:desktop"], repo / "frontend")
             report.add("frontend desktop bundle", "windows-only", "RAN")
         if not w.get("nuitka_done"):
-            for target in ("service", "launcher"):
+            for target in ("service", "launcher", "updater"):
                 cmd = ps + [str(backend / "scripts" / "build_desktop.ps1"), "-Target", target, "-Version", version]
                 if target == "service":
                     cmd += ["-FrontendDist", str(repo / "frontend" / "dist-desktop")]
                 _run(cmd, backend)
-            report.add("Nuitka service + launcher", "windows-only", "RAN")
+            report.add("Nuitka service + launcher + updater", "windows-only", "RAN")
         else:
-            report.add("Nuitka service + launcher", "windows-only", "NOT RUN", "--nuitka-done: the folders you pass were built earlier by you")
+            report.add("Nuitka service + launcher + updater", "windows-only", "NOT RUN", "--nuitka-done: the folders you pass were built earlier by you")
         outdir = out / "_installer_work"
         _run(ps + [str(repo / "installer" / "build_installer.ps1"), "-Version", version, "-ServiceDist", service_dist, "-LauncherDist", launcher_dist,
+                   "-UpdaterDist", updater_dist, "-UpdateBaseUrl", w["update_base_url"], "-LicenseServerUrl", w["license_server_url"], "-TrustedThumbprints", w["trusted_thumbprints"],
+                   "-UpdateChannel", w.get("update_channel") or "stable",
                    "-PgDist", w["pg_dist"], "-WinSwExe", w["winsw"], "-OutDir", str(outdir)], repo)
         report.add("Inno Setup compile + Authenticode signing", "windows-only", "RAN")
         installer, fake = outdir / M.INSTALLER_NAME, False
     elif fake_windows:
-        for n in ("frontend desktop bundle", "Nuitka service + launcher", "Inno Setup compile", "Authenticode signing (signtool)"):
+        for n in ("frontend desktop bundle", "Nuitka service + launcher + updater", "Inno Setup compile", "Authenticode signing (signtool)"):
             report.add(n, "windows-only", "NOT RUN", "needs Windows")
         work = Path(out) / "_fake_work"
         work.mkdir(parents=True, exist_ok=True)
@@ -128,7 +130,7 @@ def build(*, out: Path, version: str, channel: str, min_supported: str, notes: s
     else:
         raise RuntimeError("The Windows steps (Nuitka, Inno Setup, signtool) cannot run on this machine. For a dry run use --fake-windows.")
     payload = finalize_release(out, installer, version=version, channel=channel, min_supported=min_supported, notes=notes, key=key, kid=kid,
-                               fake=fake, public_b64=public_b64, repo=repo, report=report)
+                               fake=fake, public_b64=public_b64, repo=repo, report=report, updater_version=version)
     shutil.rmtree(Path(out) / ("_fake_work" if fake else "_installer_work"), ignore_errors=True)
     (Path(out) / "release_report.json").write_text(json.dumps(report.as_dict(), indent=2), encoding="utf-8")
     return report

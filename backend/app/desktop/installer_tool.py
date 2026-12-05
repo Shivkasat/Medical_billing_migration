@@ -154,8 +154,20 @@ APP_ENV=production
 {pg}"""
 
 
+def check_license_url(url: str) -> str:
+    """The licence server address the customer's app will use (S7 follow-up): https, or http only for this PC (same rule as the app itself)."""
+    from app.licensing.transport import TransportError, validate_base_url
+    if re.search(r"[\s\"]", url or ""):
+        raise Refused("The licence server address is not valid.")
+    try:
+        return validate_base_url(url)
+    except TransportError as exc:
+        raise Refused(str(exc)) from None
+
+
 def configure(home: str, mode: str, *, version: str, pg_bin: str | None = None, server_url: str | None = None,
-              device_name: str | None = None, pairing_code: str | None = None, upgrade: bool = False, now: datetime | None = None) -> dict:
+              device_name: str | None = None, pairing_code: str | None = None, upgrade: bool = False, now: datetime | None = None,
+              license_url: str | None = None) -> dict:
     existing = read_marker(home)
     if upgrade:
         if existing is None:
@@ -168,6 +180,7 @@ def configure(home: str, mode: str, *, version: str, pg_bin: str | None = None, 
                           "or ask the vendor; the installer will not switch it silently.")
     if not _VERSION.match(version or ""):
         raise Refused("The program version is missing or not valid.")
+    lic_checked = check_license_url(license_url) if (license_url and mode != runtime.LAN_CLIENT) else None   # before any folder is made: a bad address writes nothing
     p = _paths(home)
     marker: dict = dict(existing) if existing else {}
     marker.update(schema=SCHEMA, mode=mode, version=version)
@@ -189,7 +202,8 @@ def configure(home: str, mode: str, *, version: str, pg_bin: str | None = None, 
                 if re.search(r"[\r\n\"]", pg_bin):
                     raise Refused("The PostgreSQL folder is not valid.")
                 pg = f"MEDVERSE_PG_BIN={pg_bin}\n"
-            _atomic_write(p.env_file, ENV_TEXT.format(pg=pg))
+            lic = f"MEDVERSE_LICENSE_SERVER_URL={lic_checked}\n" if lic_checked else ""   # only into a NEW file: an existing medverse.env is never touched
+            _atomic_write(p.env_file, ENV_TEXT.format(pg=pg) + lic)
     if mode == runtime.SYNC:
         if not upgrade or device_name:
             marker["device_name"] = check_device_name(device_name or "")
@@ -248,6 +262,7 @@ def _parser() -> argparse.ArgumentParser:
     c.add_argument("--version", required=True)
     c.add_argument("--pg-bin")
     c.add_argument("--server-url")
+    c.add_argument("--license-url", help="address of the licence server, written into a NEW medverse.env (backend modes only)")
     c.add_argument("--device-name")
     c.add_argument("--pairing-code-file")
     c.add_argument("--upgrade", action="store_true")
@@ -293,7 +308,7 @@ def main(argv: list[str] | None = None) -> int:
                     code = Path(args.pairing_code_file).read_text(encoding="utf-8")
                 except OSError:
                     raise Refused("The pairing code file cannot be read.") from None
-            print(json.dumps(configure(args.home, args.mode, version=args.version, pg_bin=args.pg_bin, server_url=args.server_url,
+            print(json.dumps(configure(args.home, args.mode, version=args.version, pg_bin=args.pg_bin, server_url=args.server_url, license_url=args.license_url,
                                        device_name=args.device_name, pairing_code=code, upgrade=args.upgrade)))
         elif args.command == "acl":
             print(json.dumps({"protected": len(harden(args.home, args.account))}))

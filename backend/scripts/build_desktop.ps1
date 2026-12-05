@@ -18,7 +18,7 @@
     8  -PgBin given and Target service: runs the smoke test of the compiled service (healthz, migrations, 404 for the panel URLs, stop)
   Never prints a secret. Writes build\build-report.txt (sizes, times, check results).
 
-.PARAMETER Target      service | launcher | all   (default service)
+.PARAMETER Target      service | launcher | updater | all   (default service; 'updater' = medverse_updater.exe, S6c; 'all' builds the three)
 .PARAMETER Version     version text, e.g. 0.0.0-spike (goes into app\_build_info.py and the exe properties)
 .PARAMETER Compiler    msvc (default) | mingw64
 .PARAMETER PythonExe   full path of a 64-bit Python 3.12 python.exe (default: the "py -3.12" launcher, then python on PATH)
@@ -28,7 +28,7 @@
 .PARAMETER Clean       delete build\ first
 #>
 param(
-    [ValidateSet('service', 'launcher', 'all')][string]$Target = 'service',
+    [ValidateSet('service', 'launcher', 'updater', 'all')][string]$Target = 'service',
     [string]$Version = '0.0.0-spike',
     [ValidateSet('msvc', 'mingw64')][string]$Compiler = 'msvc',
     [string]$PythonExe,
@@ -64,17 +64,21 @@ if (-not $PythonExe) {
     $PythonExe = $found
 }
 if (-not $PythonExe -or -not (Test-Path $PythonExe)) { Fail 'No Python found. Install 64-bit Python 3.12 from python.org (for all users) or pass -PythonExe.' }
-$pyInfo = (& $PythonExe -c 'import sys,struct; print("%d.%d %d" % (sys.version_info[0], sys.version_info[1], struct.calcsize("P")*8))').Trim()
+$pyInfo = (& $PythonExe -c 'import sys,struct; print(''%d.%d %d'' % (sys.version_info[0], sys.version_info[1], struct.calcsize(''P'')*8))').Trim()
 Say "Python: $PythonExe ($pyInfo)"
 if ($pyInfo -ne '3.12 64') { Fail "Need 64-bit Python 3.12 (found '$pyInfo'). Nuitka is pinned and tested against 3.12 only." }
-$free = (Get-PSDrive -Name ((Split-Path $backend -Qualifier).TrimEnd(':'))).Free
+if ($PgBin) {
+    if (-not (Test-Path -LiteralPath (Join-Path $PgBin 'initdb.exe') -PathType Leaf)) { Fail "No initdb.exe found in -PgBin '$PgBin'." }
+    $PgBin = (Resolve-Path -LiteralPath $PgBin).Path
+}
+$free = ([System.IO.DriveInfo]::new([System.IO.Path]::GetPathRoot($backend))).AvailableFreeSpace
 Say ("Free disk space: {0:N1} GB" -f ($free / 1GB))
 if ($free -lt 6GB) { Fail 'Less than 6 GB free on the drive of the project. The build folder needs about 3 GB.' }
 if ($Compiler -eq 'msvc') {
     $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
     $vs = $null
-    if (Test-Path $vswhere) { $vs = (& $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath) }
-    if (-not $vs) { Fail 'Visual Studio 2022 Build Tools with the "Desktop development with C++" workload were not found. Install them (free) or run again with -Compiler mingw64 (Nuitka then downloads its own compiler).' }
+    if (Test-Path $vswhere) { $vs = (& $vswhere -latest -products * -version '[17.0,)' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath) }
+    if (-not $vs) { Fail 'Visual Studio 2022 or later with the "Desktop development with C++" workload was not found. Install it or run again with -Compiler mingw64 (Nuitka then downloads its own compiler).' }
     Say "Visual Studio: $vs"
 } else { Say 'Compiler: mingw64 (Nuitka downloads it on first use)' }
 
@@ -88,7 +92,7 @@ Say "Nuitka pin: $pin"
 & $py -m pip install --disable-pip-version-check -q --upgrade pip
 & $py -m pip install --disable-pip-version-check -q "nuitka==$pin" zstandard ordered-set -r requirements.txt
 if ($LASTEXITCODE -ne 0) { Fail 'pip install failed (see the lines above).' }
-$targets = if ($Target -eq 'all') { @('service', 'launcher') } else { @($Target) }
+$targets = if ($Target -eq 'all') { @('service', 'launcher', 'updater') } else { @($Target) }
 if ($targets -contains 'launcher') {
     & $py -m pip install --disable-pip-version-check -q -r requirements-desktop.txt
     if ($LASTEXITCODE -ne 0) { Fail 'pip install of requirements-desktop.txt failed.' }
@@ -110,7 +114,9 @@ if ($FrontendDist) {
 # 3 + 4 --- stage + check the staged source
 Step '3. stage the source (panel code is removed here)'
 $stage = Join-Path $build 'stage'
-& $py -m scripts.desktop_build stage --backend . --out $stage --version $Version 2>&1 | ForEach-Object { Say $_ }
+$stageExtra = @()
+if ($targets -contains 'updater') { $stageExtra = @('--require-updater') }   # S6c: updater\medverse_updater is copied into the stage
+& $py -m scripts.desktop_build stage --backend . --out $stage --version $Version @stageExtra 2>&1 | ForEach-Object { Say $_ }
 if ($LASTEXITCODE -ne 0) { Fail 'staging failed.' }
 Step '4. release check of the staged source'
 & $py -m scripts.desktop_build check --stage $stage --quiet 2>&1 | ForEach-Object { Say $_ }
@@ -125,8 +131,7 @@ foreach ($t in $targets) {
     $planArgs = @('-m', 'scripts.desktop_build', 'plan', '--json', '--target', $t, '--stage', $stage, '--out', $out, '--version', $Version, '--compiler', $Compiler)
     if ($Jobs -gt 0) { $planArgs += @('--jobs', "$Jobs") }
     $json = (& $py @planArgs) -join ''
-    $nuitkaArgs = @($json | ConvertFrom-Json)
-    $nuitkaArgs = @($nuitkaArgs | ForEach-Object { "$_" })
+    [string[]]$nuitkaArgs = ConvertFrom-Json -InputObject ($json -join "`n")
     $sw = [System.Diagnostics.Stopwatch]::StartNew()
     Push-Location $stage                     # compile from the staged folder so no path of the repository is baked in
     try { & $py -m nuitka @nuitkaArgs } finally { Pop-Location }
@@ -135,17 +140,25 @@ foreach ($t in $targets) {
     Say ("Nuitka exit code {0}, {1:N1} minutes" -f $nuitkaExit, $sw.Elapsed.TotalMinutes)
     if ($nuitkaExit -ne 0) { Fail "Nuitka failed for target $t (exit $nuitkaExit). Bring back the last 60 lines above." }
 
-    $entry = if ($t -eq 'service') { 'entry_service.dist' } else { 'entry_launcher.dist' }
+    $entry = @{ service = 'entry_service.dist'; launcher = 'entry_launcher.dist'; updater = 'entry_updater.dist' }[$t]
     $dist  = Join-Path $build "dist\$t"
     if (Test-Path $dist) { Remove-Item -Recurse -Force $dist }
     New-Item -ItemType Directory -Force -Path (Split-Path $dist) | Out-Null
     Move-Item -Path (Join-Path $out $entry) -Destination $dist
+    if ($t -eq 'service') {
+        # Alembic loads these scripts by path. Nuitka's data-directory option skips Python files.
+        $migrationDist = Join-Path $dist 'alembic'
+        $revisionDist = Join-Path $migrationDist 'versions'
+        New-Item -ItemType Directory -Force -Path $revisionDist | Out-Null
+        Copy-Item -LiteralPath (Join-Path $stage 'alembic/env.py') -Destination $migrationDist
+        Copy-Item -Path (Join-Path $stage 'alembic/versions/*.py') -Destination $revisionDist
+    }
     if ($FrontendDist -and $t -eq 'service') {
         if (-not (Test-Path $FrontendDist)) { Fail "-FrontendDist $FrontendDist does not exist." }
         Copy-Item -Recurse -Force $FrontendDist (Join-Path $dist 'frontend')
         Say "Frontend copied from $FrontendDist"
     }
-    $exeName = if ($t -eq 'service') { 'medverse_service.exe' } else { 'medverse_launcher.exe' }
+    $exeName = @{ service = 'medverse_service.exe'; launcher = 'medverse_launcher.exe'; updater = 'medverse_updater.exe' }[$t]
     $exe = Join-Path $dist $exeName
     if (-not (Test-Path $exe)) { Fail "$exeName is not in $dist." }
     $files = @(Get-ChildItem -Recurse -File $dist)

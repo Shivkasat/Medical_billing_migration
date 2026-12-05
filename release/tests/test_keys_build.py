@@ -129,7 +129,7 @@ def test_fake_build_folder_content(tmp_path):
     assert b"FAKE - DO NOT UPLOAD" in exe.read_bytes() and (out / "FAKE_DO_NOT_UPLOAD.txt").is_file()
     doc = json.loads((out / "releases" / "v1.0" / "manifest.json").read_text())
     assert doc["payload"]["fake"] is True and doc["payload"]["authenticode"] == "not_run" and doc["payload"]["db_schema_revision"] == "0027"
-    assert doc["payload"]["updater"] == {"included": False, "reserved_for": "S6b"}
+    assert doc["payload"]["updater"] == {"included": True, "version": "1.0", "location": "inside Medverse_Setup.exe, installed to {app}\\updater\\medverse_updater.exe"}   # S6c (was: included false, reserved for S6b)
     assert not (out / "_fake_work").exists()
     assert (out / "channels" / "beta.json").read_text() == (out / "releases" / "v1.0" / "manifest.json").read_text()
 
@@ -168,6 +168,9 @@ def test_manifest_rejects_min_supported_newer_and_bad_channel(tmp_path):
             M.build_payload(**{**kw, **bad})
 
 
+UPD = dict(update_base_url="https://downloads.example.com", trusted_thumbprints="AB" * 20, license_server_url="https://licence.example.com")
+
+
 def test_windows_branch_builds_the_right_commands(tmp_path, monkeypatch):
     """Command construction only. NOTHING is executed: _run is replaced; the 'installer' is a signed-looking PE placed where build_installer.ps1 would write it."""
     calls = []
@@ -180,7 +183,7 @@ def test_windows_branch_builds_the_right_commands(tmp_path, monkeypatch):
     monkeypatch.setattr(B, "_run", fake_run)
     key = signing.Ed25519PrivateKey.generate()
     rep = B.build(out=tmp_path / "o", version="1.0", channel="beta", min_supported="1.0", notes="n", key=key, kid="k", system="Windows",
-                  windows=dict(service_dist="S", launcher_dist="L", pg_dist="P", winsw="W", nuitka_done=True))
+                  windows=dict(service_dist="S", launcher_dist="L", pg_dist="P", winsw="W", nuitka_done=True, **UPD))
     flat = [" ".join(map(str, c)) for c, _ in calls]
     assert flat[0] == "npm ci" and flat[1] == "npm run build:desktop"
     assert "-ServiceDist S" in flat[2] and "-LauncherDist L" in flat[2] and "-Version 1.0" in flat[2]
@@ -200,12 +203,13 @@ def test_windows_branch_runs_nuitka_service_with_frontend_then_launcher_then_ins
     monkeypatch.setattr(B, "_run", fake_run)
     key = signing.Ed25519PrivateKey.generate()
     rep = B.build(out=tmp_path / "o", version="1.1", channel="beta", min_supported="1.0", notes="n", key=key, kid="k", system="Windows",
-                  windows=dict(pg_dist="P", winsw="W"))
+                  windows=dict(pg_dist="P", winsw="W", **UPD))
     order = [c.split("\\")[-1].split(" ")[0] if "ps1" in c else c for c in calls]
     assert calls[0] == "npm ci" and calls[1] == "npm run build:desktop"
     assert "build_desktop.ps1 -Target service -Version 1.1 -FrontendDist" in calls[2] and "dist-desktop" in calls[2]
     assert "build_desktop.ps1 -Target launcher -Version 1.1" in calls[3] and "-FrontendDist" not in calls[3]
-    assert "build_installer.ps1" in calls[4]
+    assert "build_desktop.ps1 -Target updater -Version 1.1" in calls[4] and "-FrontendDist" not in calls[4]            # S6c: the third Nuitka target
+    assert "build_installer.ps1" in calls[5]
     doc = json.loads((tmp_path / "o" / "releases" / "v1.1" / "manifest.json").read_text())
     assert doc["payload"]["authenticode"] == "unsigned" and doc["payload"]["fake"] is False     # a build without a certificate says so in the manifest
 
@@ -213,3 +217,57 @@ def test_windows_branch_runs_nuitka_service_with_frontend_then_launcher_then_ins
 def test_windows_branch_requires_inputs(tmp_path):
     with pytest.raises(ValueError):
         B.build(out=tmp_path / "o", version="1.0", channel="beta", min_supported="1.0", notes="n", key=None, kid="k", system="Windows", windows={})
+
+
+# ── S6c: the updater in the release ──────────────────────────────────────────
+def test_payload_says_the_updater_is_inside_the_installer(tmp_path):
+    exe = tmp_path / "Medverse_Setup.exe"; exe.write_bytes(b"x" * 10)
+    kw = dict(version="1.2", channel="beta", min_supported_version="1.0", db_schema_revision="0027", notes="n", installer=exe, fake=False, authenticode="signed")
+    assert M.build_payload(**kw, updater_version="1.2")["updater"]["included"] is True
+    assert M.build_payload(**kw, updater_version="1.2")["updater"]["version"] == "1.2"
+    assert "sha256" not in M.build_payload(**kw, updater_version="1.2")["updater"]            # inside the installer: the installer's hash covers it
+    assert M.build_payload(**kw)["updater"] == {"included": False}                            # a release made without an updater says so
+
+
+def test_fake_build_has_no_placeholder_file_any_more_and_the_tree_is_what_is_documented(tmp_path):
+    run_fake(tmp_path)
+    out = tmp_path / "o"
+    names = sorted(str(p.relative_to(out)).replace("\\", "/") for p in out.rglob("*") if p.is_file())
+    assert names == ["FAKE_DO_NOT_UPLOAD.txt", "Medverse_Setup.sha256.txt", "channels/beta.json", "release_report.json",
+                     "releases/v1.0/Medverse_Setup.exe", "releases/v1.0/manifest.json"]
+
+
+@pytest.mark.parametrize("missing", ["update_base_url", "trusted_thumbprints", "license_server_url"])
+def test_windows_branch_refuses_to_build_an_installer_that_cannot_update(tmp_path, monkeypatch, missing):
+    calls = []
+    monkeypatch.setattr(B, "_run", lambda cmd, cwd: calls.append(cmd))
+    w = dict(pg_dist="P", winsw="W", **UPD); w.pop(missing)
+    with pytest.raises(ValueError, match=missing.replace("_", "-")):
+        B.build(out=tmp_path / "o", version="1.0", channel="beta", min_supported="1.0", notes="n", key=None, kid="k", system="Windows", windows=w)
+    assert calls == []                                                                         # refused before npm, Nuitka or Inno ran
+
+
+def test_windows_branch_passes_the_updater_settings_to_the_installer(tmp_path, monkeypatch):
+    calls = []
+    def fake_run(cmd, cwd):
+        calls.append(list(map(str, cmd)))
+        if any("build_installer.ps1" in c for c in map(str, cmd)):
+            work = tmp_path / "o" / "_installer_work"; work.mkdir(parents=True, exist_ok=True); (work / "Medverse_Setup.exe").write_bytes(make_pe(True))
+    monkeypatch.setattr(B, "_run", fake_run)
+    B.build(out=tmp_path / "o", version="1.0", channel="beta", min_supported="1.0", notes="n", key=signing.Ed25519PrivateKey.generate(), kid="k", system="Windows",
+            windows=dict(pg_dist="P", winsw="W", updater_dist="U", update_channel="beta", **UPD))
+    inst = calls[-1]
+    assert inst[inst.index("-UpdaterDist") + 1] == "U" and inst[inst.index("-UpdateBaseUrl") + 1] == "https://downloads.example.com"
+    assert inst[inst.index("-LicenseServerUrl") + 1] == "https://licence.example.com"
+    assert inst[inst.index("-TrustedThumbprints") + 1] == "AB" * 20 and inst[inst.index("-UpdateChannel") + 1] == "beta"
+    doc = json.loads((tmp_path / "o" / "releases" / "v1.0" / "manifest.json").read_text())
+    assert doc["payload"]["updater"]["included"] is True
+    assert not list((tmp_path / "o").rglob("PLACEHOLDER*"))
+
+
+def test_cli_build_accepts_the_updater_options():
+    from medverse_release import __main__ as cli
+    import argparse
+    src = Path(cli.__file__).read_text()
+    for opt in ("--updater-dist", "--update-base-url", "--trusted-thumbprints", "--update-channel"):
+        assert opt in src

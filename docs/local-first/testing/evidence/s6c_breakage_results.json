@@ -1,0 +1,290 @@
+[
+ [
+  "selfcopy: a copy relaunches itself again (no loop guard)",
+  "CAUGHT"
+ ],
+ [
+  "selfcopy: never relaunch",
+  "CAUGHT"
+ ],
+ [
+  "selfcopy: 'Medverse2' counted as inside 'Medverse' (string prefix)",
+  "CAUGHT"
+ ],
+ [
+  "selfcopy: short copy left on disk",
+  "CAUGHT"
+ ],
+ [
+  "selfcopy: old copies never removed",
+  "CAUGHT"
+ ],
+ [
+  "selfcopy: stage 1 waits for the copy (keeps the program folder in use)",
+  "CAUGHT"
+ ],
+ [
+  "selfcopy: the copy starts with the program folder as working folder",
+  "CAUGHT"
+ ],
+ [
+  "selfcopy: failed start leaves the copy behind",
+  "CAUGHT"
+ ],
+ [
+  "selfcopy: no --from-runner for the copy",
+  "CAUGHT"
+ ],
+ [
+  "main: apply never relaunches",
+  "CAUGHT"
+ ],
+ [
+  "main: the copy keeps its working folder",
+  "CAUGHT"
+ ],
+ [
+  "main: copy failure reported as success",
+  "CAUGHT"
+ ],
+ [
+  "main: copy failure not written to the result file",
+  "CAUGHT"
+ ],
+ [
+  "main: a scheduled check also leaves a child behind",
+  "CAUGHT"
+ ],
+ [
+  "main: the copy is made inside the program folder",
+  "CAUGHT"
+ ],
+ [
+  "main: 'no' to 'install now?' installs anyway",
+  "CAUGHT"
+ ],
+ [
+  "main: update passes --yes (skips 'is all work saved?')",
+  "CAUGHT"
+ ],
+ [
+  "main: public keys taken from the working folder, not from the program",
+  "CAUGHT"
+ ],
+ [
+  "main: health timeout bounds removed",
+  "CAUGHT"
+ ],
+ [
+  "main: health interval setting ignored",
+  "CAUGHT"
+ ],
+ [
+  "installcfg: an existing updater.json is overwritten",
+  "CAUGHT"
+ ],
+ [
+  "installcfg: empty thumbprint list accepted",
+  "CAUGHT"
+ ],
+ [
+  "installcfg: malformed thumbprint accepted",
+  "CAUGHT"
+ ],
+ [
+  "installcfg: plain http update address accepted",
+  "CAUGHT"
+ ],
+ [
+  "installcfg: user name / password in the address accepted",
+  "CAUGHT"
+ ],
+ [
+  "installcfg: channel not validated",
+  "CAUGHT"
+ ],
+ [
+  "installcfg: file never moved into place",
+  "CAUGHT"
+ ],
+ [
+  "flow: check does not write available.json",
+  "CAUGHT"
+ ],
+ [
+  "flow: up to date does not clear available.json",
+  "CAUGHT"
+ ],
+ [
+  "flow: success does not clear available.json",
+  "CAUGHT"
+ ],
+ [
+  "flow: a failed check clears available.json",
+  "CAUGHT"
+ ],
+ [
+  "flow: a roll back clears available.json",
+  "CAUGHT"
+ ],
+ [
+  "flow: check overwrites the last RESULT (hides a failed update)",
+  "CAUGHT"
+ ],
+ [
+  "state: release notes not cut",
+  "CAUGHT"
+ ],
+ [
+  "state: available.json written in place instead of tmp + replace [EQUIVALENT MUTANT: atomicity is only visible with a crash between write and rename; no test can observe it without crash injection]",
+  "NOT CAUGHT (tests still pass)"
+ ],
+ [
+  "gate: an update that is already running is still offered",
+  "CAUGHT"
+ ],
+ [
+  "gate: the same version is offered",
+  "CAUGHT"
+ ],
+ [
+  "gate: release not newer than its own beta",
+  "CAUGHT"
+ ],
+ [
+  "gate: every field of available.json returned",
+  "CAUGHT"
+ ],
+ [
+  "gate: a list in available.json crashes the endpoint",
+  "CAUGHT"
+ ],
+ [
+  "gate: 'available' key always present (old answer shape changed)",
+  "CAUGHT"
+ ],
+ [
+  "gate: a list in the result file crashes the endpoint",
+  "CAUGHT"
+ ],
+ [
+  "gate: last result open to every user",
+  "CAUGHT"
+ ],
+ [
+  "stage: updater not copied",
+  "CAUGHT"
+ ],
+ [
+  "stage: --require-updater ignored",
+  "CAUGHT"
+ ],
+ [
+  "stage: relative backend folder breaks the updater lookup (the bug found while building S6c)",
+  "CAUGHT"
+ ],
+ [
+  "release check: backend / signing text in the updater folder not looked for",
+  "CAUGHT"
+ ],
+ [
+  "release check: another program's folder inside the updater folder allowed",
+  "CAUGHT"
+ ],
+ [
+  "release check: staged updater source not checked",
+  "CAUGHT"
+ ],
+ [
+  "release check: secrets in the staged updater not looked for",
+  "CAUGHT"
+ ],
+ [
+  "manifest: sqlalchemy not forbidden in the updater",
+  "CAUGHT"
+ ],
+ [
+  "manifest: updater target is a windowed program",
+  "CAUGHT"
+ ],
+ [
+  "manifest: updater target may follow the backend",
+  "CAUGHT"
+ ],
+ [
+  "iss: empty TrustedThumbprints compiles",
+  "CAUGHT"
+ ],
+ [
+  "iss: the daily task runs apply",
+  "CAUGHT"
+ ],
+ [
+  "iss: the daily task is ticked by default",
+  "CAUGHT"
+ ],
+ [
+  "iss: the shortcut installs silently",
+  "CAUGHT"
+ ],
+ [
+  "iss: Pascal writes updater.json itself (could overwrite)",
+  "CAUGHT"
+ ],
+ [
+  "iss: upgrade kills every medverse_updater.exe (also the copy running the upgrade)",
+  "CAUGHT"
+ ],
+ [
+  "iss: the tasks page is asked on an upgrade",
+  "CAUGHT"
+ ],
+ [
+  "iss: uninstall leaves the scheduled task",
+  "CAUGHT"
+ ],
+ [
+  "iss: write-config also on a LAN client",
+  "CAUGHT"
+ ],
+ [
+  "build_installer: empty thumbprint list accepted",
+  "CAUGHT"
+ ],
+ [
+  "build_installer: thumbprints optional",
+  "CAUGHT"
+ ],
+ [
+  "build_installer: updater folder not release-checked",
+  "CAUGHT"
+ ],
+ [
+  "build_installer: http update address accepted",
+  "CAUGHT"
+ ],
+ [
+  "release: manifest never says the updater is included",
+  "CAUGHT"
+ ],
+ [
+  "release: build does not pass the updater version",
+  "CAUGHT"
+ ],
+ [
+  "release: Windows build does not need update address / thumbprints",
+  "CAUGHT"
+ ],
+ [
+  "release: updater Nuitka target not built",
+  "CAUGHT"
+ ],
+ [
+  "release: thumbprints not passed to the installer build",
+  "CAUGHT"
+ ],
+ [
+  "selfcopy: copy not compared with the original",
+  "CAUGHT"
+ ]
+]

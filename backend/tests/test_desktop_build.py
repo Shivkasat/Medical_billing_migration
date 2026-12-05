@@ -317,6 +317,16 @@ def test_a_secret_inside_any_file_fails_rule_b4_without_printing_it(tmp_path, se
     assert all(secret.decode() not in x.line() for x in f)
 
 
+def test_openssh_header_constant_is_not_a_private_key_block(tmp_path):
+    build = _clean_build(tmp_path / "b")
+    binary = build / "lib" / "libfoo.so"
+    header = b"-----BEGIN OPENSSH PRIVATE KEY-----"
+    binary.write_bytes(header + b"\x00")
+    assert "B4" not in _rules(rc.check_build(build, role="service"))
+    binary.write_bytes(header + b"\n" + b"c3ludGhldGljLXRlc3QtZml4dHVyZQ==\n")
+    assert "B4" in _rules(rc.check_build(build, role="service"))
+
+
 def test_alembic_files_may_mention_storefront_but_nothing_else_in_alembic_is_free(tmp_path):
     b = _clean_build(tmp_path / "b")
     assert rc.failures(rc.check_build(b, role="service")) == []              # 0007_storefront.py is allowed (one migration chain)
@@ -474,10 +484,8 @@ def test_frozen_alembic_dir_can_be_overridden(monkeypatch, tmp_path):
 def test_frozen_compiled_paths_use_the_containing_folder(monkeypatch, tmp_path):
     from app import frozen
 
-    class Compiled:
-        containing_dir = str(tmp_path)
-
-    monkeypatch.setitem(frozen.__dict__, "__compiled__", Compiled())
+    monkeypatch.setitem(frozen.__dict__, "__compiled__", object())
+    monkeypatch.setattr(frozen.sys, "executable", str(tmp_path / "medverse_service.exe"))
     monkeypatch.delenv(frozen.ALEMBIC_ENV, raising=False)
     assert frozen.is_compiled()
     assert frozen.install_dir() == tmp_path.resolve()
@@ -498,7 +506,7 @@ def test_migrate_uses_the_frozen_alembic_folder(monkeypatch, tmp_path):
 
 def test_alembic_head_of_the_real_chain_is_found_and_a_fork_is_refused(tmp_path):
     from scripts.desktop_build import smoke
-    assert smoke.alembic_head(BACKEND / "alembic" / "versions") == "0025"
+    assert smoke.alembic_head(BACKEND / "alembic" / "versions") == "0027"
     (tmp_path / "a.py").write_text("revision: str = 'a'\ndown_revision: str | None = None\n")
     (tmp_path / "b.py").write_text("revision = 'b'\ndown_revision = 'a'\n")
     (tmp_path / "c.py").write_text("revision = 'c'\ndown_revision = 'a'\n")

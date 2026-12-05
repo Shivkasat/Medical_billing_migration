@@ -10,6 +10,7 @@ Nothing here changes data."""
 from __future__ import annotations
 
 import json
+import re
 import threading
 import time
 from pathlib import Path
@@ -22,6 +23,8 @@ from app.licensing.router import is_loopback, require_owner
 MUTATING = frozenset({"POST", "PUT", "PATCH", "DELETE"})
 GRACE_SECONDS = 3.0
 LAST_RESULT_NAME = "last_update_result.json"
+AVAILABLE_NAME = "available.json"      # S6c: written by `medverse_updater check` (never by this app)
+AVAILABLE_FIELDS = ("version", "installed_version", "channel", "notes", "released_at", "checked_at")
 
 
 class ActivityTracker:
@@ -94,16 +97,47 @@ def last_result_path() -> Path:
     return runtime.resolve_paths().root / "updates" / LAST_RESULT_NAME
 
 
+def _version_key(text) -> tuple | None:
+    """'1.2' / '1.2.3' / '1.2-beta.1' / '0.0.0-dev' -> sortable key (a release is newer than its own beta); None if it is not a version."""
+    m = re.fullmatch(r"(\d+(?:\.\d+){1,2})(?:-([A-Za-z]+)(?:\.(\d+))?)?", str(text or "").strip())
+    if not m:
+        return None
+    nums = [int(x) for x in m.group(1).split(".")]
+    nums += [0] * (3 - len(nums))
+    rank = 2 if not m.group(2) else (1 if m.group(2).lower() == "rc" else 0)      # release > rc > beta (same order as the release tool); '-dev' sorts lowest
+    return (tuple(nums), rank, int(m.group(3) or 0))
+
+
+def read_available(updates_dir: Path, running_version: str) -> dict | None:
+    """What `check` found (updates/available.json), or None. Dropped when it is not NEWER than the running version: after a manual install or an
+    update the file may still be on disk until the next check, and a banner for a version that is already running would be wrong."""
+    try:
+        data = json.loads((updates_dir / AVAILABLE_NAME).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    if not isinstance(data, dict):
+        return None
+    offered, running = _version_key(data.get("version")), _version_key(running_version)
+    if offered is None or (running is not None and offered <= running):
+        return None
+    return {k: data.get(k) for k in AVAILABLE_FIELDS if k in data}
+
+
 @router.get("/last-result")
 def update_last_result(user=Depends(require_owner)):
+    from app.version import app_version
     p = last_result_path()
     try:
         data = json.loads(p.read_text(encoding="utf-8"))
     except (OSError, ValueError):
-        return {"state": "none"}
+        data = None
     # only the fields the screen shows; the updater's log has the rest
     keys = ("state", "from_version", "to_version", "started_at", "finished_at", "message", "rolled_back", "log_file")
-    return {k: data.get(k) for k in keys if k in data}
+    out = {k: data.get(k) for k in keys if k in data} if isinstance(data, dict) else {"state": "none"}
+    available = read_available(p.parent, app_version())
+    if available:
+        out["available"] = available
+    return out
 
 
 def install(app) -> None:

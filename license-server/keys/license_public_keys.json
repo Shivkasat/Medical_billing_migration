@@ -9,8 +9,14 @@
       "kid": "lic-dev-1",
       "alg": "Ed25519",
       "public_key_b64": "PFMkOsdQU1wE5nm5KaUqa2A0xe0ibCChmAjbM1Eozeo=",
-      "status": "active",
+      "status": "retiring",
       "note": "DEV KEY ONLY. The private half was generated in the build sandbox and is NOT delivered. Generate your own dev key (cli gen-keypair) or the production key in AWS KMS."
+    },
+    {
+      "kid": "lic-dev-2",
+      "alg": "Ed25519",
+      "public_key_b64": "jIU2+I+MXpiQDoTikEa+cWPn4iWi2aSHQ4d+EGVUm3M=",
+      "status": "active"
     }
   ]
 }

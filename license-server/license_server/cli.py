@@ -148,6 +148,13 @@ def cmd_prune(args) -> int:
     return 0
 
 
+def cmd_gen_mfa_key(_args) -> int:
+    """S7: a Fernet key for LICENSE_MFA_KEY (it encrypts the admin two-step secrets). Printed once: put it in the server's secret store, never in the repository."""
+    from cryptography.fernet import Fernet
+    print(Fernet.generate_key().decode())
+    return 0
+
+
 def cmd_deliver_sync_pushes(_args) -> int:
     """Send queued revocations to the sync server (run it every minute from a scheduler)."""
     from .config import load_settings
@@ -172,6 +179,7 @@ def main(argv: list[str] | None = None) -> int:
     c = sub.add_parser("create-admin"); c.add_argument("--username", required=True); c.add_argument("--role", choices=["owner", "support", "viewer"], default="owner")
     c.set_defaults(fn=cmd_create_admin)
     sub.add_parser("migrate").set_defaults(fn=cmd_migrate)
+    sub.add_parser("gen-mfa-key").set_defaults(fn=cmd_gen_mfa_key)
     sub.add_parser("deliver-sync-pushes").set_defaults(fn=cmd_deliver_sync_pushes)
     v = sub.add_parser("verify-token"); v.add_argument("token"); v.add_argument("--file", default=str(DEFAULT_PUBLIC_KEYS_FILE)); v.set_defaults(fn=cmd_verify_token)
     p = sub.add_parser("prune"); p.add_argument("--nonce-days", type=int, default=3); p.set_defaults(fn=cmd_prune)

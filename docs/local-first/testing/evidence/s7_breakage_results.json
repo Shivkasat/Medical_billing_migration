@@ -1,0 +1,206 @@
+[
+ [
+  "mfa: no clock drift allowed",
+  "CAUGHT"
+ ],
+ [
+  "mfa: three steps of drift allowed",
+  "CAUGHT"
+ ],
+ [
+  "mfa: a code can be used twice (no replay check)",
+  "CAUGHT"
+ ],
+ [
+  "mfa: 8 digits",
+  "CAUGHT"
+ ],
+ [
+  "mfa: spaces in the code refused",
+  "CAUGHT"
+ ],
+ [
+  "mfa: code compared with == instead of compare_digest [EQUIVALENT MUTANT: timing only; not observable in a unit test]",
+  "NOT CAUGHT (tests still pass)"
+ ],
+ [
+  "admin: login does not ask for the code",
+  "CAUGHT"
+ ],
+ [
+  "admin: a wrong code does not count towards the lock-out",
+  "CAUGHT"
+ ],
+ [
+  "admin: the accepted step is not remembered (replay)",
+  "CAUGHT"
+ ],
+ [
+  "admin: the secret is stored in clear",
+  "CAUGHT"
+ ],
+ [
+  "admin: enabling does not end the other sessions",
+  "CAUGHT"
+ ],
+ [
+  "admin: turning off needs no password",
+  "CAUGHT"
+ ],
+ [
+  "admin: reset leaves the user's sessions open",
+  "CAUGHT"
+ ],
+ [
+  "admin: a lost key lets the user in",
+  "CAUGHT"
+ ],
+ [
+  "router: support may reset another user's two-step sign-in",
+  "CAUGHT"
+ ],
+ [
+  "router: turning two-step off is allowed when the server requires it",
+  "CAUGHT"
+ ],
+ [
+  "deps: required two-step sign-in is not enforced",
+  "CAUGHT"
+ ],
+ [
+  "deps: enforcement is off by default",
+  "CAUGHT"
+ ],
+ [
+  "config: required two-step sign-in without a key accepted",
+  "CAUGHT"
+ ],
+ [
+  "config: the MFA key shows in repr / logs",
+  "CAUGHT"
+ ],
+ [
+  "fleet: stale list includes deactivated computers",
+  "CAUGHT"
+ ],
+ [
+  "fleet: too old is shown as only behind",
+  "CAUGHT"
+ ],
+ [
+  "fleet: unknown version is shown as current",
+  "CAUGHT"
+ ],
+ [
+  "fleet: a beta release counts as the latest stable",
+  "CAUGHT"
+ ],
+ [
+  "fleet: latest release chosen by text, not version number",
+  "CAUGHT"
+ ],
+ [
+  "fleet: device list leaks the fingerprint",
+  "CAUGHT"
+ ],
+ [
+  "router: viewers may read refused requests",
+  "CAUGHT"
+ ],
+ [
+  "router: support may read the sync server",
+  "CAUGHT"
+ ],
+ [
+  "router: support may register a release",
+  "CAUGHT"
+ ],
+ [
+  "sync: the ops token lives an hour",
+  "CAUGHT"
+ ],
+ [
+  "sync: unknown shop answered as a server failure",
+  "CAUGHT"
+ ],
+ [
+  "sync: the reader posts instead of reading",
+  "CAUGHT"
+ ],
+ [
+  "releases: a FAKE manifest is accepted",
+  "CAUGHT"
+ ],
+ [
+  "releases: a duplicate is a validation error, not a conflict",
+  "CAUGHT"
+ ],
+ [
+  "releases: registering is not audited",
+  "CAUGHT"
+ ],
+ [
+  "main: files outside the dashboard folder are served",
+  "CAUGHT"
+ ],
+ [
+  "main: a missing asset is answered with the page",
+  "CAUGHT"
+ ],
+ [
+  "main: inline scripts allowed",
+  "CAUGHT"
+ ],
+ [
+  "main: the page may be framed",
+  "CAUGHT"
+ ],
+ [
+  "migration: wrong parent revision",
+  "CAUGHT"
+ ],
+ [
+  "migration: new NOT NULL column without a default",
+  "CAUGHT"
+ ],
+ [
+  "dashboard: viewers see the admin users page",
+  "CAUGHT"
+ ],
+ [
+  "dashboard: support counts as owner for owner-only actions",
+  "CAUGHT"
+ ],
+ [
+  "dashboard: any text is accepted as a page id",
+  "CAUGHT"
+ ],
+ [
+  "dashboard: a manifest of any shape is accepted",
+  "CAUGHT"
+ ],
+ [
+  "dashboard: the code prompt text is gone",
+  "CAUGHT"
+ ],
+ [
+  "dashboard: the session token goes to localStorage",
+  "CAUGHT"
+ ],
+ [
+  "dashboard: requests may be cached",
+  "CAUGHT"
+ ],
+ [
+  "dashboard: a promote request exists",
+  "CAUGHT"
+ ],
+ [
+  "fleet: version table counts deactivated computers",
+  "CAUGHT"
+ ],
+ [
+  "main: the page is cacheable [EQUIVALENT MUTANT: a global middleware in main.py already sets Cache-Control: no-store on every response]",
+  "NOT CAUGHT (tests still pass)"
+ ]
+]
