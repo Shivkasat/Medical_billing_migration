@@ -11,7 +11,7 @@ Steps are named S0 to S7 (done in the sandbox); the next step is chosen in [plan
 2. [plan/ARCHITECTURE.md](plan/ARCHITECTURE.md), then [decisions/DECISIONS.md](decisions/DECISIONS.md) (index at the top).
 3. [plan/DATA_CATEGORIES.md](plan/DATA_CATEGORIES.md) (what syncs and what does not), [sync/SYNC_EVENTS.md](sync/SYNC_EVENTS.md), [risks/SYNC_RISKS.md](risks/SYNC_RISKS.md).
 4. [testing/TEST_MATRIX.md](testing/TEST_MATRIX.md) and [status/PENDING_MANUAL_TESTS.md](status/PENDING_MANUAL_TESTS.md).
-5. [runbooks/RUN_LOCAL.md](runbooks/RUN_LOCAL.md) to run things; [runbooks/LAN_RUNBOOK.md](runbooks/LAN_RUNBOOK.md) for a second PC.
+5. [runbooks/WINDOWS_PILOT.md](runbooks/WINDOWS_PILOT.md) for the Windows pilot installer and troubleshooting, [runbooks/RELEASE_HOWTO.md](runbooks/RELEASE_HOWTO.md) for customer releases, [runbooks/RUN_LOCAL.md](runbooks/RUN_LOCAL.md) for running from source, and [runbooks/LAN_RUNBOOK.md](runbooks/LAN_RUNBOOK.md) for a second PC.
 6. [plan/PLAN.md](plan/PLAN.md): the master plan and the step prompts (long; read the section you need).
 
 ## Folders
@@ -24,7 +24,7 @@ Steps are named S0 to S7 (done in the sandbox); the next step is chosen in [plan
 | `testing/` | TEST_MATRIX, BASELINE (S0 measurements), `evidence/*.json` (volume, rehearsal, breakages, LAN load) |
 | `risks/` | SYNC_RISKS |
 | `sync/` | SYNC_EVENTS |
-| `runbooks/` | LAN_RUNBOOK, LAN_TEST_RUNBOOK, RUN_LOCAL, RELEASE_HOWTO |
+| `runbooks/` | WINDOWS_PILOT, RELEASE_HOWTO, RUN_LOCAL, LAN_RUNBOOK, LAN_TEST_RUNBOOK |
 
 ## Where updates go (rules for every later step)
 - **Current step, NOT RUN of the last step, next step** -> `status/PROGRESS.md`. Keep it to one screen; move older text to history.

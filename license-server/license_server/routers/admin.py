@@ -3,18 +3,22 @@ from __future__ import annotations
 
 import re
 import uuid
+from datetime import timedelta
 from typing import Any
 
 from fastapi import APIRouter, Depends, Query, Request
+from fastapi.responses import JSONResponse
 from sqlalchemy import func, select
 
 from .. import errors as E
 from ..clock import iso
 from ..db import unit_of_work
+from ..keys import encode_owner_recovery
 from ..models import Activation, AdminUser, AuditLog, Customer, Device, Licence, Release, Tenant
 from ..schemas import (AdminUserCreate, AdminUserPatch, ChangePassword, CustomerCreate, CustomerPatch, LicenceCreate, LicencePatch, LoginRequest, MfaCode, MfaDisable,
                        ReleaseRegister, RenewRequest, RevokeRequest, TenantCreate)
 from ..services import admin as svc
+from ..services import audit
 from ..services import fleet as fleet_svc
 from ..services import releases as rel_svc
 from ..services import sync_status as sync_svc
@@ -22,6 +26,28 @@ from .deps import ANY, OWNER, SELF, SUPPORT, client_ip, get_ctx, limit
 
 router = APIRouter(prefix="/admin/v1", tags=["admin"])
 STORE_ID_RE = r"[A-Za-z0-9][A-Za-z0-9_-]{2,19}"
+
+
+@router.post("/devices/{device_id}/owner-recovery")
+def issue_owner_recovery(device_id: uuid.UUID, request: Request, p: svc.Principal = Depends(OWNER)):
+    ctx = get_ctx(request)
+    now = ctx.clock.now()
+    ip = client_ip(request, ctx.settings.trust_proxy_hops)
+    limit(ctx, "owner_recovery", str(p.user_id), 5, 60)
+    with unit_of_work(ctx.sessionmaker) as db:
+        device = db.get(Device, device_id)
+        if device is None or device.status != "active":
+            raise E.Forbidden("Select an active computer.")
+        licence = device.licence
+        if licence.status != "active" or not licence.starts_at <= now < licence.expires_at:
+            raise E.Forbidden("The computer needs an active licence.")
+        expires = min(now + timedelta(minutes=10), licence.expires_at)
+        recovery_id = str(uuid.uuid4())
+        code = encode_owner_recovery(ctx.signer, {"device_id": str(device.id), "tenant_id": licence.tenant.store_id,
+                                                 "issued_at": iso(now), "expires_at": iso(expires), "id": recovery_id})
+        audit.write(db, now, actor_type="admin", actor_id=str(p.user_id), action="owner_recovery.issued",
+                    entity_type="device", entity_id=str(device.id), detail={"recovery_id": recovery_id}, ip=ip)
+    return JSONResponse({"code": code, "expires_at": iso(expires)}, headers={"Cache-Control": "no-store"})
 
 
 # ---------------------------------------------------------------- auth

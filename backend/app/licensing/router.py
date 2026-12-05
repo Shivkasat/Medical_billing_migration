@@ -6,24 +6,32 @@ POST /api/license/activate    {license_key, shop?}   first install: loopback onl
                                                      later (re-activation): the shop OWNER must be logged in
 POST /api/license/refresh     owner: "check now"
 POST /api/license/deactivate  owner, {confirm: true}: frees the device slot on the server and removes the local licence file
+POST /api/license/recover-owner  loopback, signed recovery code: resets the local owner login and signs out existing sessions
 
 None of these endpoints is blocked by the read-only mode (a read-only shop must be able to renew and re-activate), so they do not use
 core.deps.require_client. Answers use the app's usual {"success": ..., "error": ...} shape plus a machine readable "code".
 """
 from __future__ import annotations
 
+import re
+from datetime import datetime, timedelta, timezone
+
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
+from sqlalchemy.exc import IntegrityError
 
+from app.config import settings
 from app.core import auth
 from app.core.deps import DENIED, get_session
+from app.core.ratelimit import limiter
 from app.core.session import SessionData
 from app.database import get_db
-from app.licensing import localshop
+from app.licensing import localshop, verify
 from app.licensing.manager import LicenceError, LicenceManager
 from app.models.tenant import TenantUser
+from app.models.platform import Client
 
 router = APIRouter(prefix="/api/license", tags=["licence (desktop)"])
 
@@ -52,6 +60,12 @@ class DeactivateBody(BaseModel):
     confirm: bool = False
 
 
+class OwnerRecoveryBody(BaseModel):
+    code: str = Field(min_length=1, max_length=2048, repr=False)
+    username: str = Field(min_length=3, max_length=60)
+    password: str = Field(min_length=8, max_length=200, repr=False)
+
+
 def _manager(request: Request) -> LicenceManager:
     return request.app.state.licence_ensure()
 
@@ -70,6 +84,11 @@ def _user(session: SessionData, db: Session) -> TenantUser | None:
     uid = session.get("tenant_user_id")
     user = db.get(TenantUser, uid) if uid is not None else None
     if not user or user.status != "active" or user.client_id != session.get("client_id"):
+        return None
+    cutoff = user.client.force_logout_after
+    login_at = auth._parse(session.get("login_at"))
+    if cutoff and (not login_at or login_at < cutoff.replace(tzinfo=cutoff.tzinfo or timezone.utc)):
+        auth.end_session(session)
         return None
     return user
 
@@ -91,6 +110,51 @@ def require_owner(user: TenantUser = Depends(require_user)) -> TenantUser:
 
 def is_loopback(request: Request) -> bool:
     return bool(request.client) and request.client.host in _LOOPBACK
+
+
+@router.post("/recover-owner")
+@limiter.limit(settings.ratelimit_login)
+def recover_owner(body: OwnerRecoveryBody, request: Request, session: SessionData = Depends(get_session), db: Session = Depends(get_db)):
+    if not is_loopback(request):
+        return _err("local_only", "Recover the shop login on the computer that runs Medverse.", 403)
+    username = body.username.strip()
+    if not re.fullmatch(r"[A-Za-z0-9_.@-]{3,60}", username):
+        return _err("username_invalid", "Use letters, digits, or . _ - @ in the username.", 422)
+    manager = _manager(request)
+    invalid = _err("invalid_recovery", "This recovery code is invalid, expired, or already used.", 403)
+    try:
+        payload = verify.verify_owner_recovery(body.code.strip(), manager.keys.keys)
+        issued = verify.parse_iso(payload["issued_at"])
+        expires = verify.parse_iso(payload["expires_at"])
+    except (verify.TokenError, KeyError, TypeError, ValueError):
+        return invalid
+    now = datetime.now(timezone.utc)
+    if not issued <= now < expires or expires - issued > timedelta(minutes=10):
+        return invalid
+    client = db.query(Client).order_by(Client.id).with_for_update().first()
+    if client is None or payload.get("tenant_id") != client.client_code:
+        return invalid
+    status = manager.status(local_tenant=client.client_code)
+    if not status.writable or not status.device_id or payload.get("device_id") != status.device_id:
+        return invalid
+    cutoff = client.force_logout_after
+    # The shop row lock serializes recovery. A successful reset also retires all earlier codes for this shop.
+    if cutoff and issued <= cutoff.replace(tzinfo=cutoff.tzinfo or timezone.utc):
+        return invalid
+    owners = db.query(TenantUser).filter_by(client_id=client.id, is_owner=True, status="active").limit(2).all()
+    if len(owners) != 1:
+        return _err("owner_unavailable", "The shop must have exactly one active owner to use recovery.", 409)
+    owner = owners[0]
+    owner.username = username
+    owner.password_hash = auth.hash_password(body.password)
+    client.force_logout_after = now
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        return _err("username_taken", "This username is already in use in your shop.", 409)
+    auth.end_session(session)
+    return {"success": True}
 
 
 @router.get("/status")

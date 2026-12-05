@@ -16,10 +16,13 @@ param(
     [Alias('Home')][string]$ServiceHome,
     [ValidateSet('single', 'lan_server', 'sync')][string]$Mode = 'single',
     [string]$ServiceName = 'Medverse',
-    [int]$Port = 8470
+    [int]$Port
 )
 $ErrorActionPreference = 'Stop'
 $account = 'NT SERVICE\' + $ServiceName
+if (!$PSBoundParameters.ContainsKey('Port')) {
+    $Port = if ($Mode -eq 'lan_server') { 8443 } else { 8470 }
+}
 
 function Fail([string]$m) { Write-Host "ERROR: $m"; exit 1 }
 function Get-Svc { Get-Service -Name $ServiceName -ErrorAction SilentlyContinue }
@@ -84,7 +87,20 @@ switch ($Action) {
         Start-Service -Name $ServiceName
         $end = (Get-Date).AddSeconds(120)
         while ((Get-Date) -lt $end) {
-            try { $r = Invoke-WebRequest -Uri "http://127.0.0.1:$Port/healthz" -UseBasicParsing -TimeoutSec 3; Write-Host "OK running: $($r.Content)"; exit 0 } catch { Start-Sleep -Seconds 2 }
+            try {
+                if ($Mode -eq 'lan_server') {
+                    # The LAN certificate belongs to the shop. This probe sends no credentials and stays on loopback.
+                    $content = & "$env:SystemRoot\System32\curl.exe" --noproxy '*' --insecure --fail --silent --max-time 3 "https://127.0.0.1:$Port/healthz"
+                    if ($LASTEXITCODE -ne 0) { throw 'LAN health probe failed.' }
+                } else {
+                    $content = (Invoke-WebRequest -Uri "http://127.0.0.1:$Port/healthz" -UseBasicParsing -TimeoutSec 3).Content
+                }
+                $health = $content | ConvertFrom-Json
+                if ($health.status -eq 'ok' -and $health.mode -eq $Mode) { Write-Host "OK running: $content"; exit 0 }
+            } catch {
+                # Retry during database startup and migrations.
+            }
+            Start-Sleep -Seconds 2
         }
         Write-Host 'The service started but /healthz did not answer in 120 seconds (see the logs folder).'
         exit 2

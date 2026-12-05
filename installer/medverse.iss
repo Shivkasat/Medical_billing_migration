@@ -179,6 +179,7 @@ begin
     Result := '--lan-client';
     if ServerUrl <> '' then Result := Result + ' --url "' + ServerUrl + '"';
   end
+  else if Mode = 'lan_server' then Result := '--url https://127.0.0.1:8443'
   else Result := '';
 end;
 
@@ -388,7 +389,7 @@ begin
         SuppressibleMsgBox('Medverse is installed, but the Windows Firewall rule for the other PCs could not be created (exit code ' + IntToStr(Code) +
           '). Run Medverse_Setup again as Administrator, or see docs\\local-first\\LAN_RUNBOOK.md.', mbInformation, MB_OK, IDOK);
     end;
-    if (not RunHidden('powershell.exe', '-NoProfile -ExecutionPolicy Bypass -File "' + Dir + '\tools\service_setup.ps1" -Action start -Home "' + DataRoot + '"', Code)) or (Code <> 0) then
+    if (not RunHidden('powershell.exe', '-NoProfile -ExecutionPolicy Bypass -File "' + Dir + '\tools\service_setup.ps1" -Action start -Home "' + DataRoot + '" -Mode ' + Mode, Code)) or (Code <> 0) then
       SuppressibleMsgBox('Medverse files were installed, but the service did not become ready (exit code ' + IntToStr(Code) +
         '). Check the Medverse service log in ' + DataRoot + '\logs\service.log.', mbError, MB_OK, IDOK);
   end;

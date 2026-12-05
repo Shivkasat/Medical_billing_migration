@@ -294,5 +294,9 @@ def encode_licence_token(signer: Signer, payload: dict) -> str:
     return _encode(signer, payload, TYP_LICENCE, DOMAIN_LICENCE)
 
 
+def encode_owner_recovery(signer: Signer, payload: dict) -> str:
+    return _encode(signer, payload, "medverse-owner-recovery/1", b"medverse-owner-recovery/1\x00")
+
+
 def encode_keyset_token(signer: Signer, registry: KeyRegistry, issued_at: str) -> str:
     return _encode(signer, {"schema": 1, "purpose": "licence", "issued_at": issued_at, "keys": [k.as_json() for k in registry.keys]}, TYP_KEYSET, DOMAIN_KEYSET)

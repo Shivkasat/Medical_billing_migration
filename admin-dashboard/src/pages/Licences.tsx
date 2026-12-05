@@ -6,6 +6,25 @@ import { canWrite, fmtDate, licenceTone, syncTone } from "../lib/format";
 interface Lic { id: string; store_id?: string; key_hint: string; plan: string; term: string; device_limit: number; starts_at: string; expires_at: string; state: string; status: string; active_devices?: number; revoked_reason: string | null; revoked_at: string | null; offline_grace_days: number }
 interface Dev { id: string; name: string; status: string; app_version: string | null; first_seen_at: string; last_seen_at: string; deactivated_at: string | null; deactivated_by: string | null }
 interface Detail { licence: Lic; tenant: { id: string; store_id: string; name: string }; devices: Dev[]; activations: { at: string; action: string; result: string; error_code: string | null; app_version: string | null; ip: string | null }[] }
+
+function OwnerRecovery({ deviceId }: { deviceId: string }) {
+  const [recovery, setRecovery] = useState<{ code: string; expires_at: string } | null>(null);
+  const [error, setError] = useState(""), [busy, setBusy] = useState(false);
+  return <div>
+    {recovery ? <>
+        <label>Single-use recovery code <textarea readOnly value={recovery.code} onFocus={(e) => e.target.select()} /></label>
+        <p>Expires {fmtDate(recovery.expires_at)}. Enter it under Forgot shop login on this computer to set a new username and password.</p>
+        <button type="button" onClick={() => setRecovery(null)}>Close</button>
+      </> : <button type="button" disabled={busy} onClick={async () => {
+        setBusy(true); setError("");
+        try {
+          setRecovery(await post<{ code: string; expires_at: string }>(`/devices/${deviceId}/owner-recovery`));
+        } catch (err) { setError(err instanceof Error ? err.message : "Could not issue a recovery code."); }
+        finally { setBusy(false); }
+      }}>{busy ? "Generating code…" : "Recover username and password"}</button>}
+    {error && <p role="alert">{error}</p>}
+  </div>;
+}
 // What the sync server reports per computer (S5e devices/status, owner view).
 interface SyncDev { device_code: string; label?: string | null; health: string; app_version?: string | null; last_seen_at?: string | null; last_push_at?: string | null; pending_events?: number | null; lag_events?: number | null }
 
@@ -90,7 +109,8 @@ function One({ role, id }: { role: string; id: string }) {
             <div className="card"><h3>Computers</h3>
               <table><thead><tr><th>Name</th><th>Status</th><th>Version</th><th>Last seen</th><th /></tr></thead>
                 <tbody>{d.devices.map((v) => <tr key={v.id}><td>{v.name}</td><td>{v.status}{v.deactivated_by ? ` (by ${v.deactivated_by})` : ""}</td><td>{v.app_version ?? "-"}</td><td>{fmtDate(v.last_seen_at)}</td>
-                  <td>{v.status === "active" && canWrite(role, "support") && <Action label="Deactivate" danger run={() => post(`/devices/${v.id}/deactivate`, {})} confirmText={`Free the seat of ${v.name}? It stops syncing and must be activated again.`} onDone={st.reload} />}</td></tr>)}</tbody></table>
+                  <td>{v.status === "active" && canWrite(role, "support") && <Action label="Deactivate" danger run={() => post(`/devices/${v.id}/deactivate`, {})} confirmText={`Free the seat of ${v.name}? It stops syncing and must be activated again.`} onDone={st.reload} />}
+                    {v.status === "active" && canWrite(role, "owner") && <OwnerRecovery deviceId={v.id} />}</td></tr>)}</tbody></table>
               {d.devices.length === 0 && <p className="muted">No computer has activated this licence yet.</p>}
             </div>
             {role === "owner" && <SyncBlock store={d.tenant.store_id} />}

@@ -6,7 +6,7 @@ Not covered: Windows, the React pages (not built in S3b), a real HTTPS server.
 import dataclasses
 import json
 import logging
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 
 import pytest
 from fastapi.testclient import TestClient
@@ -80,6 +80,27 @@ def rig(world, tmp_path, monkeypatch):
 
 def _db():
     return SessionLocal()
+
+
+def test_owner_recovery_requires_admin_login_and_is_local_and_single_use(rig, world):
+    world.clock.set(datetime.now(timezone.utc) - timedelta(minutes=1))
+    licence = world.new_licence()
+    assert rig.activate(licence["key"]).status_code == 200
+    old_session = rig.login()
+    device_id = rig.manager.status().device_id
+    path = f"/admin/v1/devices/{device_id}/owner-recovery"
+    assert world.client.post(path).status_code == 401
+    issued = world.client.post(path, headers=world._admin_headers())
+    assert issued.status_code == 200, issued.text
+    body = {"code": issued.json()["code"], "username": "recovered_owner", "password": "new-owner-password"}
+    assert rig.lan.post("/api/license/recover-owner", json=body).status_code == 403
+    local = TestClient(rig.app, client=("127.0.0.1", 50002))
+    recovered = local.post("/api/license/recover-owner", json=body)
+    assert recovered.status_code == 200, recovered.text
+    assert old_session.get("/api/license/details").status_code == 403
+    assert local.post("/api/license/recover-owner", json=body).status_code == 403
+    assert local.post("/api/auth/login", json={"username": "owner1", "password": PW}).status_code == 403
+    assert local.post("/api/auth/login", json={"username": body["username"], "password": body["password"]}).status_code == 200
 
 
 # ───────────── first install ─────────────

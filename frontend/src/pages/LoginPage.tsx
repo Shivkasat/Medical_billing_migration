@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { ApiError } from "../lib/api";
+import { api, ApiError } from "../lib/api";
 import { useAuth } from "../auth/AuthContext";
 
 // Port of the legacy login page (templates/client/login.html): same card, title, labels and red error box.
@@ -12,6 +12,10 @@ export default function LoginPage() {
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [recovering, setRecovering] = useState(false);
+  const [recoveryCode, setRecoveryCode] = useState("");
+  const [notice, setNotice] = useState("");
+  const localRecovery = __MEDVERSE_DESKTOP__ && ["127.0.0.1", "localhost", "[::1]"].includes(window.location.hostname);
 
   useEffect(() => {
     document.title = "Sign in — Mobile Shop Manager";
@@ -22,7 +26,16 @@ export default function LoginPage() {
     setError(null);
     setBusy(true);
     try {
-      await login(username, password);
+      if (localRecovery && recovering) {
+        await api.post("/api/license/recover-owner", { code: recoveryCode.trim(), username: username.trim(), password });
+        setRecoveryCode("");
+        setPassword("");
+        setRecovering(false);
+        setNotice("Shop login updated. Sign in with your new credentials.");
+        setBusy(false);
+      } else {
+        await login(username, password);
+      }
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Could not reach the server. Please try again.");
       setBusy(false);
@@ -37,11 +50,16 @@ export default function LoginPage() {
             <h4 className="mb-3 text-center">Mobile Shop Manager</h4>
 
             {error && <div className="alert alert-danger py-2">{error}</div>}
+            {localRecovery && notice && <div role="status" className="alert alert-success py-2">{notice}</div>}
 
             <form onSubmit={onSubmit}>
+              {localRecovery && recovering && <div className="mb-3">
+                <label className="form-label" htmlFor="recovery-code">Recovery code</label>
+                <textarea id="recovery-code" className="form-control" required maxLength={2048} value={recoveryCode} onChange={(e) => setRecoveryCode(e.target.value)} />
+              </div>}
               <div className="mb-3">
                 <label className="form-label" htmlFor="username">
-                  Username
+                  {localRecovery && recovering ? "New owner username" : "Username"}
                 </label>
                 <input
                   id="username"
@@ -49,6 +67,8 @@ export default function LoginPage() {
                   name="username"
                   className="form-control"
                   required
+                  minLength={localRecovery && recovering ? 3 : undefined}
+                  maxLength={localRecovery && recovering ? 60 : undefined}
                   autoFocus
                   value={username}
                   onChange={(e) => setUsername(e.target.value)}
@@ -56,7 +76,7 @@ export default function LoginPage() {
               </div>
               <div className="mb-3">
                 <label className="form-label" htmlFor="password">
-                  Password
+                  {localRecovery && recovering ? "New password" : "Password"}
                 </label>
                 <input
                   id="password"
@@ -64,14 +84,20 @@ export default function LoginPage() {
                   name="password"
                   className="form-control"
                   required
+                  minLength={localRecovery && recovering ? 8 : undefined}
+                  maxLength={localRecovery && recovering ? 200 : undefined}
+                  autoComplete={localRecovery && recovering ? "new-password" : "current-password"}
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                 />
               </div>
               <button type="submit" className="btn btn-primary w-100" disabled={busy}>
-                Sign in
+                {localRecovery && recovering ? "Reset shop login" : "Sign in"}
               </button>
             </form>
+            {localRecovery && <button type="button" className="btn btn-link px-0" disabled={busy} onClick={() => {
+              setRecovering(!recovering); setUsername(""); setPassword(""); setRecoveryCode(""); setError(null); setNotice("");
+            }}>{recovering ? "Back to sign in" : "Forgot shop login?"}</button>}
           </div>
         </div>
       </div>

@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-  Build the Medverse desktop program with Nuitka (STANDALONE folder, not onefile). Local-first step S2d. WINDOWS: NOT RUN in the assistant's sandbox.
+  Build the Medverse desktop program with Nuitka in standalone folder mode.
 
 .DESCRIPTION
   Run from the backend folder in a NORMAL PowerShell (administrator is not needed):
@@ -24,6 +24,7 @@
 .PARAMETER PythonExe   full path of a 64-bit Python 3.12 python.exe (default: the "py -3.12" launcher, then python on PATH)
 .PARAMETER PgBin       folder with the PostgreSQL 16 programs (initdb.exe): runs the smoke test after the build
 .PARAMETER FrontendDist  optional DESKTOP frontend bundle (cd frontend; npm ci; npm run build:desktop -> frontend\dist-desktop). It is checked BEFORE the long compile (no Super Admin / Sales Exec / storefront pages, no source maps, minified, desktop marker), copied to <dist>\frontend, and checked again with the whole folder. The normal frontend\dist (cloud bundle) is refused.
+.PARAMETER DistRoot    directory for the service, launcher and updater outputs (default build\dist, relative paths resolve from backend)
 .PARAMETER Jobs        parallel C compile jobs (default: all cores)
 .PARAMETER Clean       delete build\ first
 #>
@@ -34,6 +35,7 @@ param(
     [string]$PythonExe,
     [string]$PgBin,
     [string]$FrontendDist,
+    [string]$DistRoot,
     [int]$Jobs = 0,
     [switch]$Clean
 )
@@ -41,6 +43,7 @@ param(
 $ErrorActionPreference = 'Stop'
 $backend = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $build   = Join-Path $backend 'build'
+if (-not $DistRoot) { $DistRoot = Join-Path $build 'dist' }
 $report  = Join-Path $build 'build-report.txt'
 $lines   = New-Object System.Collections.ArrayList
 
@@ -50,6 +53,7 @@ function Save-Report { if (Test-Path $build) { Set-Content -Path $report -Value 
 function Step([string]$Title) { Say ''; Say "=== $Title" }
 
 Set-Location $backend
+$DistRoot = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($DistRoot)
 if (-not (Test-Path (Join-Path $backend 'app\main.py'))) { Fail "Run this from the backend folder (app\main.py not found in $backend)." }
 if ($env:OS -ne 'Windows_NT') { Fail 'This script is for Windows. (On Linux use: python -m scripts.desktop_build plan --platform linux)' }
 if ($Clean -and (Test-Path $build)) { Remove-Item -Recurse -Force $build }
@@ -141,7 +145,7 @@ foreach ($t in $targets) {
     if ($nuitkaExit -ne 0) { Fail "Nuitka failed for target $t (exit $nuitkaExit). Bring back the last 60 lines above." }
 
     $entry = @{ service = 'entry_service.dist'; launcher = 'entry_launcher.dist'; updater = 'entry_updater.dist' }[$t]
-    $dist  = Join-Path $build "dist\$t"
+    $dist  = Join-Path $DistRoot $t
     if (Test-Path $dist) { Remove-Item -Recurse -Force $dist }
     New-Item -ItemType Directory -Force -Path (Split-Path $dist) | Out-Null
     Move-Item -Path (Join-Path $out $entry) -Destination $dist
@@ -177,7 +181,7 @@ foreach ($t in $targets) {
 if ($PgBin -and ($targets -contains 'service')) {
     Step '8. smoke test of the compiled service'
     $smokeReport = Join-Path $build 'smoke-report.txt'
-    & $py -m scripts.desktop_build smoke --dist (Join-Path $build 'dist\service') --pg-bin $PgBin --expect-version $Version --report $smokeReport 2>&1 | ForEach-Object { Say $_ }
+    & $py -m scripts.desktop_build smoke --dist (Join-Path $DistRoot 'service') --pg-bin $PgBin --expect-version $Version --report $smokeReport 2>&1 | ForEach-Object { Say $_ }
     if ($LASTEXITCODE -ne 0) { Fail 'the smoke test failed (see FAIL lines above).' }
 } elseif ($targets -contains 'service') {
     Say ''; Say 'Smoke test skipped (no -PgBin).'

@@ -38,6 +38,16 @@ def test_service_is_only_installed_and_started_for_backend_modes():
     assert post.index("if HasBackend then") < post.index("-Action install")
 
 
+def test_lan_server_mode_reaches_readiness_probe_and_all_launcher_entries():
+    start = next(line for line in ISS.splitlines() if "-Action start -Home" in line)
+    assert "'\" -Mode ' + Mode" in start
+    launcher_args = ISS.split("function LauncherArgs", 1)[1].split("function CmdLineValue", 1)[0]
+    assert "Mode = 'lan_server' then Result := '--url https://127.0.0.1:8443'" in launcher_args
+    for entry in ("{group}\\Medverse", "{autodesktop}\\Medverse", 'Description: "Open Medverse now"'):
+        line = next(line for line in ISS.splitlines() if entry in line)
+        assert 'Parameters: "{code:LauncherArgs}"' in line
+
+
 def test_data_folder_is_never_in_the_file_list_or_removed_without_a_choice():
     assert "commonappdata" not in "\n".join(files_section())
     assert "[InstallDelete]" not in ISS

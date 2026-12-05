@@ -97,6 +97,10 @@ def parse_iso(value: str) -> datetime:
     return datetime.strptime(value, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
 
 
+def verify_owner_recovery(code: str, keys: Mapping[str, bytes]) -> dict:
+    return _verify(code, keys, b"medverse-owner-recovery/1\x00", "medverse-owner-recovery/1")
+
+
 def verify_licence_token(
     token: str,
     keys: Mapping[str, bytes],

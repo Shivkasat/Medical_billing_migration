@@ -3,12 +3,14 @@
 One place to find things. The code of each project keeps its own README and API documents next to it; this index links to them.
 Full list of every document, its old path and its type: [INVENTORY.md](INVENTORY.md). Link check: `python scripts/check_doc_links.py` (from the repo root).
 
+For a new AI or developer session, start with this file and name the product and task. For Windows setup, open [WINDOWS_PILOT.md](local-first/runbooks/WINDOWS_PILOT.md) for the local build, clean install and troubleshooting, or [RELEASE_HOWTO.md](local-first/runbooks/RELEASE_HOWTO.md) for a customer release. Use the scripts and configuration in the current checkout to verify commands and requirements. Keep credentials and private keys outside any shared checkout.
+
 ## Which project is which
 | Project | Folder | What it is |
 |---|---|---|
 | Cloud SaaS (the billing product as hosted) | `backend/`, `frontend/`, `website/`, `Procfile` | FastAPI + React multi-tenant app; marketing site in `website/` |
 | Desktop product (local-first) | `backend/app/desktop/`, `backend/app/licensing/`, `backend/app/sync/`, `installer/` | same backend run with `DEPLOY_MODE` single / lan_server / lan_client / sync |
-| Licence server | `license-server/` | separate project (D8) |
+| Desktop licence service and operator dashboard | `license-server/`, `admin-dashboard/` | Activation, licence checks and device management for the desktop app |
 | Cloud gateway | `cloud-gateway/` | separate project (D11): OCR, email, WhatsApp for the desktop product |
 | Sync server | `sync-server/` | separate project (D13): cloud sync |
 
