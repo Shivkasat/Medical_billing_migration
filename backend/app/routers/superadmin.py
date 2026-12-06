@@ -136,6 +136,8 @@ from app.core.audit import get_client_ip
 from app.core.body import lenient_json
 from app.core.client_reset import ResetError, reset_client_data
 from app.core.deps import DENIED, get_session, require_superadmin
+from app.core import gmail as gmail_core
+from app.models.gmail import GmailPolicy
 from app.core.provisioning import ProvisioningError, create_client_with_owner
 from app.core.ratelimit import limiter
 from app.core.session import SessionData
@@ -488,6 +490,24 @@ def client_detail(client_id: int, admin: SuperAdmin = Depends(require_superadmin
         "payments": [_payment(p) for p in payments],
         "plans": [_plan(p) for p in _active_plans(db)],
     }
+
+
+@router.get("/clients/{client_id:int}/gmail-policy")
+def gmail_policy(client_id: int, admin: SuperAdmin = Depends(require_superadmin), db: Session = Depends(get_db)):
+    _get_client_or_404(db, client_id)
+    return gmail_core.policy_for(db, client_id)
+
+
+@router.put("/clients/{client_id:int}/gmail-policy")
+def update_gmail_policy(client_id: int, policy: gmail_core.Policy, request: Request,
+                       admin: SuperAdmin = Depends(require_superadmin), db: Session = Depends(get_db)):
+    _get_client_or_404(db, client_id)
+    row = db.get(GmailPolicy, client_id) or GmailPolicy(client_id=client_id)
+    row.settings_json = policy.model_dump()
+    db.add(row)
+    _log(db, request, admin, "gmail.policy", client_id, "Updated Gmail policy")
+    db.commit()
+    return policy
 
 
 @router.put("/clients/{client_id:int}")

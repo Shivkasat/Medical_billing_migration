@@ -1,5 +1,7 @@
 # Cloud SaaS documents
 
+- [Gmail integration](GMAIL_INTEGRATION.md) covers cloud and Windows OAuth, email policy, sending and deployment.
+
 Moved from the repo root (docs step, 24 Nov 2026). Content unchanged.
 
 | Folder / file | What |

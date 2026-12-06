@@ -59,6 +59,8 @@ class NotificationLog(Base, TenantMixin):
     idempotency_key     = Column(String(160))
     created_at          = Column(DateTime(timezone=True), default=_now, index=True)
     sent_at             = Column(DateTime(timezone=True))
+    next_attempt_at     = Column(DateTime(timezone=True))        # queued Gmail invoices
+    gmail_source        = Column(String(12))                     # manual | automatic
     delivered_at        = Column(DateTime(timezone=True))
     updated_at          = Column(DateTime(timezone=True), default=_now, onupdate=_now)
 

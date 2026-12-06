@@ -10,8 +10,10 @@ import hmac
 import time
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
+from urllib.parse import parse_qs, urlsplit
 
 import pytest
+from cryptography.fernet import Fernet
 
 from app.core import email_provider as ep
 from app.core import reminders as rem
@@ -20,6 +22,7 @@ from app.core.outstanding import outstanding_by_phone
 from app.core.tenancy import TenantScope
 from app.database import SessionLocal
 from app.models.business import Sale, SaleItem, SalePayment
+from app.models.gmail import GmailConnection
 from app.models.notifications import (
     CustomerContact, NotificationLog, ReminderCampaign, ReminderRecipient, ReminderRule, ReminderSettings,
 )
@@ -128,6 +131,80 @@ def test_send_invoice_email_attaches_pdf_and_logs(client, db, make_tenant, mail)
     assert "600.00" in msg.html                                   # outstanding on the bill
     log = db.query(NotificationLog).one()
     assert log.status == "sent" and log.provider_message_id == "re_1" and log.kind == "invoice"
+
+
+def test_gmail_authorization_is_tenant_bound_and_queues_invoice_once(client, db, make_tenant, mail, monkeypatch):
+    a, _ = make_tenant()
+    make_tenant("Shop B", "ownerB")
+    sale = _sale(db, a)
+    cipher = Fernet(Fernet.generate_key())
+    cfg = ("web-client", "web-secret", "https://example.test/api/email/gmail/callback", cipher)
+    monkeypatch.setattr(nr.gmail, "oauth_config", lambda: cfg)
+    monkeypatch.setattr(nr.gmail, "exchange", lambda config, code, verifier: ("google-subject", "shop@example.com", "test-refresh-token"))
+    _login(client)
+    begin = client.post("/api/email/gmail/connect")
+    assert begin.status_code == 200
+    params = parse_qs(urlsplit(begin.json()["url"]).query)
+    assert params["code_challenge_method"] == ["S256"] and nr.gmail.SEND_SCOPE in params["scope"][0]
+    callback = {"state": params["state"][0], "code": "code"}
+    _login(client, "ownerB")
+    assert client.get("/api/email/gmail/callback", params=callback).status_code == 400
+    _login(client)
+    assert client.get("/api/email/gmail/callback", params=callback, follow_redirects=False).status_code == 303
+    assert client.get("/api/email/gmail/callback", params=callback).status_code == 400
+    row = db.get(GmailConnection, a.id)
+    assert row.address == "shop@example.com"
+    assert row.refresh_ciphertext != "test-refresh-token" and cipher.decrypt(row.refresh_ciphertext.encode()) == b"test-refresh-token"
+    status = client.get("/api/email/gmail").json()
+    assert status["connected"] and status["daily_limit"] == 400 and "test-refresh-token" not in str(status)
+    path = f"/api/email/send-invoice/{sale.id}"
+    assert client.post(path, json={"to": "customer@example.com"}).json()["status"] == "queued"
+    assert client.post(path, json={"to": "customer@example.com"}).json()["status"] == "skipped"
+    assert db.query(NotificationLog).filter_by(sale_id=sale.id).count() == 1
+    assert not mail.calls
+
+
+def test_gmail_exchange_checks_granted_scope_and_verified_identity(monkeypatch):
+    cfg = ("web-client", "web-secret", "https://example.test/api/email/gmail/callback", Fernet(Fernet.generate_key()))
+    calls = []
+
+    def fake_request(url, **kwargs):
+        calls.append((url, kwargs))
+        if url == nr.gmail.TOKEN_URL:
+            return {"access_token": "test-access", "refresh_token": "test-refresh", "scope": f"openid email {nr.gmail.SEND_SCOPE}"}
+        return {"sub": "account-id", "email": "Owner@Example.com", "email_verified": True}
+
+    monkeypatch.setattr(nr.gmail, "_request", fake_request)
+    assert nr.gmail.exchange(cfg, "authorization-code", "verifier") == ("account-id", "owner@example.com", "test-refresh")
+    assert calls[0][1]["form"]["code_verifier"] == "verifier"
+    assert calls[1] == (nr.gmail.USERINFO_URL, {"bearer": "test-access"})
+
+    monkeypatch.setattr(nr.gmail, "_request", lambda *args, **kwargs: {"access_token": "token", "refresh_token": "refresh", "scope": "email"})
+    with pytest.raises(ep.EmailError, match="offline Gmail sending access"):
+        nr.gmail.exchange(cfg, "authorization-code", "verifier")
+
+
+def test_gmail_automatic_invoice_uses_saved_address_and_respects_opt_out(db, make_tenant, mail, monkeypatch):
+    from app.core import gmail_invoices
+
+    tenant, _ = make_tenant()
+    sale = _sale(db, tenant)
+    monkeypatch.setattr(gmail_invoices, "settings", mail.cfg_)
+    monkeypatch.setattr(nr.gmail, "oauth_config", lambda: object())
+    db.add(GmailConnection(client_id=tenant.id, subject="account-id", address="shop@example.com",
+                           refresh_ciphertext="encrypted", connected_at=NOW, auto_invoice=True))
+    contact = CustomerContact(client_id=tenant.id, phone=sale.customer_phone, email="buyer@example.com", email_opt_out=True)
+    db.add(contact)
+    db.commit()
+    gmail_invoices.queue_automatic_invoice(tenant.id, sale.id)
+    assert db.query(NotificationLog).count() == 0
+    contact.email_opt_out = False
+    db.commit()
+    gmail_invoices.queue_automatic_invoice(tenant.id, sale.id)
+    gmail_invoices.queue_automatic_invoice(tenant.id, sale.id)
+    job = db.query(NotificationLog).one()
+    assert (job.to_address, job.status, job.gmail_source) == ("buyer@example.com", "queued", "automatic")
+    assert not mail.calls
 
 
 def test_invoice_email_invalid_address_does_not_call_provider(client, db, make_tenant, mail):

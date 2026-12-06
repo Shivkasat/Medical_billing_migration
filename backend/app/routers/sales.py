@@ -15,7 +15,7 @@ import json
 from datetime import date
 from typing import Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
 from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
@@ -24,6 +24,7 @@ from app.core.billing import _now, _sale, _sitem, _spay, generate_invoice_no, ro
 from app.core.body import lenient_json
 from app.core.date_filter import filter_sales_by_bounds, sale_date_bounds
 from app.core.deps import ClientContext, get_tenant, require_client, require_permission
+from app.core.gmail_invoices import queue_automatic_invoice
 from app.core.shop import get_shop_info
 from app.core.tenancy import TenantScope
 from app.database import get_db
@@ -51,6 +52,7 @@ def new_invoice_no(
 @router.post("/sales")
 def create_sale(
     request: Request,
+    background_tasks: BackgroundTasks,
     data=Depends(lenient_json),
     ctx: ClientContext = Depends(require_permission("billing.create")),
     t: TenantScope = Depends(get_tenant),
@@ -199,6 +201,7 @@ def create_sale(
             bs.change(db, t.client_id, li["product"], branch.id, -li["quantity"])
 
         db.commit()
+        background_tasks.add_task(queue_automatic_invoice, t.client_id, sale.id)
         return {"success": True, "sale_id": sale.id, "invoice_no": sale.invoice_no}
     except HTTPException:
         db.rollback()   # Flask rolled back only in its blanket except; here the K4 lock must be released on 4xx too

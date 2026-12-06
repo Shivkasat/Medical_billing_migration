@@ -30,6 +30,7 @@ import time
 import urllib.error
 import urllib.request
 import webbrowser
+from urllib.parse import urlsplit
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Optional
@@ -125,6 +126,17 @@ def wait_for_health(base_url: str, *, timeout: float = DEFAULT_TIMEOUT, interval
 
 # ── opening the app ───────────────────────────────────────────────────────────
 
+class GoogleConsentBrowser:
+    def open_google_consent(self, url: str) -> bool:
+        try:
+            target = urlsplit(url)
+        except (TypeError, ValueError):
+            return False
+        if (target.scheme, target.netloc, target.path) != ("https", "accounts.google.com", "/o/oauth2/v2/auth"):
+            return False
+        return open_in_browser(url)
+
+
 def open_in_webview(url: str, title: str = WINDOW_TITLE, storage_dir: Optional[Path] = None) -> None:
     """Edge WebView2 window through pywebview. Blocks until the window is closed. Raises when WebView2 / pywebview
     is not usable (the caller then falls back to the browser). WINDOWS: NOT RUN in the sandbox."""
@@ -133,7 +145,7 @@ def open_in_webview(url: str, title: str = WINDOW_TITLE, storage_dir: Optional[P
     storage_dir = storage_dir or user_data_dir() / "webview"      # per-user profile folder: keeps the login across launches
     storage_dir.mkdir(parents=True, exist_ok=True)
     webview.settings["ALLOW_DOWNLOADS"] = True                    # invoice PDFs / exports
-    webview.create_window(title, url, width=1280, height=800, min_size=(960, 600))
+    webview.create_window(title, url, width=1280, height=800, min_size=(960, 600), js_api=GoogleConsentBrowser())
     # edgechromium only: never fall back to the old Internet Explorer engine
     webview.start(gui="edgechromium", private_mode=False, storage_path=str(storage_dir))
 

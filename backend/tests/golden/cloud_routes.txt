@@ -143,6 +143,11 @@ GET /api/categories -> app.routers.categories.list_categories
 POST /api/categories -> app.routers.categories.create_category
 PUT /api/categories/{cid:int} -> app.routers.categories.rename_category
 DELETE /api/categories/{cid:int} -> app.routers.categories.delete_category
+GET /api/email/gmail -> app.routers.notifications.gmail_status
+PUT /api/email/gmail/automatic-invoices -> app.routers.notifications.gmail_automatic_invoices
+POST /api/email/gmail/connect -> app.routers.notifications.gmail_connect
+GET /api/email/gmail/callback -> app.routers.notifications.gmail_callback
+POST /api/email/gmail/disconnect -> app.routers.notifications.gmail_disconnect
 GET /api/email/config -> app.routers.notifications.email_config
 POST /api/email/config/validate -> app.routers.notifications.email_validate
 GET /api/email/contact -> app.routers.notifications.get_contact
@@ -241,6 +246,8 @@ GET /api/superadmin/clients -> app.routers.superadmin.client_list
 GET /api/superadmin/clients/new -> app.routers.superadmin.new_client_form
 POST /api/superadmin/clients -> app.routers.superadmin.create_client
 GET /api/superadmin/clients/{client_id:int} -> app.routers.superadmin.client_detail
+GET /api/superadmin/clients/{client_id:int}/gmail-policy -> app.routers.superadmin.gmail_policy
+PUT /api/superadmin/clients/{client_id:int}/gmail-policy -> app.routers.superadmin.update_gmail_policy
 PUT /api/superadmin/clients/{client_id:int} -> app.routers.superadmin.edit_client
 POST /api/superadmin/clients/{client_id:int}/reset-password -> app.routers.superadmin.reset_client_password
 POST /api/superadmin/clients/{client_id:int}/change-plan -> app.routers.superadmin.change_client_plan

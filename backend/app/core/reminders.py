@@ -30,6 +30,7 @@ from sqlalchemy.orm import Session
 
 from app.config import settings
 from app.core import email_provider as ep
+from app.core import gmail
 from app.core import email_render as er
 from app.core import whatsapp as wa
 from app.core.outstanding import CustomerOutstanding, outstanding_by_phone
@@ -349,6 +350,9 @@ def retry_recipient(t: TenantScope, r: ReminderRecipient) -> None:
     c = t.query(ReminderCampaign).filter_by(id=r.campaign_id).first()
     if c is None or c.status == "cancelled":
         raise CampaignError("This campaign was cancelled.", 409)
+    log = t.query(NotificationLog).filter_by(id=r.log_id).first() if r.log_id else None
+    if log and gmail.unresolved_submission(t.db, t.client_id, log.idempotency_key):
+        raise CampaignError("A prior Gmail attempt may have been submitted. Check Gmail Sent before sending another message.", 409)
     r.status, r.attempts, r.send_round, r.next_attempt_at, r.error, r.skip_reason = "pending", 0, (r.send_round or 0) + 1, None, None, None
     if c.status in ("completed", "processing"):
         c.status, c.completed_at = "queued", None
@@ -373,6 +377,7 @@ class _Plan:
     campaign_id: int = 0
     attempts: int = 0
     total: float = 0.0
+    email_source: str = "bulk"
 
 
 def _attachments(t: TenantScope, cust: CustomerOutstanding, shop: dict) -> list[ep.Attachment]:
@@ -415,6 +420,7 @@ def _plan(db: Session, rid: int, now: datetime) -> _Plan | None:
     if ct and ct.email_opt_out:
         return skip("opted_out")
     if c.kind == "automation":
+        p.email_source = "automatic"
         if in_quiet_hours(rs, now):
             p.outcome, p.wait_until = "wait", quiet_end_utc(rs, now)
             return p
@@ -524,8 +530,9 @@ def _process_one(rid: int, session_factory, now: datetime, sleep) -> None:
     status, reason, mid, transient = "failed", None, None, False
     if plan.outcome == "send_email":
         try:
-            mid = ep.send(ep.OutgoingEmail(to=plan.to, subject=plan.subject, html=plan.html, text=plan.text,
-                                           attachments=plan.attachments or [], headers=plan.headers or {}, idempotency_key=plan.key))
+            mid = gmail.send_for_tenant(client_id, ep.OutgoingEmail(to=plan.to, subject=plan.subject, html=plan.html, text=plan.text,
+                                           attachments=plan.attachments or [], headers=plan.headers or {}, idempotency_key=plan.key),
+                                        session_factory, category="reminder", source=plan.email_source)
             status = "sent"
         except ep.EmailSkipped as e:
             status, reason = "skipped", e.reason

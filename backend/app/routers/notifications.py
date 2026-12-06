@@ -21,6 +21,7 @@ the request only writes rows; `python -m app.worker` sends them (core/reminders.
 """
 import json
 import logging
+import secrets
 import uuid
 from datetime import date, datetime, timedelta, timezone
 from html import escape
@@ -29,7 +30,7 @@ from urllib.parse import parse_qs
 from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
-from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -37,6 +38,8 @@ from sqlalchemy.orm import Session
 from app.config import settings
 from app.core import email_provider as ep
 from app.core import email_render as er
+from app.core import gmail
+from app.core.gmail_invoices import paid_total, queue_invoice
 from app.core import reminders as rem
 from app.core.audit import log_tenant_action
 from app.core.branches import can_access_branch
@@ -45,14 +48,26 @@ from app.core.deps import ClientContext, get_tenant, require_permission
 from app.core.outstanding import CustomerOutstanding, PendingInvoice
 from app.core.ratelimit import limiter
 from app.core.tenancy import TenantScope
-from app.database import get_db
-from app.models.business import Sale, SalePayment
+from app.database import SessionLocal, get_db
+from app.models.business import Sale
+from app.models.gmail import GmailAuthorization, GmailConnection
+from app.models.tenant import AuditLog, TenantUser
 from app.models.notifications import (
     CustomerContact, NotificationLog, ReminderCampaign, ReminderRecipient, ReminderRule, ReminderSettings,
 )
 
 logger = logging.getLogger("billing.notifications")
 router = APIRouter(prefix="/api", tags=["notifications"])
+
+
+class _GmailOAuthAccessFilter(logging.Filter):
+    def filter(self, record):
+        # Uvicorn includes the query string in its access record, including Google's authorization code.
+        return not any(isinstance(value, str) and value.startswith("/api/email/gmail/callback")
+                       for value in record.args) if isinstance(record.args, tuple) else True
+
+
+logging.getLogger("uvicorn.access").addFilter(_GmailOAuthAccessFilter())
 
 _GENERIC = "Something went wrong. Please try again."
 MODE_TEXT = {
@@ -120,19 +135,164 @@ def _log_view(l: NotificationLog) -> dict:
             "delivered_at": _iso(l.delivered_at)}
 
 
-def _paid_total(t: TenantScope, sale: Sale) -> float:
-    s = t.db.query(func.coalesce(func.sum(SalePayment.amount), 0)).filter(SalePayment.client_id == t.client_id, SalePayment.sale_id == sale.id).scalar()
-    return round(max(float(s or 0), float(sale.amount_paid or 0)), 2)
-
-
 def _page(q, page: int, size: int):
     total = q.count()
     return total, q.offset((page - 1) * size).limit(size).all()
 
 
 # ═══ EMAIL: config / contacts ═══════════════════════════════════════════════════════════════
+@router.get("/email/gmail")
+def gmail_status(request: Request, ctx: ClientContext = Depends(require_permission("notifications.view")), db: Session = Depends(get_db)):
+    available = gmail.oauth_config() is not None
+    account = db.get(GmailConnection, ctx.client.id) if available else None
+    used, first = gmail.usage(db, account.subject, gmail.utcnow()) if account else (0, None)
+    policy = gmail.policy_for(db, ctx.client.id)
+    daily_limit = min(gmail.daily_limit(), policy.daily_limit or gmail.daily_limit())
+    monthly_used, _ = gmail.usage(db, account.subject, gmail.utcnow(), cutoff=gmail.utcnow().replace(day=1, hour=0, minute=0, second=0, microsecond=0)) if account else (0, None)
+    return {"success": True, "available": available, "connected": bool(account and account.refresh_ciphertext),
+            "can_connect_here": not settings.is_desktop or _gmail_local(request), "desktop": settings.is_desktop,
+            "address": account.address if account else None, "connected_at": _iso(account.connected_at) if account else None,
+            "daily_limit": daily_limit, "used": used, "remaining": max(0, daily_limit - used),
+            "policy_enabled": policy.enabled, "monthly_used": monthly_used, "monthly_limit": policy.monthly_limit,
+            "auto_invoice": bool(account and account.auto_invoice), "allow_auto_invoice": policy.enabled and policy.automatic and policy.invoice,
+            "next_slot_at": _iso(gmail.utc(first) + timedelta(days=1)) if first and used >= daily_limit else None}
+
+
+def _gmail_local(request):
+    return request.client and request.client.host in ("127.0.0.1", "::1")
+
+
+@router.put("/email/gmail/automatic-invoices")
+def gmail_automatic_invoices(request: Request, data: Any = Depends(lenient_json),
+                             ctx: ClientContext = Depends(require_permission("notifications.manage")), db: Session = Depends(get_db)):
+    enabled = _body(data).get("enabled")
+    if not isinstance(enabled, bool):
+        raise HTTPException(status_code=400, detail="Choose whether to send invoices automatically.")
+    account = db.get(GmailConnection, ctx.client.id)
+    policy = gmail.policy_for(db, ctx.client.id)
+    if not account or (enabled and not (policy.enabled and policy.automatic and policy.invoice and account.refresh_ciphertext)):
+        raise HTTPException(status_code=409, detail="Connect Gmail and enable automatic invoice sending in the email policy first.")
+    account.auto_invoice = enabled
+    log_tenant_action(db, ctx, request, "gmail.auto_invoice", "Enabled automatic invoice email" if enabled else "Disabled automatic invoice email")
+    db.commit()
+    return {"success": True, "auto_invoice": enabled}
+
+
+def _gmail_save(db, client_id, config, code, verifier):
+    subject, address, refresh = gmail.exchange(config, code, verifier)
+    account = db.get(GmailConnection, client_id) or GmailConnection(client_id=client_id)
+    account.subject, account.address, account.connected_at = subject, address, gmail.utcnow()
+    account.refresh_ciphertext = config[3].encrypt(refresh.encode()).decode()
+    db.add(account)
+
+
+def _gmail_desktop_connect(ctx, state, verifier):
+    from app.core.gmail_desktop import start_listener
+
+    user_id, client_id = ctx.user.id, ctx.client.id
+
+    def complete(code, port):
+        config = gmail.oauth_config(port)
+        if not config:
+            return False
+        with SessionLocal() as db:
+            user = db.get(TenantUser, user_id)
+            if not user or user.client_id != client_id or user.status != "active" or not user.has_permission("notifications.manage"):
+                return False
+            try:
+                _gmail_save(db, client_id, config, code, verifier)
+                db.add(AuditLog(client_id=client_id, user_id=user_id, user_label=user.name, action="gmail.connect",
+                                details="Connected Gmail for email sending", ip_address="127.0.0.1"))
+                db.commit()
+            except (ep.EmailError, OSError, IntegrityError):
+                return False
+        return True
+
+    try:
+        port = start_listener(state, complete)
+    except (RuntimeError, OSError) as exc:
+        raise HTTPException(status_code=409, detail="A Gmail connection is already starting or the loopback listener could not start.") from exc
+    return gmail.authorization_url(gmail.oauth_config(port), state, verifier)
+
+
+@router.post("/email/gmail/connect")
+@limiter.limit("12 per hour")
+def gmail_connect(request: Request, ctx: ClientContext = Depends(require_permission("notifications.manage")), db: Session = Depends(get_db)):
+    config = gmail.oauth_config()
+    if not config:
+        raise HTTPException(status_code=503, detail="Gmail connection is unavailable on this installation.")
+    if not gmail.policy_for(db, ctx.client.id).enabled:
+        raise HTTPException(status_code=403, detail="Gmail is disabled for this pharmacy.")
+    state, verifier = secrets.token_urlsafe(32), secrets.token_urlsafe(64)
+    if settings.is_desktop:
+        if not _gmail_local(request):
+            raise HTTPException(status_code=403, detail="Connect Gmail on the computer running the Medverse service.")
+        url = _gmail_desktop_connect(ctx, state, verifier)
+        return JSONResponse({"success": True, "url": url}, headers={"Cache-Control": "no-store"})
+    now = gmail.utcnow()
+    db.query(GmailAuthorization).filter(GmailAuthorization.expires_at <= now).delete(synchronize_session=False)
+    db.add(GmailAuthorization(state_hash=gmail.digest(state), client_id=ctx.client.id, user_id=ctx.user.id,
+                              verifier_ciphertext=config[3].encrypt(verifier.encode()).decode(), expires_at=now + timedelta(minutes=10)))
+    db.commit()
+    return JSONResponse({"success": True, "url": gmail.authorization_url(config, state, verifier)}, headers={"Cache-Control": "no-store"})
+
+
+@router.get("/email/gmail/callback")
+@limiter.limit("24 per hour")
+def gmail_callback(request: Request, state: str = Query(max_length=128), code: str | None = Query(None, max_length=2048),
+                   ctx: ClientContext = Depends(require_permission("notifications.manage")), db: Session = Depends(get_db)):
+    config = gmail.oauth_config()
+    pending = db.query(GmailAuthorization).filter_by(state_hash=gmail.digest(state), client_id=ctx.client.id, user_id=ctx.user.id).with_for_update().first()
+    if settings.is_desktop or not config or pending is None or gmail.utc(pending.expires_at) <= gmail.utcnow():
+        raise HTTPException(status_code=400, detail="Gmail authorization expired. Start again from Email configuration.")
+    encrypted = pending.verifier_ciphertext
+    db.delete(pending)
+    db.commit()
+    result = "cancelled"
+    if code:
+        try:
+            _gmail_save(db, ctx.client.id, config, code, gmail.decrypt(config, encrypted))
+        except ep.EmailError:
+            result = "failed"
+        else:
+            log_tenant_action(db, ctx, request, "gmail.connect", "Connected Gmail for email sending")
+            db.commit()
+            result = "connected"
+    return RedirectResponse("/reminders?gmail=" + result, status_code=303,
+                            headers={"Referrer-Policy": "no-referrer", "Cache-Control": "no-store"})
+
+
+@router.post("/email/gmail/disconnect")
+def gmail_disconnect(request: Request, ctx: ClientContext = Depends(require_permission("notifications.manage")), db: Session = Depends(get_db)):
+    config = gmail.oauth_config()
+    account = db.get(GmailConnection, ctx.client.id)
+    encrypted = account.refresh_ciphertext if account else None
+    if account:
+        account.refresh_ciphertext = None
+        db.query(GmailAuthorization).filter_by(client_id=ctx.client.id).delete()
+        log_tenant_action(db, ctx, request, "gmail.disconnect", "Disconnected Gmail from email sending")
+        shared = db.query(GmailConnection).filter(GmailConnection.subject == account.subject,
+            GmailConnection.client_id != ctx.client.id, GmailConnection.refresh_ciphertext.is_not(None)).first() is not None
+        db.commit()
+    revoked = False
+    if config and encrypted and not shared:
+        try:
+            gmail._request(gmail.REVOKE_URL, form={"token": gmail.decrypt(config, encrypted)}, empty=True)
+            revoked = True
+        except ep.EmailError:
+            pass
+    return {"success": True, "revoked": revoked}
+
+
 @router.get("/email/config")
-def email_config(ctx: ClientContext = Depends(require_permission("notifications.view"))):
+def email_config(ctx: ClientContext = Depends(require_permission("notifications.view")), db: Session = Depends(get_db)):
+    if gmail.selected(db, ctx.client.id):
+        account = db.get(GmailConnection, ctx.client.id)
+        ready = bool(gmail.oauth_config() and account.refresh_ciphertext and settings.email_enabled and not settings.email_dry_run)
+        return {"success": True, "mode": "live" if ready else "off", "enabled": settings.email_enabled,
+                "configured": ready, "from_address": account.address, "from_name": "Gmail", "reply_to": None,
+                "mode_text": "Gmail sends through your connected account." if ready else "Gmail needs to be reconnected or enabled.",
+                "webhook_ready": False, "unsubscribe_ready": bool(settings.public_base_url)}
     m = ep.mode()
     return {"success": True, "mode": m, "mode_text": MODE_TEXT[m], "enabled": settings.email_enabled, "configured": ep.is_configured(),
             "from_address": settings.email_from_address, "from_name": settings.email_from_name, "reply_to": settings.email_reply_to,
@@ -156,6 +316,10 @@ def email_validate(request: Request, data: Any = Depends(lenient_json), ctx: Cli
             {"name": "RESEND_WEBHOOK_SECRET set (delivery tracking)", "ok": bool(settings.resend_webhook_secret)},
             {"name": "PUBLIC_BASE_URL set (unsubscribe link)", "ok": bool(settings.public_base_url)},
         ]
+    if gmail.selected(db, t.client_id):
+        account = db.get(GmailConnection, t.client_id)
+        checks = [{"name": "Gmail connection", "ok": bool(account.refresh_ciphertext and gmail.oauth_config())},
+                  {"name": "Email sending enabled", "ok": settings.email_enabled and not settings.email_dry_run}]
     result = {"success": True, "checks": checks, "mode": ep.mode(), "test": None}
     to = ep.normalize_email(d.get("to")) if d.get("to") else None
     if d.get("to") and not to:
@@ -167,9 +331,9 @@ def email_validate(request: Request, data: Any = Depends(lenient_json), ctx: Cli
                        idempotency_key=f"test:{uuid.uuid4().hex}")
         db.commit()
         log_id = log.id
-        status, reason, mid = _send_and_classify(ep.OutgoingEmail(to=to, subject=subject, html=html, text=text, idempotency_key=f"test:{log_id}:{uuid.uuid4().hex[:8]}"))
+        status, reason, mid = _send_and_classify(t.client_id, ep.OutgoingEmail(to=to, subject=subject, html=html, text=text, idempotency_key=f"test:{log_id}:{uuid.uuid4().hex[:8]}"))
         _finish_log(db, log_id, status, reason, mid)
-        result["test"] = {"sent": status == "sent", "status": status, "message": reason or "Accepted by the email provider (delivery is confirmed later by the webhook)."}
+        result["test"] = {"sent": status == "sent", "status": status, "message": reason or "Accepted by the email provider. Check the recipient's inbox to confirm delivery."}
     return result
 
 
@@ -209,10 +373,10 @@ def save_contact(request: Request, data: Any = Depends(lenient_json), ctx: Clien
 
 
 # ═══ EMAIL: invoice ═════════════════════════════════════════════════════════════════════════
-def _send_and_classify(msg: ep.OutgoingEmail):
+def _send_and_classify(client_id: int, msg: ep.OutgoingEmail):
     """(status, reason, provider_id) - status is sent | skipped | failed. NO database session is open while this runs."""
     try:
-        return "sent", None, ep.send(msg)
+        return "sent", None, gmail.send_for_tenant(client_id, msg)
     except ep.EmailSkipped as e:
         return "skipped", e.message, None
     except ep.EmailError as e:
@@ -233,9 +397,23 @@ def _invoice_result(sent: bool, status: str, reason: str, message: str, log_id=N
 
 def _deliver_invoice(db: Session, t: TenantScope, sale: Sale, to: str, retry_of: NotificationLog | None = None) -> dict:
     m = ep.mode()
-    if m == "off":
+    use_gmail = gmail.selected(db, t.client_id)
+    if use_gmail:
+        if retry_of and not (retry_of.idempotency_key or "").startswith("gmail-inv:"):
+            return _invoice_result(False, "skipped", "provider_changed", "This email was attempted with another provider. Check the delivery history before resending.")
+        log = queue_invoice(t, sale, to, previous=retry_of)
+        key = log.idempotency_key
+        try:
+            db.commit()
+        except IntegrityError:
+            db.rollback()
+            if t.query(NotificationLog).filter_by(idempotency_key=key).first():
+                return _invoice_result(False, "skipped", "already_requested", "This invoice already has an email request. Check email history.")
+            raise
+        return _invoice_result(False, "queued", "queued", "Invoice email queued. Check email history for its status.", log.id, to)
+    if m == "off" and not use_gmail:
         return _invoice_result(False, "skipped", "email_off", MODE_TEXT["off"])
-    if not ep.is_configured():
+    if not use_gmail and not ep.is_configured():
         return _invoice_result(False, "skipped", "not_configured", ep.not_configured_message())
     recent = (t.query(NotificationLog).filter(NotificationLog.kind == "invoice", NotificationLog.sale_id == sale.id, NotificationLog.to_address == to,
                                               NotificationLog.status.in_(("sending", "sent", "delivered")),
@@ -244,7 +422,7 @@ def _deliver_invoice(db: Session, t: TenantScope, sale: Sale, to: str, retry_of:
         return _invoice_result(False, "skipped", "already_sent", "This bill was just emailed to that address.", recent.id, to)
     try:
         shop = rem.shop_for_email(t)
-        paid = _paid_total(t, sale)
+        paid = paid_total(t, sale)
         items = list(sale.items)
         pdf = er.build_invoice_pdf(shop, sale, items, paid)
         subject, html, text = er.render_invoice_email(shop, sale, items, paid, True)
@@ -258,11 +436,11 @@ def _deliver_invoice(db: Session, t: TenantScope, sale: Sale, to: str, retry_of:
     log.attempts = (log.attempts or 0) + 1
     db.commit()                                                        # no transaction stays open during the provider call
     log_id = log.id
-    status, reason, mid = _send_and_classify(ep.OutgoingEmail(to=to, subject=subject, html=html, text=text,
+    status, reason, mid = _send_and_classify(t.client_id, ep.OutgoingEmail(to=to, subject=subject, html=html, text=text,
                                                               attachments=[ep.Attachment(f"{sale.invoice_no}.pdf", pdf)], idempotency_key=key))
     _finish_log(db, log_id, status, reason, mid)
     if status == "sent":
-        return _invoice_result(True, "sent", "sent", "Invoice emailed (accepted by the email provider; delivery is confirmed separately).", log_id, to)
+        return _invoice_result(True, "sent", "sent", "Invoice submitted to the email provider. This does not confirm delivery.", log_id, to)
     return _invoice_result(False, status, "send_failed" if status == "failed" else "skipped",
                            reason or "Email was not sent.", log_id, to)
 
@@ -275,9 +453,13 @@ def invoice_context(sale_id: int, ctx: ClientContext = Depends(require_permissio
     ct = t.query(CustomerContact).filter_by(phone=sale.customer_phone).first() if sale.customer_phone else None
     logs = t.query(NotificationLog).filter_by(sale_id=sale.id, kind="invoice").order_by(NotificationLog.id.desc()).limit(5).all()
     m = ep.mode()
+    mode_text = MODE_TEXT[m]
+    if gmail.selected(t.db, t.client_id):
+        gmail_cfg = email_config(ctx, t.db)
+        m, mode_text = gmail_cfg["mode"], gmail_cfg["mode_text"]
     return {"success": True, "default_email": ct.email if ct and ct.email else "", "default_email_valid": bool(ct and ep.normalize_email(ct.email)),
             "customer_phone": sale.customer_phone, "can_save_to_customer": bool(sale.customer_phone) and ctx.user.has_permission("customer.edit"),
-            "mode": m, "mode_text": MODE_TEXT[m], "history": [_log_view(l) for l in logs], "refund": float(sale.grand_total or 0) <= 0}
+            "mode": m, "mode_text": mode_text, "history": [_log_view(l) for l in logs], "refund": float(sale.grand_total or 0) <= 0}
 
 
 @router.post("/email/send-invoice/{sale_id:int}")
@@ -317,8 +499,10 @@ def retry_notification(log_id: int, request: Request, ctx: ClientContext = Depen
     if log.status != "failed":
         raise HTTPException(status_code=409, detail="Only failed emails can be retried.")
     sale = t.query(Sale).filter_by(id=log.sale_id).first()
-    if not sale or not log.to_address:
+    if not sale or not can_access_branch(db, ctx, sale.branch_id) or not log.to_address:
         raise HTTPException(status_code=404, detail="Invoice not found.")
+    if gmail.unresolved_submission(db, t.client_id, log.idempotency_key):
+        raise HTTPException(status_code=409, detail="A previous Gmail attempt may have been submitted. Check Gmail Sent before resending.")
     return _deliver_invoice(db, t, sale, log.to_address, retry_of=log)
 
 

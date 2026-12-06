@@ -82,10 +82,59 @@ function Dashboard() {
   const toast = useToast();
   const sum = useQuery({ queryKey: ["reminders", "summary"], queryFn: () => api.get<Summary>("/api/reminders/summary"), refetchInterval: 15000 });
   const cfg = useQuery({ queryKey: ["reminders", "email-config"], queryFn: () => api.get<Cfg>("/api/email/config") });
+  const gmail = useQuery({ queryKey: ["reminders", "gmail"], queryFn: () => api.get<{
+    available: boolean; connected: boolean; address: string | null; connected_at: string | null; desktop: boolean; can_connect_here: boolean;
+    daily_limit: number; used: number; remaining: number; next_slot_at: string | null;
+    policy_enabled: boolean; monthly_used: number; monthly_limit: number | null;
+    auto_invoice: boolean; allow_auto_invoice: boolean;
+  }>("/api/email/gmail"), refetchInterval: 15000 });
+  const [gmailBusy, setGmailBusy] = useState(false);
   useToastOnError(sum);
   const [to, setTo] = useState("");
   const [testing, setTesting] = useState(false);
   const d = sum.data;
+
+  async function updateGmail(action: "connect" | "disconnect") {
+    setGmailBusy(true);
+    try {
+      if (action === "connect") {
+        const result = await api.post<{ url: string }>("/api/email/gmail/connect");
+        const url = new URL(result.url);
+        if (url.origin !== "https://accounts.google.com") throw new Error("Invalid Google authorization address.");
+        if (gmail.data?.desktop) {
+          const bridge = (window as Window & { pywebview?: { api?: { open_google_consent?: (url: string) => Promise<boolean> } } }).pywebview;
+          if (bridge) {
+            if (!await bridge.api?.open_google_consent?.(url.href)) throw new Error("The system browser could not be opened.");
+            toast("Finish Google sign-in in your browser, then return to Medverse.", "success");
+          } else {
+            window.location.assign(url.href);
+          }
+        } else {
+          window.location.assign(url.href);
+        }
+      } else {
+        const result = await api.post<{ revoked: boolean }>("/api/email/gmail/disconnect");
+        await Promise.all([gmail.refetch(), cfg.refetch()]);
+        toast(result.revoked ? "Gmail disconnected." : "Gmail disconnected here. Manage any remaining access in your Google account.", "success");
+      }
+    } catch (e) {
+      toast(errorMessage(e), "error");
+    } finally {
+      setGmailBusy(false);
+    }
+  }
+
+  async function setAutomaticInvoices(enabled: boolean) {
+    setGmailBusy(true);
+    try {
+      await api.put("/api/email/gmail/automatic-invoices", { enabled });
+      await gmail.refetch();
+    } catch (e) {
+      toast(errorMessage(e), "error");
+    } finally {
+      setGmailBusy(false);
+    }
+  }
 
   async function test() {
     setTesting(true);
@@ -103,6 +152,32 @@ function Dashboard() {
 
   if (!d) return <Empty text="Loading…" />;
   return (
+    <>
+    {gmail.data?.available && <section className="card mb-3"><div className="card-body">
+      <h5>Email configuration</h5>
+      {!gmail.data.policy_enabled && <p role="status">Gmail is disabled by your administrator.</p>}
+      {new URLSearchParams(window.location.search).get("gmail") === "failed" && <p role="alert">Google connection failed. Try connecting again.</p>}
+      <p>{gmail.data.connected ? `Connected to ${gmail.data.address}` : gmail.data.address ? "Reconnect Gmail to resume sending." : "Connect the pharmacy's Gmail account."}</p>
+      {gmail.data.connected && gmail.data.connected_at && <p className="text-muted">Connected {fmtDT(gmail.data.connected_at)}</p>}
+      {gmail.data.address && <p>{gmail.data.used} of {gmail.data.daily_limit} used in the last 24 hours. {gmail.data.remaining} remaining.</p>}
+      {gmail.data.address && <p>{gmail.data.monthly_used} used this month{gmail.data.monthly_limit ? ` of ${gmail.data.monthly_limit}` : ""}.</p>}
+      {gmail.data.used >= gmail.data.daily_limit * 0.8 && <p role="status" className="text-warning-emphasis">
+        {gmail.data.remaining === 0 ? "Sending limit reached." : gmail.data.used >= gmail.data.daily_limit * 0.9 ? "At least 90% of your sending allowance is used." : "At least 80% of your sending allowance is used."}
+        {gmail.data.next_slot_at && ` Next slot ${fmtDT(gmail.data.next_slot_at)}.`}
+      </p>}
+      {!gmail.data.can_connect_here && <p>Open Medverse on the LAN host computer to connect or reconnect Gmail.</p>}
+      {can("notifications.manage") && <div className="d-flex gap-2">
+        <button type="button" className="btn btn-primary" disabled={gmailBusy || !gmail.data.can_connect_here || !gmail.data.policy_enabled} onClick={() => updateGmail("connect")}>
+          {gmail.data.address ? "Reconnect Gmail" : "Connect Gmail"}
+        </button>
+        {gmail.data.connected && <button type="button" className="btn btn-outline-danger" disabled={gmailBusy} onClick={() => updateGmail("disconnect")}>Disconnect</button>}
+      </div>}
+      {gmail.data.connected && can("notifications.manage") && <label className="form-check mt-3">
+        <input type="checkbox" className="form-check-input" checked={gmail.data.auto_invoice}
+          disabled={gmailBusy || (!gmail.data.allow_auto_invoice && !gmail.data.auto_invoice)} onChange={(e) => setAutomaticInvoices(e.target.checked)} />
+        Automatically email new invoices to saved customer addresses
+      </label>}
+    </div></section>}
     <div>
       <div className={`alert ${d.mode === "live" ? "alert-success" : "alert-warning"} py-2`}>{d.mode_text}</div>
       <div className="row g-2 mb-3">
@@ -153,5 +228,6 @@ function Dashboard() {
         </div>
       </div>
     </div>
+    </>
   );
 }

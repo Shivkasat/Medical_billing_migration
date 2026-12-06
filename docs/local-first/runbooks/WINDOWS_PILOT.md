@@ -1,6 +1,6 @@
 # Medverse Windows desktop pilot runbook
 
-Updated on 5 December 2026. Start here for the Windows desktop pilot, its licence dashboard, build and upgrade steps, recovery, troubleshooting and cloud handoff. The current signed pilot release is **1.0.1**.
+Updated on 5 December 2026. Start here for the Windows desktop pilot, its licence dashboard, build and upgrade steps, recovery, troubleshooting and cloud handoff. The main runbook records the **1.0.1** pilot. The newer **1.0.2 Gmail test build**, its installer and Google configuration are in the [Gmail integration guide](../../cloud-saas/GMAIL_INTEGRATION.md).
 
 For an AI or developer taking over, point them to this file and state the task. The desktop app uses `backend`, `frontend` and `installer`; the separate licence service uses `license-server` and `admin-dashboard`; packaging uses `release` and `updater`. Verify commands against the current checkout. The hosted billing SaaS is a separate deployment.
 

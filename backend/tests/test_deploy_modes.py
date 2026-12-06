@@ -77,10 +77,10 @@ def test_cloud_routes_and_middleware_match_the_pre_s2a_golden_file():
 
 def test_cloud_still_has_the_superadmin_sales_exec_and_storefront_routes(cloud_routes):
     paths = [p for _, p, _ in cloud_routes]
-    assert sum(_under(p, "/api/superadmin") for p in paths) == 51
+    assert sum(_under(p, "/api/superadmin") for p in paths) == 53
     assert sum(_under(p, "/api/sales-exec") for p in paths) == 12
     assert sum(_under(p, "/api/storefront") for p in paths) == 39
-    assert len(cloud_routes) == 264
+    assert len(cloud_routes) == 271
     assert {"MarketingSiteGateway", "CustomSiteGateway"} <= set(middleware_names(_build("cloud")))
 
 
@@ -120,11 +120,11 @@ def test_desktop_routes_are_cloud_minus_cloud_only_features_in_the_same_order(mo
     # S3b: the licence endpoints exist in desktop modes only (never in cloud); everything else must stay cloud minus cloud-only
     desktop = [r for r in desktop_all if not r[1].startswith("/api/license/")]
     assert [r[1] for r in desktop_all if r[1].startswith("/api/license/")] == [
-        "/api/license/status", "/api/license/details", "/api/license/activate", "/api/license/refresh", "/api/license/deactivate"]
+        "/api/license/recover-owner", "/api/license/status", "/api/license/details", "/api/license/activate", "/api/license/refresh", "/api/license/deactivate"]
     expected = [r for r in cloud_routes if not _cloud_only(r[1]) and (r[0], r[1]) != SUPPORT_HANDOFF]
     assert desktop == expected
-    assert len(desktop) == 161 and len(desktop_all) == 166
-    assert len(cloud_routes) - len(desktop) == 103   # 51 superadmin + 12 sales-exec + 39 storefront + 1 support-handoff
+    assert len(desktop) == 166 and len(desktop_all) == 172
+    assert len(cloud_routes) - len(desktop) == 105   # 53 superadmin + 12 sales-exec + 39 storefront + 1 support-handoff
 
 
 @pytest.mark.parametrize("mode", DESKTOP_APP_MODES)

@@ -17,6 +17,7 @@ from app import runtime
 from app.config import settings
 from app.core import reminders
 from app.database import SessionLocal
+from app.core.gmail_invoices import process_gmail_invoices
 
 logger = logging.getLogger("billing.worker")
 INTERVAL_SECONDS = 30
@@ -31,6 +32,7 @@ def run_loop(stop: threading.Event, *, once: bool = False) -> None:
     logger.info("worker started (%s)%s", "single pass" if once else f"every {INTERVAL_SECONDS}s", f" [{settings.deploy_mode}]" if desktop else "")
     while not stop.is_set():
         try:
+            process_gmail_invoices(SessionLocal)
             result = reminders.tick(SessionLocal, sleep=lambda s: stop.wait(s))
             if any(result.values()):
                 logger.info("tick: %s", result)

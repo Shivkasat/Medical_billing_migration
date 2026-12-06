@@ -6,6 +6,7 @@ import { fmtDT } from "../lib/format";
 import { useToastOnError } from "../lib/hooks";
 import SaBranchesCard from "./SaBranchesCard";
 import SaWebsiteCard from "./SaWebsiteCard";
+import SaGmailCard from "./SaGmailCard";
 import { confirmAction, useSaAction } from "./saHooks";
 import { SA_BASE, SA_ROOT, money2, statusBadge, type SaClient, type SaPayment, type SaPlan } from "./saTypes";
 
@@ -260,6 +261,7 @@ export default function SaClientDetailPage() {
       </div>
 
       <SaBranchesCard clientId={client.id} />
+      <SaGmailCard key={client.id} clientId={client.id} />
 
       <SaWebsiteCard clientId={client.id} />
 
