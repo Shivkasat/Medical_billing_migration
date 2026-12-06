@@ -1,0 +1,256 @@
+/* Scoped Invoice Template Styles (Print + Screen Preview) */
+
+.inv-sheet {
+  --inv-primary: #0f4c81;
+  --inv-accent: #0ea5e9;
+  background: #ffffff;
+  color: #1e293b;
+  font-family: "Segoe UI", system-ui, -apple-system, Roboto, Arial, sans-serif;
+  font-size: 13px;
+  line-height: 1.45;
+  margin: 0 auto;
+  padding: 18px 20px;
+  box-sizing: border-box;
+  border-radius: 6px;
+}
+
+.inv-sheet.inv-scale-compact { font-size: 11.5px; }
+.inv-sheet.inv-scale-large { font-size: 14.5px; }
+
+/* Paper widths on screen preview */
+.inv-sheet.inv-paper-A4 { max-width: 780px; }
+.inv-sheet.inv-paper-A5 { max-width: 560px; padding: 14px 16px; }
+.inv-sheet.inv-paper-dot-80 { max-width: 740px; }
+.inv-sheet.inv-paper-dot-a5 { max-width: 560px; padding: 12px 14px; }
+.inv-sheet.inv-paper-thermal-80 { max-width: 310px; padding: 10px 10px; font-size: 12px; }
+.inv-sheet.inv-paper-thermal-58 { max-width: 225px; padding: 8px 6px; font-size: 10.5px; }
+
+/* Header variants */
+.inv-hdr-banner {
+  background: var(--inv-primary);
+  color: #ffffff;
+  padding: 14px 16px;
+  border-radius: 6px;
+  border-bottom: 4px solid var(--inv-accent);
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-bottom: 12px;
+}
+.inv-hdr-banner.inv-tpl-modern-emerald {
+  background: linear-gradient(135deg, var(--inv-primary), var(--inv-accent));
+  border-bottom: none;
+  border-radius: 10px;
+}
+.inv-hdr-banner.inv-tpl-royal-navy {
+  border-bottom: 4px solid var(--inv-accent);
+  border-radius: 4px;
+}
+.inv-hdr-banner.inv-tpl-warm-amber {
+  background: linear-gradient(135deg, var(--inv-primary), var(--inv-accent));
+  border-bottom: 3px solid #78350f;
+}
+
+.inv-hdr-minimal {
+  border-bottom: 2px solid var(--inv-primary);
+  padding-bottom: 10px;
+  margin-bottom: 12px;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.inv-hdr-gst {
+  border: 1.5px solid var(--inv-primary);
+  padding: 10px 12px;
+  margin-bottom: 10px;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  background: #f8fafc;
+}
+
+.inv-logo-img {
+  max-height: 58px;
+  max-width: 110px;
+  object-fit: contain;
+  border-radius: 4px;
+  background: #ffffff;
+  padding: 2px;
+  flex-shrink: 0;
+}
+.inv-shop-photo {
+  max-height: 58px;
+  max-width: 90px;
+  object-fit: cover;
+  border-radius: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.4);
+  flex-shrink: 0;
+}
+
+.inv-meta-box {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 9px 12px;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  background: #f8fafc;
+  margin-bottom: 12px;
+  font-size: 0.94em;
+}
+
+.inv-table {
+  width: 100%;
+  border-collapse: collapse;
+  margin-bottom: 10px;
+}
+.inv-table th {
+  background: var(--inv-primary);
+  color: #ffffff;
+  padding: 6px 7px;
+  font-size: 0.88em;
+  font-weight: 600;
+  border: 1px solid var(--inv-primary);
+}
+.inv-table td {
+  padding: 5px 7px;
+  border: 1px solid #e2e8f0;
+  vertical-align: top;
+}
+.inv-table tbody tr:nth-child(even) {
+  background: #f8fafc;
+}
+
+.inv-tpl-minimal-clean .inv-table th,
+.inv-tpl-gst-tax-pro .inv-table th {
+  background: #f1f5f9;
+  color: #0f172a;
+  border-color: #cbd5e1;
+}
+
+.inv-totals-wrap {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 16px;
+  margin-top: 8px;
+}
+.inv-totals-tbl {
+  min-width: 240px;
+  margin-left: auto;
+  border-collapse: collapse;
+}
+.inv-totals-tbl td {
+  padding: 3px 6px;
+}
+.inv-grand-row td {
+  font-weight: 700;
+  font-size: 1.12em;
+  color: var(--inv-primary);
+  border-top: 2px solid var(--inv-primary);
+  border-bottom: 2px solid var(--inv-primary);
+  padding-top: 5px;
+  padding-bottom: 5px;
+}
+
+.inv-footer-grid {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 14px;
+  margin-top: 14px;
+  padding-top: 10px;
+  border-top: 1px dashed #cbd5e1;
+  font-size: 0.88em;
+}
+
+/* ── Dot-Matrix Styles (80-Col & Pre-Printed) ─────────────────────────────────────────── */
+.inv-sheet.inv-is-dot {
+  font-family: "Courier New", Courier, "Lucida Console", monospace;
+  color: #000000;
+  background: #ffffff;
+  letter-spacing: 0.01em;
+}
+.inv-is-dot .inv-dot-hdr {
+  text-align: center;
+  border-bottom: 2px dashed #000000;
+  padding-bottom: 8px;
+  margin-bottom: 8px;
+}
+.inv-is-dot .inv-dot-meta {
+  display: flex;
+  justify-content: space-between;
+  border-bottom: 1px dashed #000000;
+  padding-bottom: 6px;
+  margin-bottom: 6px;
+  font-size: 0.92em;
+}
+.inv-is-dot .inv-table th {
+  background: #ffffff;
+  color: #000000;
+  border: none;
+  border-top: 1.5px dashed #000000;
+  border-bottom: 1.5px dashed #000000;
+}
+.inv-is-dot .inv-table td {
+  border: none;
+  border-bottom: 1px dotted #999999;
+  background: #ffffff !important;
+}
+.inv-is-dot .inv-grand-row td {
+  color: #000000;
+  border-top: 1.5px dashed #000000;
+  border-bottom: 1.5px dashed #000000;
+}
+
+/* ── Thermal POS Styles (80mm & 58mm) ─────────────────────────────────────────────────── */
+.inv-sheet.inv-is-thermal {
+  font-family: "Courier New", Courier, monospace;
+  color: #000000;
+  background: #ffffff;
+  border: 1px dashed #cbd5e1;
+}
+.inv-is-thermal .inv-th-hdr {
+  text-align: center;
+  border-bottom: 1.5px dashed #000000;
+  padding-bottom: 6px;
+  margin-bottom: 6px;
+}
+.inv-is-thermal .inv-th-meta {
+  font-size: 0.9em;
+  border-bottom: 1px dashed #000000;
+  padding-bottom: 5px;
+  margin-bottom: 5px;
+}
+.inv-is-thermal .inv-table th,
+.inv-is-thermal .inv-table td {
+  border: none;
+  background: #ffffff !important;
+  color: #000000;
+  padding: 2px 2px;
+  font-size: 0.9em;
+}
+.inv-is-thermal .inv-table th {
+  border-bottom: 1px dashed #000000;
+}
+.inv-is-thermal .inv-grand-row td {
+  color: #000000;
+  border-top: 1.5px dashed #000000;
+  border-bottom: 1.5px dashed #000000;
+}
+
+@media print {
+  .inv-sheet {
+    max-width: 100% !important;
+    width: 100% !important;
+    border: none !important;
+    border-radius: 0 !important;
+    padding: 0 !important;
+    box-shadow: none !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+  .inv-sheet.inv-paper-thermal-80 { max-width: 76mm !important; }
+  .inv-sheet.inv-paper-thermal-58 { max-width: 54mm !important; }
+}

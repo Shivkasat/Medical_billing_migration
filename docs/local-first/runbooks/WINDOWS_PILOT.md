@@ -98,6 +98,42 @@ After changing licence server Python code, reload the API even if `/healthz` alr
 
 ## Rebuild the Windows executables
 
+### Build the QR and barcode scanner pilot
+
+The test-signed **1.0.3** installer is `backend/build/pilot-1.0.3-20261206-125727/releases/v1.0.3/Medverse_Setup.exe`. SHA-256 is `bdbb608eee95afade2908efadbb307d057ec6752cfdf281abdccaa4707f8eb12`. SignTool, the signed release manifest, fresh native smoke test and a disposable PostgreSQL upgrade from `0028` to `0029` passed. Physical phone pairing and a live shop upgrade remain manual checks.
+
+Run these commands in PowerShell on the Windows build PC. Set `$version` to an unused version for each later release. The commands assume the existing `backend/build/pgsql-pilot-runtime` and `backend/build/package-local-pilot.ps1`. Those are local build inputs in an ignored directory. For a clean checkout, restore the verified PostgreSQL runtime and the local packaging helper from the build PC or use the release CLI under **Package and sign** below. Keep the pilot signing material outside Git.
+
+```powershell
+Set-Location 'C:\Billing Software Mediverese\Medical_billing_migration'
+$version = '1.0.3'
+
+npm.cmd --prefix frontend ci
+if ($LASTEXITCODE) { throw 'Frontend dependencies failed to install.' }
+npm.cmd --prefix frontend run build:desktop
+if ($LASTEXITCODE) { throw 'Desktop frontend build failed.' }
+
+$pgBin = (Resolve-Path 'backend/build/pgsql-pilot-runtime/bin').Path
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File backend/scripts/build_desktop.ps1 `
+  -Target all -Compiler mingw64 -Jobs 2 -Version $version `
+  -FrontendDist '../frontend/dist-desktop' -PgBin $pgBin -DistRoot "build/dist-$version"
+if ($LASTEXITCODE) { throw 'Native build or smoke test failed.' }
+
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File backend/build/package-local-pilot.ps1 `
+  -Version $version -DistRoot "backend/build/dist-$version" `
+  -Notes 'Mobile QR and barcode scanner pilot.'
+if ($LASTEXITCODE) { throw 'Installer packaging failed.' }
+
+$setup = Get-ChildItem "backend/build/pilot-$version-*/releases/v$version/Medverse_Setup.exe" -File |
+  Sort-Object LastWriteTime -Descending | Select-Object -First 1 -ExpandProperty FullName
+if (!$setup) { throw 'Installer missing.' }
+Get-FileHash -Algorithm SHA256 -LiteralPath $setup
+& 'C:\Program Files (x86)\Windows Kits\10\bin\10.0.19041.0\x64\signtool.exe' verify /pa $setup
+if ($LASTEXITCODE) { throw 'Installer signature verification failed.' }
+```
+
+Keep `$setup` in the same PowerShell session. When ready to upgrade, close the desktop window and run `Start-Process -FilePath $setup -ArgumentList '/UPGRADE' -Wait`. For 1.0.3 the installed desktop service applies the scanner migration `0029`, which follows `0028`. Test mobile pairing and camera scanning with a physical phone after installing. In LAN mode use the LAN HTTPS address and follow the existing LAN certificate workflow on the phone.
+
 The successful toolchain was 64-bit Python 3.12, Node/npm, Nuitka 4.2.2, Nuitka's MinGW GCC 15.2.0, Inno Setup 7.1.1, Windows SDK SignTool, PostgreSQL 16.16 ZIP binaries and `C:\Tools\WinSW-x64.exe`. Use **two compiler jobs** on this laptop. The earlier 12-job run was interrupted when the laptop hung. The successful rebuild reused Nuitka's compiler cache.
 
 The PostgreSQL runtime folder used for packaging was `backend\build\pgsql-pilot-runtime`. It was copied from the checksum-verified EDB ZIP with `bin`, `lib`, `share` and the server and command-line tools licence notices. Confirm `bin\initdb.exe`, `bin\pg_ctl.exe` and `bin\postgres.exe` are executable files. [EDB PostgreSQL binaries](https://www.enterprisedb.com/download-postgresql-binaries)

@@ -187,7 +187,7 @@ def parse_barcode(raw_code: str, format_hint: Optional[str] = None) -> ParsedBar
             reason="Mediverse device pairing QR code.",
         )
 
-    # 3. URLs (check for GS1 Digital Link vs arbitrary website/marketing URL)
+    # 3. URLs (check for GS1 Digital Link or an unrelated URL)
     if lower.startswith(("http://", "https://", "www.")):
         parsed_url = urlparse(raw if "://" in raw else f"https://{raw}")
         parts = [p for p in parsed_url.path.split("/") if p]
@@ -218,7 +218,7 @@ def parse_barcode(raw_code: str, format_hint: Optional[str] = None) -> ParsedBar
             raw=raw,
             classification="url",
             barcode_format=format_hint or "QR_CODE",
-            reason="Website or marketing URL QR code detected. Not a medicine barcode.",
+            reason="QR code links to a URL. Use a medicine barcode instead.",
         )
 
     # 4. GS1 DataMatrix / GS1-128

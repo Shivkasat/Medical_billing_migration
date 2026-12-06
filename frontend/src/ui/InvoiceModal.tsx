@@ -1,6 +1,16 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "../auth/AuthContext";
+import { InvoiceRenderer } from "../invoice/InvoiceRenderer";
+import {
+  DEFAULT_INVOICE_CONFIG,
+  PAPER_OPTIONS,
+  type InvoiceTemplateConfig,
+  type InvoiceTemplateId,
+  type InvoiceTemplateMeta,
+  type PaperSize,
+} from "../invoice/types";
 import { api, errorMessage } from "../lib/api";
 import { fc, fmtDT, waPhone } from "../lib/format";
 import { useToastOnError } from "../lib/hooks";
@@ -25,6 +35,21 @@ export default function InvoiceModal({
   onRepeat: (id: number) => void;
 }) {
   const { can } = useAuth();
+  const navigate = useNavigate();
+  const tplQ = useQuery({
+    queryKey: ["invoice-templates", "config"],
+    queryFn: () => api.get<{ config: InvoiceTemplateConfig; templates: InvoiceTemplateMeta[] }>("/api/invoice-templates/config"),
+  });
+  const [overrideTpl, setOverrideTpl] = useState<InvoiceTemplateId | null>(null);
+  const [overridePaper, setOverridePaper] = useState<PaperSize | null>(null);
+  const activeConfig = useMemo<InvoiceTemplateConfig>(() => {
+    const base = { ...DEFAULT_INVOICE_CONFIG, ...(tplQ.data?.config ?? {}) };
+    return {
+      ...base,
+      ...(overrideTpl ? { template_id: overrideTpl } : {}),
+      ...(overridePaper ? { paper_size: overridePaper } : {}),
+    };
+  }, [tplQ.data, overrideTpl, overridePaper]);
   const queryClient = useQueryClient();
   const q = useQuery({ queryKey: ["sales", "detail", saleId], queryFn: () => api.get<InvoiceData>(`/api/sales/${saleId}`) });
   useToastOnError(q);
@@ -89,6 +114,15 @@ export default function InvoiceModal({
               Print
             </button>
           )}
+          {can("billing.view") && (
+            <a
+              className={`btn btn-outline-secondary${!d ? " disabled" : ""}`}
+              href={d ? `/api/invoice-templates/pdf/${d.sale.id}?template_id=${encodeURIComponent(activeConfig.template_id)}&paper_size=${encodeURIComponent(activeConfig.paper_size)}` : "#"}
+              download
+            >
+              PDF
+            </a>
+          )}
           <button type="button" className="btn btn-success" disabled={!d} onClick={() => d && whatsapp(d)}>
             WhatsApp
           </button>
@@ -121,136 +155,55 @@ export default function InvoiceModal({
     >
       {emailing && d && <EmailInvoiceModal saleId={d.sale.id} hasPhone={!!d.sale.customer_phone} onClose={() => setEmailing(false)} />}
       <div className="modal-body">
+        {d && (
+          <div className="no-print d-flex flex-wrap align-items-center gap-2 mb-2 p-2 rounded bg-light border">
+            <span className="small fw-semibold">Template:</span>
+            <select
+              className="form-select form-select-sm w-auto"
+              value={activeConfig.template_id}
+              onChange={(e) => {
+                const tid = e.target.value as InvoiceTemplateId;
+                setOverrideTpl(tid);
+                const meta = tplQ.data?.templates?.find((t) => t.id === tid);
+                if (meta) setOverridePaper(meta.paper_default);
+              }}
+            >
+              {(tplQ.data?.templates ?? []).map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.name} ({t.category})
+                </option>
+              ))}
+            </select>
+            <select
+              className="form-select form-select-sm w-auto"
+              value={activeConfig.paper_size}
+              onChange={(e) => setOverridePaper(e.target.value as PaperSize)}
+            >
+              {PAPER_OPTIONS.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.label}
+                </option>
+              ))}
+            </select>
+            {can("settings.view") && (
+              <button
+                type="button"
+                className="btn btn-sm btn-outline-primary ms-auto"
+                onClick={() => {
+                  onClose();
+                  navigate("/config?tab=invoice-templates");
+                }}
+              >
+                Customize Templates
+              </button>
+            )}
+          </div>
+        )}
         <div id="printArea">
-          <div className="invoice-box p-3">{d ? <InvoiceBody d={d} /> : <div className="text-muted text-center py-3">{q.isError ? "Could not load the invoice." : "Loading…"}</div>}</div>
+          <div className="invoice-box p-1">{d ? <InvoiceRenderer data={d} config={activeConfig} /> : <div className="text-muted text-center py-3">{q.isError ? "Could not load the invoice." : "Loading…"}</div>}</div>
         </div>
       </div>
     </Modal>
-  );
-}
-
-function InvoiceBody({ d }: { d: InvoiceData }) {
-  const { sale: s, items, payments, shop } = d;
-  const st = s.status || "paid";
-  const discLabel = s.discount_type === "percent" ? `Discount (${s.discount_value}%)` : "Discount";
-  return (
-    <>
-      <div className="text-center mb-3">
-        <h4 className="fw-bold">{shop.name}</h4>
-        <div className="text-muted small">
-          {shop.address} | {shop.phone}
-        </div>
-      </div>
-      <hr />
-      <div className="row mb-2">
-        <div className="col-6">
-          <strong>Invoice:</strong> {s.invoice_no}
-          <span className={`badge badge-${st} ms-2`}>{st.toUpperCase()}</span>
-          <br />
-          <strong>Date:</strong> {fmtDT(s.sale_date)}
-        </div>
-        <div className="col-6 text-end">
-          <strong>Customer:</strong> {s.customer_name || "Walk-in"}
-          <br />
-          <strong>Phone:</strong> {s.customer_phone || "-"}
-          {s.doctor_name && (
-            <>
-              <br />
-              <strong>Doctor:</strong> {s.doctor_name}
-              {s.doctor_reg_no ? ` (Reg. ${s.doctor_reg_no})` : ""}
-            </>
-          )}
-        </div>
-      </div>
-      <table className="table table-sm table-bordered mt-2">
-        <thead className="table-light">
-          <tr>
-            <th>#</th>
-            <th>Product</th>
-            <th className="text-end">GST%</th>
-            <th className="text-end">Qty</th>
-            <th className="text-end">Price</th>
-            <th className="text-end">Total</th>
-          </tr>
-        </thead>
-        <tbody>
-          {items.map((it, i) => (
-            <tr key={it.id}>
-              <td>{i + 1}</td>
-              <td>
-                {it.product_name}
-                {it.imei ? (
-                  <>
-                    <br />
-                    <small>IMEI:{it.imei}</small>
-                  </>
-                ) : null}
-                {it.barcode ? (
-                  <>
-                    <br />
-                    <small>🔲{it.barcode}</small>
-                  </>
-                ) : null}
-              </td>
-              <td className="text-end">{it.item_gst_percent || 0}%</td>
-              <td className="text-end">{it.quantity}</td>
-              <td className="text-end">{fc(it.unit_price)}</td>
-              <td className="text-end">{fc(it.total_price)}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-      <div className="row">
-        <div className="col-md-6 offset-md-6">
-          <table className="table table-sm mb-0">
-            <tbody>
-              <tr>
-                <td>Subtotal</td>
-                <td className="text-end">{fc(s.subtotal)}</td>
-              </tr>
-              <tr>
-                <td>{discLabel}</td>
-                <td className="text-end">-{fc(s.discount)}</td>
-              </tr>
-              <tr>
-                <td>GST ({s.gst_percent}%)</td>
-                <td className="text-end">+{fc(s.gst_amount)}</td>
-              </tr>
-              <tr className="fw-bold fs-5">
-                <td>Grand Total</td>
-                <td className="text-end">{fc(s.grand_total)}</td>
-              </tr>
-              <tr>
-                <td>Payment</td>
-                <td className="text-end">{s.payment_mode}</td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-      </div>
-      {payments.length > 0 && (
-        <>
-          <hr />
-          <div className="fw-semibold mb-1">Payments Received:</div>
-          {payments.map((p) => (
-            <div key={p.id} className="d-flex justify-content-between small">
-              <span>
-                {p.mode} · {p.paid_at}
-              </span>
-              <span>{fc(p.amount)}</span>
-            </div>
-          ))}
-          {d.balance > 0 && (
-            <div className="d-flex justify-content-between fw-bold text-danger mt-1">
-              <span>Balance Due</span>
-              <span>{fc(d.balance)}</span>
-            </div>
-          )}
-        </>
-      )}
-      <hr />
-      <div className="text-center text-muted small">Thank you for shopping with us!</div>
-    </>
   );
 }
 

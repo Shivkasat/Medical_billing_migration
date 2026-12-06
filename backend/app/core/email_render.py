@@ -177,38 +177,22 @@ def render_reminder(shop: dict, customer, tpl: dict, lang: str, unsubscribe_url:
 
 def render_invoice_email(shop: dict, sale, items, paid_total: float, has_pdf: bool = True) -> tuple[str, str, str]:
     """sale / items = ORM rows (read only). Returns (subject, html, text)."""
-    L = LABELS["en"]
-    balance = round(float(sale.grand_total or 0) - float(paid_total or 0), 2)
-    subject = _oneline(f"Invoice {sale.invoice_no} from {shop.get('name') or ''}")[:200]
-    rows = [_tr([L["item"], L["qty"], L["amt"]], head=True)]
-    for it in items:
-        rows.append(_tr([it.product_name, it.quantity, money(it.total_price)]))
-    def line(label, val, bold=False):
-        w = "font-weight:bold;" if bold else ""
-        return f'<tr><td style="padding:3px 8px;{w}">{escape(label)}</td><td align="right" style="padding:3px 8px;{w}">{escape(val)}</td></tr>'
-    totals = (line(L["subtotal"], "₹" + money(sale.subtotal)) + line(L["discount"], "-₹" + money(sale.discount)) +
-              line(f'{L["gst"]} ({float(sale.gst_percent or 0):g}%)', "₹" + money(sale.gst_amount)) +
-              line(L["grand"], "₹" + money(sale.grand_total), True) + line(L["paid"], "₹" + money(paid_total)) +
-              (line(L["balance_due"], "₹" + money(balance), True) if balance > 0.005 else ""))
-    meta = (f'<p style="margin:0 0 10px"><b>{escape(L["invoice"])}:</b> {escape(str(sale.invoice_no))}<br>'
-            f'<b>{escape(L["date"])}:</b> {escape(fmt_date(sale.sale_date))}<br>'
-            f'<b>{escape(L["customer"])}:</b> {escape(str(sale.customer_name or "Walk-in"))}</p>')
-    inner = (meta + f'<div style="overflow-x:auto"><table width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse">{"".join(rows)}</table></div>'
-             f'<table width="100%" cellpadding="0" cellspacing="0" style="margin-top:8px">{totals}</table>'
-             f'<p style="margin:16px 0 0">{escape(L["thanks"])}{" " + escape(L["attached"]) if has_pdf else ""}</p>')
-    html = _shell(shop, inner)
-    text = [f'{shop.get("name") or ""}', contact_line(shop), "", f'{L["invoice"]}: {sale.invoice_no}', f'{L["date"]}: {fmt_date(sale.sale_date)}',
-            f'{L["customer"]}: {sale.customer_name or "Walk-in"}', ""]
-    text += [f"{it.product_name} x{it.quantity} = Rs.{money(it.total_price)}" for it in items]
-    text += ["", f'{L["grand"]}: Rs.{money(sale.grand_total)}', f'{L["paid"]}: Rs.{money(paid_total)}']
-    if balance > 0.005:
-        text.append(f'{L["balance_due"]}: Rs.{money(balance)}')
-    text += ["", L["thanks"]]
-    return subject, html, "\n".join(text)
+    from app.core.invoice_pdf import render_invoice_email_rich
+
+    return render_invoice_email_rich(shop, sale, list(items), paid_total, has_pdf)
 
 
 def _latin(s) -> str:
-    return str(s if s is not None else "").encode("latin-1", "replace").decode("latin-1")   # built-in PDF fonts have no Devanagari / ₹
+    return str(s if s is not None else "").encode("latin-1", "replace").decode("latin-1")
+
+
+def build_invoice_pdf(shop: dict, sale, items, paid_total: float) -> bytes:
+    from app.core.invoice_pdf import build_invoice_pdf_rich
+
+    return build_invoice_pdf_rich(shop, sale, list(items), paid_total)
+
+
+# built-in PDF fonts have no Devanagari / ₹
 
 
 def build_invoice_pdf(shop: dict, sale, items, paid_total: float) -> bytes:

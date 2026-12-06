@@ -113,6 +113,7 @@ _ROUTERS: tuple[tuple[str, bool, str], ...] = (
     ("categories", False, "Category master list — /api/categories"),
     ("scanner", False, "Mobile QR & Barcode Scanner — /api/scanner/*, /ws/scanner/*"),
     ("notifications", False, "Email invoices + payment reminders: /api/email/*, /api/reminders/*, /api/notifications/*"),
+    ("invoice_templates", False, "Invoice templates & print/PDF config (local + cloud) - /api/invoice-templates/*"),
     ("storefront_admin", True, "Website builder (owner) — /api/storefront/admin/*"),
     ("storefront_public", True, "Website builder (public, hostname-resolved) — /api/storefront/public/*"),
     ("storefront_superadmin", True, "Custom-domain activation — /api/superadmin/storefront/*"),

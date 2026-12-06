@@ -24,7 +24,7 @@ export const NAV_TABS: readonly NavTab[] = [
   // Website builder + online orders (routers/storefront_admin.py). Own tab, before Config. Not in the desktop bundle (owner rule D6).
   ...(__MEDVERSE_DESKTOP__ ? [] : [{ to: "/website", label: "Website", perms: ["website.view"] }]),
   // Config = LAST tab (owner's wish). It replaces the old "Suppliers" tab: Manufacturers / Stockists (= suppliers) / Medicines / Customers / Doctors.
-  { to: "/config", label: "Config", perms: ["inventory.view", "supplier.view", "customer.view", "doctor.view", "whatsapp.view"] },
+  { to: "/config", label: "Config", perms: ["inventory.view", "supplier.view", "customer.view", "doctor.view", "whatsapp.view", "settings.view"] },
 ];
 
 export interface NavButton {

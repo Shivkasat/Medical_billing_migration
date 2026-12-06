@@ -123,6 +123,8 @@ def quiet_end_utc(rs: ReminderSettings, now: datetime) -> datetime:
 def shop_for_email(t: TenantScope) -> dict:
     shop = get_shop_info(t)
     shop["logo_url"] = get_setting(t, "shopLogoUrl", "") or ""
+    from app.core.invoice_templates import get_invoice_config
+    shop["invoice_config"] = get_invoice_config(t)
     return shop
 
 

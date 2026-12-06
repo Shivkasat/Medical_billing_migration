@@ -80,7 +80,7 @@ def test_cloud_still_has_the_superadmin_sales_exec_and_storefront_routes(cloud_r
     assert sum(_under(p, "/api/superadmin") for p in paths) == 53
     assert sum(_under(p, "/api/sales-exec") for p in paths) == 12
     assert sum(_under(p, "/api/storefront") for p in paths) == 39
-    assert len(cloud_routes) == 271
+    assert len(cloud_routes) == 291
     assert {"MarketingSiteGateway", "CustomSiteGateway"} <= set(middleware_names(_build("cloud")))
 
 
@@ -123,7 +123,7 @@ def test_desktop_routes_are_cloud_minus_cloud_only_features_in_the_same_order(mo
         "/api/license/recover-owner", "/api/license/status", "/api/license/details", "/api/license/activate", "/api/license/refresh", "/api/license/deactivate"]
     expected = [r for r in cloud_routes if not _cloud_only(r[1]) and (r[0], r[1]) != SUPPORT_HANDOFF]
     assert desktop == expected
-    assert len(desktop) == 166 and len(desktop_all) == 172
+    assert len(desktop) == 186 and len(desktop_all) == 192
     assert len(cloud_routes) - len(desktop) == 105   # 53 superadmin + 12 sales-exec + 39 storefront + 1 support-handoff
 
 
