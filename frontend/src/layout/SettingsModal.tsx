@@ -5,6 +5,7 @@ import { api, errorMessage } from "../lib/api";
 import Field from "../ui/Field";
 import Modal from "../ui/Modal";
 import { useToast } from "../ui/Toast";
+import ScannerSettingsPane from "../pages/ScannerSettingsPane";
 
 // Port of the legacy "Shop Settings" modal (templates/client/index.html: markup L760-L781, open L3279-L3286,
 // save L3288-L3297). Opened from the navbar gear button; GET /api/settings fills the fields every time it opens.
@@ -22,6 +23,7 @@ export default function SettingsModal({ onClose }: { onClose: () => void }) {
   const [address, setAddress] = useState("");
   const [phone, setPhone] = useState("");
   const [saving, setSaving] = useState(false);
+  const [tab, setTab] = useState<"shop" | "scanner">("shop");
 
   useEffect(() => {
     let live = true;
@@ -79,13 +81,14 @@ export default function SettingsModal({ onClose }: { onClose: () => void }) {
   return (
     <Modal
       title="Shop Settings"
+      size={tab === "scanner" ? "lg" : undefined}
       onClose={onClose}
       footer={
         <>
           <button type="button" className="btn btn-secondary" onClick={onClose}>
             Close
           </button>
-          {can("settings.edit") && (
+          {tab === "shop" && can("settings.edit") && (
             <button type="button" className="btn btn-brand" onClick={onSave} disabled={saving}>
               Save
             </button>
@@ -94,6 +97,22 @@ export default function SettingsModal({ onClose }: { onClose: () => void }) {
       }
     >
       <div className="modal-body">
+        <ul className="nav nav-pills nav-fill mb-3">
+          <li className="nav-item">
+            <button type="button" className={`nav-link ${tab === "shop" ? "active" : ""}`} onClick={() => setTab("shop")}>
+              Shop Info &amp; Backup
+            </button>
+          </li>
+          <li className="nav-item">
+            <button type="button" className={`nav-link ${tab === "scanner" ? "active" : ""}`} onClick={() => setTab("scanner")}>
+              Mobile Scanner
+            </button>
+          </li>
+        </ul>
+        {tab === "scanner" ? (
+          <ScannerSettingsPane />
+        ) : (
+          <>
         <Field id="settingShopName" label="Shop Name" wrap="mb-2" value={name} onChange={(e) => setName(e.target.value)} />
         <Field id="settingShopAddress" label="Address" wrap="mb-2" value={address} onChange={(e) => setAddress(e.target.value)} />
         <Field id="settingShopPhone" label="Phone" wrap="mb-3" value={phone} onChange={(e) => setPhone(e.target.value)} />
@@ -123,6 +142,8 @@ export default function SettingsModal({ onClose }: { onClose: () => void }) {
             </>
           )}
         </div>
+          </>
+        )}
       </div>
     </Modal>
   );

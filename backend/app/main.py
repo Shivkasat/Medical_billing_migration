@@ -111,6 +111,7 @@ _ROUTERS: tuple[tuple[str, bool, str], ...] = (
     ("superadmin_branches", True, "D37 — /api/superadmin/clients/{id}/branches*"),
     ("purchase_bills", False, "Stockist ledger — /api/purchase-bills, /stockists, /{id}/payments"),
     ("categories", False, "Category master list — /api/categories"),
+    ("scanner", False, "Mobile QR & Barcode Scanner — /api/scanner/*, /ws/scanner/*"),
     ("notifications", False, "Email invoices + payment reminders: /api/email/*, /api/reminders/*, /api/notifications/*"),
     ("storefront_admin", True, "Website builder (owner) — /api/storefront/admin/*"),
     ("storefront_public", True, "Website builder (public, hostname-resolved) — /api/storefront/public/*"),
@@ -181,7 +182,7 @@ _CSP = (
     "style-src 'self' https://cdn.jsdelivr.net; "
     "img-src 'self' data: blob:; "
     "font-src 'self' https://cdn.jsdelivr.net data:; "
-    "connect-src 'self' https://cdn.jsdelivr.net; "
+    "connect-src 'self' ws: wss: https://cdn.jsdelivr.net; "
     "worker-src 'self' blob: https://cdn.jsdelivr.net; "
     "media-src 'self' blob:; "
     "frame-ancestors 'none'; "
@@ -205,6 +206,12 @@ def create_app(frontend_dist: Optional[Path] = None, deploy_mode: Optional[str] 
     desktop = runtime.is_desktop(mode)
     _init_sentry()
     _check_production_guards(mode)
+    from app.core.scanner_ws import broker
+    broker.configure_redis(
+        settings.ratelimit_storage_url
+        if not desktop and str(settings.ratelimit_storage_url).startswith("redis")
+        else None
+    )
 
     # Swagger/OpenAPI docs only in development — don't advertise the API surface in prod.
     app = FastAPI(

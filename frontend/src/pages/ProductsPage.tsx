@@ -1,4 +1,9 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { useSearchParams } from "react-router-dom";
+import type { ScanResolveResult } from "../lib/scannerTypes";
+import { useDesktopScannerBridge } from "../lib/useDesktopScannerBridge";
+import BarcodeCameraScanner from "../ui/BarcodeCameraScanner";
+import ConnectScannerModal from "../ui/ConnectScannerModal";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "../auth/AuthContext";
 import { api, errorMessage } from "../lib/api";
@@ -43,6 +48,9 @@ const str = (v: unknown): string => (v === null || v === undefined ? "" : String
 
 export default function ProductsPage() {
   const { can } = useAuth();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [scannerModalOpen, setScannerModalOpen] = useState(false);
+  const [cameraModalOpen, setCameraModalOpen] = useState(false);
   const toast = useToast();
   const queryClient = useQueryClient();
 
@@ -159,6 +167,48 @@ export default function ProductsPage() {
   const set = (k: keyof FormState) => (e: { target: { value: string } }) =>
     setForm((f) => (f ? { ...f, [k]: e.target.value } : f));
 
+  useEffect(() => {
+    const nb = searchParams.get("new_barcode");
+    if (nb && can("inventory.add")) {
+      setForm({ ...EMPTY, barcode: nb });
+      setSearchParams({}, { replace: true });
+    }
+  }, [searchParams, setSearchParams, can]);
+
+  function handleInventoryScan(res: ScanResolveResult): { accepted: boolean; message: string } {
+    if (res.found && res.product) {
+      setInput(res.product.barcode || res.product.name);
+      toast(`Found: ${res.product.name} (Stock: ${res.product.stock_qty})`, "info");
+      return { accepted: true, message: `Found ${res.product.name}` };
+    }
+    if (res.status === "not_found" && res.raw_code && can("inventory.add")) {
+      setForm({ ...EMPTY, barcode: res.raw_code });
+      toast(`Barcode ${res.raw_code} not found — ready to add.`, "warning");
+      return { accepted: false, message: "Not found — add new product" };
+    }
+    toast(res.detail || "Product not found.", "warning");
+    return { accepted: false, message: res.detail || "Not found" };
+  }
+
+  const scannerBridge = useDesktopScannerBridge({
+    module: "inventory",
+    onScanReceived: handleInventoryScan,
+  });
+
+  async function resolveCameraScan(rawCode: string, format: string) {
+    try {
+      const res = await api.post<{ success: boolean } & ScanResolveResult>("/api/scanner/resolve", {
+        raw_code: rawCode,
+        barcode_format: format,
+        module: "inventory",
+      });
+      handleInventoryScan(res);
+      setCameraModalOpen(false);
+    } catch (err) {
+      toast(errorMessage(err), "error");
+    }
+  }
+
   return (
     <>
       <div className="card-s p-3 mb-3">
@@ -179,7 +229,17 @@ export default function ProductsPage() {
               onChange={(e) => setInput(e.target.value)}
             />
           </div>
-          <div className="col-5 col-md-4 d-flex gap-2 justify-content-end">
+          <div className="col-5 col-md-4 d-flex gap-2 justify-content-end flex-wrap">
+            <button
+              type="button"
+              className={`btn btn-sm ${scannerBridge.deviceConnected ? "btn-success" : "btn-outline-primary"}`}
+              onClick={() => setScannerModalOpen(true)}
+            >
+              {scannerBridge.deviceConnected ? "📱 Paired" : "📱 Scanner"}
+            </button>
+            <button type="button" className="btn btn-sm btn-outline-secondary" onClick={() => setCameraModalOpen(true)}>
+              📷
+            </button>
             <button
               type="button"
               className={`btn btn-sm ${lowOnly ? "btn-warning" : "btn-outline-warning"}`}
@@ -324,6 +384,33 @@ export default function ProductsPage() {
       )}
 
       {del && <ConfirmDeleteModal name={del.name} busy={deleting} onConfirm={onConfirmDelete} onClose={() => setDel(null)} />}
+      {scannerModalOpen && (
+        <ConnectScannerModal
+          session={scannerBridge.session}
+          wsConnected={scannerBridge.wsConnected}
+          deviceConnected={scannerBridge.deviceConnected}
+          deviceName={scannerBridge.deviceName}
+          busy={scannerBridge.busy}
+          onCreatePairing={scannerBridge.createPairing}
+          onDisconnect={scannerBridge.disconnect}
+          onClose={() => setScannerModalOpen(false)}
+        />
+      )}
+      {cameraModalOpen && (
+        <Modal
+          title="Scan Product Barcode"
+          onClose={() => setCameraModalOpen(false)}
+          footer={
+            <button type="button" className="btn btn-secondary btn-sm" onClick={() => setCameraModalOpen(false)}>
+              Close
+            </button>
+          }
+        >
+          <div className="modal-body">
+            <BarcodeCameraScanner compact onDetect={(d) => void resolveCameraScan(d.rawValue, d.format)} />
+          </div>
+        </Modal>
+      )}
     </>
   );
 }

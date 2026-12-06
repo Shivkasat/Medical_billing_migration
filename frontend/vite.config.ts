@@ -62,11 +62,12 @@ export default defineConfig(({ mode }) => {
       // Website builder (local testing): shop1.lvh.me / shop2.lvh.me / shop3.lvh.me all resolve to 127.0.0.1 (public wildcard DNS),
       // so Vite must listen on IPv4 loopback and accept those Host headers (Vite blocks unknown hosts by default).
       host: "127.0.0.1",
-      allowedHosts: [".lvh.me", "localhost", "127.0.0.1"],
+      allowedHosts: [".lvh.me", ".trycloudflare.com", "localhost", "127.0.0.1"],
       // changeOrigin MUST stay false: the backend picks the shop from the original Host header (shop1.lvh.me:5173),
       // which `changeOrigin: true` would overwrite with localhost:8000.
       proxy: {
         "/api": { target: BACKEND, changeOrigin: false },
+        "/ws": { target: BACKEND, ws: true, changeOrigin: false },
         "/healthz": { target: BACKEND, changeOrigin: false },
       },
     },

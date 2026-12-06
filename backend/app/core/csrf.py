@@ -27,7 +27,7 @@ CSRF_HEADER = "X-CSRF-Token"
 UNSAFE_METHODS = ("POST", "PUT", "PATCH", "DELETE")
 # Server-to-server callbacks that can never carry a browser CSRF cookie. EXACT paths only; each one must authenticate
 # the caller itself (WhatsApp webhook: X-Hub-Signature-256 HMAC in routers/whatsapp.py).
-CSRF_EXEMPT_PATHS = ("/api/whatsapp/webhook", "/api/email/webhook", "/api/email/unsubscribe")   # email webhook = Svix signature; unsubscribe = signed token in the form
+CSRF_EXEMPT_PATHS = ("/api/whatsapp/webhook", "/api/email/webhook", "/api/email/unsubscribe", "/api/scanner/pairing/connect")   # email webhook = Svix signature; unsubscribe = signed token; pairing/connect = pairing token/code
 CSRF_ERROR = "Your session security token expired. Please refresh the page and try again."
 
 
@@ -61,7 +61,8 @@ def _ensure_cookie(request: Request, response: Response) -> None:
 
 
 async def csrf_middleware(request: Request, call_next):
-    if settings.csrf_enabled and request.method in UNSAFE_METHODS and request.url.path not in CSRF_EXEMPT_PATHS:
+    is_bearer_scanner = request.url.path.startswith("/api/scanner/") and (request.headers.get("Authorization") or "").lower().startswith("bearer ")
+    if settings.csrf_enabled and request.method in UNSAFE_METHODS and request.url.path not in CSRF_EXEMPT_PATHS and not is_bearer_scanner:
         cookie = request.cookies.get(CSRF_COOKIE)
         header = request.headers.get(CSRF_HEADER)
         if not (is_valid_token(cookie) and header and hmac.compare_digest(cookie, header)):

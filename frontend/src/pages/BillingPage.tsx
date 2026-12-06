@@ -12,6 +12,12 @@ import Modal from "../ui/Modal";
 import ProductAutocomplete from "../ui/ProductAutocomplete";
 import TypeAhead from "../ui/TypeAhead";
 import { useToast } from "../ui/Toast";
+import { generateEventId } from "../lib/barcodeIntel";
+import type { ScanResolveResult } from "../lib/scannerTypes";
+import { useDesktopScannerBridge } from "../lib/useDesktopScannerBridge";
+import BarcodeCameraScanner from "../ui/BarcodeCameraScanner";
+import ConnectScannerModal from "../ui/ConnectScannerModal";
+import UnknownBarcodeModal from "../ui/UnknownBarcodeModal";
 
 // Port of the legacy Billing / POS tab (templates/client/index.html: markup L199-L334, JS L1061-L1140 init / barcode,
 // L1140-L1160 addToBill, L1318-L1348 add / tile mode, L1350-L1535 tiles / items / summary / split / generate / reset,
@@ -83,6 +89,11 @@ export default function BillingPage() {
   const [busy, setBusy] = useState(false);
   const [editId, setEditId] = useState<number | null>(null);   // History -> Sales -> Edit: this same screen, filled with the saved bill
   const [editInvoice, setEditInvoice] = useState("");
+  const [draftToken, setDraftToken] = useState<string>(() => generateEventId());
+  const [scannerModalOpen, setScannerModalOpen] = useState(false);
+  const [cameraModalOpen, setCameraModalOpen] = useState(false);
+  const [unknownScan, setUnknownScan] = useState<ScanResolveResult | null>(null);
+  const [batchChoiceScan, setBatchChoiceScan] = useState<ScanResolveResult | null>(null);
 
   // ── summary (legacy calcDiscount / updateBillSummary) ─────────────
   const subtotal = r2(items.reduce((s, i) => s + i.price * i.qty, 0));
@@ -149,6 +160,75 @@ export default function BillingPage() {
     setSearchText("");
     setPicked(null);
     setAddQty("1");
+    setDraftToken(generateEventId());
+  }
+
+  function applyResolvedScan(res: ScanResolveResult): { accepted: boolean; message: string; qtyInBill?: number } {
+    if (!res.found || !res.product) {
+      if (res.status === "not_found") {
+        setUnknownScan(res);
+        return { accepted: false, message: "Product not found." };
+      }
+      toast(res.detail || "Scan rejected.", "warning");
+      return { accepted: false, message: res.detail || "Scan rejected." };
+    }
+    if (res.status === "out_of_stock" || res.status === "expired") {
+      toast(res.detail || `${res.product.name} unavailable.`, "warning");
+      return { accepted: false, message: res.detail || "Unavailable." };
+    }
+    if (res.requires_batch_choice && (res.batches?.length ?? 0) > 1) {
+      setBatchChoiceScan(res);
+      return { accepted: true, message: "Select batch on counter." };
+    }
+    const p: Product = {
+      id: res.product.id,
+      name: res.product.name,
+      brand: res.product.brand ?? "",
+      category: "",
+      imei: "",
+      barcode: res.product.barcode ?? "",
+      warranty_months: 0,
+      purchase_price: res.product.purchase_price,
+      selling_price: res.selected_batch?.mrp ?? res.product.selling_price,
+      stock_qty: res.selected_batch ? res.selected_batch.qty_remaining : res.product.stock_qty,
+      gst_percent: res.selected_batch?.gst_percent ?? res.product.gst_percent,
+      low_stock_threshold: 0,
+      supplier_id: null,
+      created_at: null,
+      hsn_code: res.product.hsn_code ?? null,
+      pack_size: res.product.pack_size ?? null,
+      mfg_code: null,
+    };
+    const existing = items.find((i) => i.product_id === p.id);
+    if (existing && res.auto_increment_qty === false) {
+      toast(`${p.name} is already in bill.`, "info");
+      return { accepted: true, message: `${p.name} already in bill`, qtyInBill: existing.qty };
+    }
+    if (existing && existing.qty + 1 > Math.max(existing.stock, p.stock_qty)) {
+      toast(`Only ${Math.max(existing.stock, p.stock_qty)} available for ${p.name}.`, "warning");
+      return { accepted: false, message: "Insufficient stock." };
+    }
+    addRef.current(p, 1);
+    return { accepted: true, message: `Added ${p.name}`, qtyInBill: existing ? existing.qty + 1 : 1 };
+  }
+
+  const scannerBridge = useDesktopScannerBridge({
+    module: "retail_billing",
+    draftToken,
+    onScanReceived: applyResolvedScan,
+  });
+
+  async function resolveDirectScan(rawCode: string, format = "CAMERA") {
+    try {
+      const res = await api.post<{ success: boolean } & ScanResolveResult>("/api/scanner/resolve", {
+        raw_code: rawCode,
+        barcode_format: format,
+        module: "retail_billing",
+      });
+      applyResolvedScan(res);
+    } catch (e) {
+      toast(errorMessage(e), "error");
+    }
   }
 
   // ── barcode scanner: 350 ms after the last keystroke ───────────────
@@ -527,6 +607,22 @@ export default function BillingPage() {
               <label className="form-label" htmlFor="billBarcodeInput">Barcode Scanner</label>
               <div className="d-flex gap-2 align-items-start">
                 <input className="form-control" id="billBarcodeInput" placeholder="Scan or type barcode — auto adds to bill" value={barcode} onChange={(e) => setBarcode(e.target.value)} />
+                <button
+                  type="button"
+                  className={`btn btn-sm ${scannerBridge.deviceConnected ? "btn-success" : "btn-outline-primary"} text-nowrap`}
+                  onClick={() => setScannerModalOpen(true)}
+                  title="Pair smartphone as wireless/USB barcode scanner"
+                >
+                  {scannerBridge.deviceConnected ? `📱 ${scannerBridge.deviceName || "Paired"}` : "📱 Connect Mobile Scanner"}
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-sm btn-outline-secondary text-nowrap"
+                  onClick={() => setCameraModalOpen(true)}
+                  title="Scan directly with this device camera (Direct Mobile Billing)"
+                >
+                  📷 Camera
+                </button>
                 <button type="button" className="btn-mic" disabled style={{ opacity: 0.4 }} title="Voice entry is deferred (tracker)">
                   🎤
                 </button>
@@ -743,6 +839,103 @@ export default function BillingPage() {
             void repeatBill(id);
           }}
         />
+      )}
+      {scannerModalOpen && (
+        <ConnectScannerModal
+          session={scannerBridge.session}
+          wsConnected={scannerBridge.wsConnected}
+          deviceConnected={scannerBridge.deviceConnected}
+          deviceName={scannerBridge.deviceName}
+          busy={scannerBridge.busy}
+          onCreatePairing={scannerBridge.createPairing}
+          onDisconnect={scannerBridge.disconnect}
+          onClose={() => setScannerModalOpen(false)}
+        />
+      )}
+      {cameraModalOpen && (
+        <Modal
+          title="Direct Mobile Camera Scanner"
+          onClose={() => setCameraModalOpen(false)}
+          footer={
+            <button type="button" className="btn btn-secondary btn-sm" onClick={() => setCameraModalOpen(false)}>
+              Done
+            </button>
+          }
+        >
+          <div className="modal-body">
+            <BarcodeCameraScanner
+              compact
+              onDetect={(d) => void resolveDirectScan(d.rawValue, d.format)}
+            />
+          </div>
+        </Modal>
+      )}
+      {unknownScan && (
+        <UnknownBarcodeModal
+          barcode={unknownScan.raw_code || ""}
+          barcodeFormat={unknownScan.barcode_format}
+          gtin={unknownScan.parsed?.gtin}
+          batchNo={unknownScan.parsed?.batch_no}
+          expiryDate={unknownScan.parsed?.expiry_date}
+          allowMapping={unknownScan.allow_mapping}
+          onMapped={(p) => addRef.current(p, 1)}
+          onClose={() => setUnknownScan(null)}
+        />
+      )}
+      {batchChoiceScan && batchChoiceScan.product && (
+        <Modal
+          title={`Select Batch — ${batchChoiceScan.product.name}`}
+          onClose={() => setBatchChoiceScan(null)}
+          footer={
+            <button type="button" className="btn btn-secondary btn-sm" onClick={() => setBatchChoiceScan(null)}>
+              Cancel
+            </button>
+          }
+        >
+          <div className="modal-body">
+            <div className="list-group">
+              {(batchChoiceScan.batches || []).map((b) => (
+                <button
+                  key={b.id}
+                  type="button"
+                  className="list-group-item list-group-item-action d-flex justify-content-between align-items-center"
+                  onClick={() => {
+                    const prod = batchChoiceScan.product!;
+                    addRef.current(
+                      {
+                        id: prod.id,
+                        name: prod.name,
+                        brand: prod.brand ?? "",
+                        category: "",
+                        imei: "",
+                        barcode: prod.barcode ?? "",
+                        warranty_months: 0,
+                        purchase_price: b.purchase_price ?? prod.purchase_price,
+                        selling_price: b.mrp ?? prod.selling_price,
+                        stock_qty: b.qty_remaining,
+                        gst_percent: b.gst_percent ?? prod.gst_percent,
+                        low_stock_threshold: 0,
+                        supplier_id: null,
+                        created_at: null,
+                        hsn_code: prod.hsn_code ?? null,
+                        pack_size: prod.pack_size ?? null,
+                        mfg_code: null,
+                      },
+                      1,
+                    );
+                    setBatchChoiceScan(null);
+                  }}
+                >
+                  <div>
+                    <div className="fw-semibold">Batch: {b.batch_no}</div>
+                    <small className="text-muted">Exp: {b.expiry_date || "N/A"} · Qty: {b.qty_remaining}</small>
+                  </div>
+                  <span className="fw-bold">{fc(b.mrp ?? batchChoiceScan.product!.selling_price)}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        </Modal>
       )}
     </>
   );
