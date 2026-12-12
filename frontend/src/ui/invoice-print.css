@@ -1,0 +1,27 @@
+.invoice-print-document {
+  display: none;
+}
+
+@media print {
+  body:has(> .invoice-print-document) {
+    overflow: visible !important;
+  }
+
+  body:has(> .invoice-print-document) > :not(.invoice-print-document) {
+    display: none !important;
+  }
+
+  .invoice-print-document,
+  .invoice-print-document * {
+    visibility: visible;
+  }
+
+  .invoice-print-document {
+    display: block;
+    page: medverse-invoice;
+  }
+
+  .invoice-print-page + .invoice-print-page {
+    break-before: page;
+  }
+}

@@ -17,7 +17,7 @@ interface SettingsResponse {
   settings: { name: string; address: string; phone: string };
 }
 
-const PRIMARY_MOBILE_ORDER = ["/billing", "/", "/inventory", "/purchases"];
+const PRIMARY_MOBILE_ORDER = ["/billing", "/print", "/", "/inventory", "/purchases"];
 
 function TabIcon({ to }: { to: string }): ReactNode {
   const props = { width: 20, height: 20, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 2, strokeLinecap: "round" as const, strokeLinejoin: "round" as const };
@@ -26,6 +26,8 @@ function TabIcon({ to }: { to: string }): ReactNode {
       return <svg {...props}><rect x="3" y="3" width="7" height="9" rx="1" /><rect x="14" y="3" width="7" height="5" rx="1" /><rect x="14" y="12" width="7" height="9" rx="1" /><rect x="3" y="16" width="7" height="5" rx="1" /></svg>;
     case "/billing":
       return <svg {...props}><path d="M4 2h16v20l-3-2-2 2-3-2-3 2-2-2-3 2V2z" /><path d="M8 7h8M8 11h8M8 15h5" /></svg>;
+    case "/print":
+      return <svg {...props}><path d="M6 9V3h12v6M6 17H4a2 2 0 0 1-2-2v-4a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2h-2" /><path d="M6 14h12v7H6zM6 12h1" /></svg>;
     case "/inventory":
       return <svg {...props}><path d="M21 8l-9-5-9 5v8l9 5 9-5V8z" /><path d="M3.3 8.2L12 13l8.7-4.8M12 22V13" /></svg>;
     case "/purchases":

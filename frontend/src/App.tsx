@@ -9,6 +9,7 @@ import Placeholder from "./pages/Placeholder";
 const AuditLogsPage = lazy(() => import("./pages/AuditLogsPage"));
 const BranchesPage = lazy(() => import("./pages/BranchesPage"));
 const BillingPage = lazy(() => import("./pages/BillingPage"));
+const PrintPage = lazy(() => import("./pages/PrintPage"));
 const ConfigPage = lazy(() => import("./pages/ConfigPage"));
 const DashboardPage = lazy(() => import("./pages/DashboardPage"));
 const EmployeesPage = lazy(() => import("./pages/EmployeesPage"));
@@ -38,6 +39,7 @@ const PAGES: Record<string, ReactNode> = {
   "/": <DashboardPage />,
   "/inventory": <ProductsPage />,
   "/billing": <BillingPage />,
+  "/print": <PrintPage />,
   "/sales-history": <SalesPage />,
   "/history": <HistoryPage />,
   "/ledger": <LedgerPage />,

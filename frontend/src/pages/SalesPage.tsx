@@ -10,6 +10,7 @@ import { saleBalance, type SaleRow } from "../lib/sales";
 import InvoiceModal from "../ui/InvoiceModal";
 import DateFilterControls from "../ui/DateFilterControls";
 import PaymentModal from "../ui/PaymentModal";
+import InvoicePrintModal from "../ui/InvoicePrintModal";
 
 // Port of the legacy Sales tab (templates/client/index.html: markup L336-L354, JS loadSales L1725-L1760): search
 // 280 ms after the last keystroke, status / balance columns, View invoice (print / WhatsApp / refund / repeat) and
@@ -18,7 +19,9 @@ import PaymentModal from "../ui/PaymentModal";
 // along so the server turns them into the right UTC range (backend core/date_filter.py).
 export default function SalesPage() {
   const navigate = useNavigate();
-  const canEditBill = useAuth().can("billing.edit");
+  const { can } = useAuth();
+  const canEditBill = can("billing.edit");
+  const [printBill, setPrintBill] = useState<SaleRow | null>(null);
   const [search, setSearch] = useState("");
   const q = useDebounced(search.trim());
   const df = useDateFilter("today");
@@ -101,6 +104,11 @@ export default function SalesPage() {
                       <button type="button" className="btn btn-sm btn-outline-primary me-1" onClick={() => setInvoiceId(s.id)}>
                         View
                       </button>
+                      {can("billing.print") && (
+                        <button type="button" className="btn btn-sm btn-outline-secondary me-1" aria-label={`Print ${s.invoice_no}`} onClick={() => setPrintBill(s)}>
+                          Print
+                        </button>
+                      )}
                       {canEditBill && (s.grand_total || 0) > 0 && !s.invoice_no.startsWith("REF-") && !(s.notes || "").includes("Refunded") && (
                         <button type="button" className="btn btn-sm btn-outline-secondary me-1" onClick={() => navigate("/billing", { state: { editSaleId: s.id } })}>
                           Edit
@@ -140,6 +148,7 @@ export default function SalesPage() {
         />
       )}
       {pay && <PaymentModal sale={pay} onClose={() => setPay(null)} />}
+      {printBill && <InvoicePrintModal bills={[printBill]} onClose={() => setPrintBill(null)} />}
     </>
   );
 }
