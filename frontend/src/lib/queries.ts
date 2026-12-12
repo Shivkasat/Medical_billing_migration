@@ -34,6 +34,8 @@ export interface Product {
   // medical fields (the API sends them; the Bill Entry screen reads them, never shows hsn_code)
   hsn_code?: string | null;
   pack_size?: string | null;
+  shelf_location?: string | null;
+  tablets_per_strip?: number | null;
   mfg_code?: string | null;
 }
 

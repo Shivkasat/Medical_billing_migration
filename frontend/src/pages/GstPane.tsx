@@ -31,6 +31,7 @@ interface PurchaseRate {
 }
 interface GstData {
   sales: { rows: SalesRate[]; totals: Omit<SalesRate, "rate"> };
+  sales_hsn?: { hsn: string; rate: number; taxable: number; gst: number }[];
   purchases: { rows: PurchaseRate[]; totals: Omit<PurchaseRate, "rate"> };
 }
 
@@ -69,6 +70,7 @@ export function GstPane() {
           {exp("rates", "Summary CSV")}
           {exp("bills", "Bills CSV")}
           {exp("purchases", "Purchase lines CSV")}
+          {exp("hsn", "Sales HSN CSV")}
         </div>
       </div>
 
@@ -136,6 +138,21 @@ export function GstPane() {
         {d && d.sales.rows.length === 0 && <div className="text-muted text-center py-3">No sales in this period.</div>}
       </div>
 
+      {!!d?.sales_hsn?.length && <>
+        <h6 className="fw-bold">Net sales by HSN and GST rate</h6>
+        <p className="small text-muted">Includes invoices and credit notes with item-wise GST.</p>
+        <div className="table-responsive mb-3">
+          <table className="table table-sm table-hover align-middle mb-0">
+            <thead><tr><th>HSN</th><th>GST rate</th><th className="text-end">Net taxable</th><th className="text-end">Net GST</th></tr></thead>
+            <tbody>{d.sales_hsn.map((row) => (
+              <tr key={`${row.hsn}-${row.rate}`}>
+                <td>{row.hsn || "Unspecified"}</td><td>{rateLabel(row.rate)}</td>
+                <td className="text-end">{fc(row.taxable)}</td><td className="text-end">{fc(row.gst)}</td>
+              </tr>
+            ))}</tbody>
+          </table>
+        </div>
+      </>}
       <h6 className="fw-bold">Purchases (input) by GST rate</h6>
       <div className="table-responsive mb-2">
         <table className="table table-sm table-hover align-middle mb-0">

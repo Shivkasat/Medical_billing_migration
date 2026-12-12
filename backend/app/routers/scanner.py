@@ -434,6 +434,8 @@ def resolve_barcode_direct(
             "gst_percent": float(product.gst_percent or 0),
             "hsn_code": product.hsn_code,
             "pack_size": product.pack_size,
+            "tablets_per_strip": product.tablets_per_strip,
+            "shelf_location": product.shelf_location,
             "stock_qty": available_stock,
         },
         "selected_batch": _batch(selected_batch) if selected_batch else None,

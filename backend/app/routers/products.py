@@ -121,7 +121,7 @@ def _validate_product(data: dict):
 
 
 # Config B3: a medicine's default pack / manufacturer / HSN. field -> max length (same cuts as purchases/bulk).
-_MEDICAL_FIELDS = {"pack_size": 40, "mfg_code": 40, "hsn_code": 20}
+_MEDICAL_FIELDS = {"pack_size": 40, "mfg_code": 40, "hsn_code": 20, "shelf_location": 80}
 _EXISTS = "Medicine already exists."
 
 
@@ -133,6 +133,11 @@ def _medical_fields(data: dict) -> dict:
             v = data.get(key)
             v = "" if v is None else str(v).strip()[:limit]
             out[key] = v or None
+    if "tablets_per_strip" in data:
+        raw = str(data["tablets_per_strip"] or "").strip()
+        if raw and (len(raw) > 3 or not raw.isdecimal() or not 1 <= int(raw) <= 999):
+            raise HTTPException(status_code=400, detail="Tablets per strip must be a whole number between 1 and 999.")
+        out["tablets_per_strip"] = int(raw) if raw else None
     return out
 
 
@@ -157,6 +162,8 @@ def _prod(p: Product) -> dict:
         # Flask used getattr(p, "...", None) here; the five medical columns exist on the model, so plain attributes are identical.
         "hsn_code": p.hsn_code,
         "pack_size": p.pack_size,
+        "shelf_location": p.shelf_location,
+        "tablets_per_strip": p.tablets_per_strip,
         "mfg_code": p.mfg_code,
         "latest_batch_no": p.latest_batch_no,
         "latest_expiry_date": p.latest_expiry_date.isoformat() if p.latest_expiry_date else None,
@@ -176,7 +183,7 @@ def list_products(
         like = f"%{q}%"   # LIKE wildcards (% _) in q are NOT escaped — same as Flask
         query = query.filter(or_(
             Product.name.ilike(like), Product.brand.ilike(like),
-            Product.category.ilike(like), Product.imei.ilike(like),
+            Product.category.ilike(like), Product.imei.ilike(like), Product.shelf_location.ilike(like),
             Product.barcode.ilike(like),
         ))
     rows = query.order_by(Product.id.desc()).all()

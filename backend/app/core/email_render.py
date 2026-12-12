@@ -8,7 +8,6 @@ Subjects are stripped of CR/LF (header injection). No medical information (items
 """
 from __future__ import annotations
 
-import io
 import re
 from datetime import date, datetime
 from html import escape
@@ -182,55 +181,13 @@ def render_invoice_email(shop: dict, sale, items, paid_total: float, has_pdf: bo
     return render_invoice_email_rich(shop, sale, list(items), paid_total, has_pdf)
 
 
-def _latin(s) -> str:
-    return str(s if s is not None else "").encode("latin-1", "replace").decode("latin-1")
-
-
 def build_invoice_pdf(shop: dict, sale, items, paid_total: float) -> bytes:
     from app.core.invoice_pdf import build_invoice_pdf_rich
 
     return build_invoice_pdf_rich(shop, sale, list(items), paid_total)
 
 
-# built-in PDF fonts have no Devanagari / ₹
-
-
-def build_invoice_pdf(shop: dict, sale, items, paid_total: float) -> bytes:
-    from reportlab.lib import colors
-    from reportlab.lib.pagesizes import A4
-    from reportlab.lib.styles import getSampleStyleSheet
-    from reportlab.lib.units import mm
-    from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
-
-    ss = getSampleStyleSheet()
-    buf = io.BytesIO()
-    doc = SimpleDocTemplate(buf, pagesize=A4, leftMargin=15 * mm, rightMargin=15 * mm, topMargin=15 * mm, bottomMargin=15 * mm,
-                            title=_latin(f"Invoice {sale.invoice_no}"))
-    story = [Paragraph(f"<b>{escape(_latin(shop.get('name')))}</b>", ss["Title"]),
-             Paragraph(escape(_latin(contact_line(shop))), ss["Normal"]), Spacer(1, 8),
-             Paragraph(f"<b>Invoice:</b> {escape(_latin(sale.invoice_no))} &nbsp;&nbsp; <b>Date:</b> {escape(fmt_date(sale.sale_date))}", ss["Normal"]),
-             Paragraph(f"<b>Customer:</b> {escape(_latin(sale.customer_name or 'Walk-in'))}", ss["Normal"]), Spacer(1, 8)]
-    data = [["Item", "Qty", "Rate", "Amount"]]
-    for it in items:
-        data.append([Paragraph(escape(_latin(it.product_name)), ss["Normal"]), str(it.quantity), money(it.unit_price), money(it.total_price)])
-    t = Table(data, colWidths=[95 * mm, 20 * mm, 30 * mm, 35 * mm], repeatRows=1)
-    t.setStyle(TableStyle([("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#e8eef6")), ("GRID", (0, 0), (-1, -1), 0.25, colors.grey),
-                           ("ALIGN", (1, 0), (-1, -1), "RIGHT"), ("VALIGN", (0, 0), (-1, -1), "MIDDLE")]))
-    story += [t, Spacer(1, 8)]
-    balance = round(float(sale.grand_total or 0) - float(paid_total or 0), 2)
-    rows = [["Subtotal", "Rs." + money(sale.subtotal)], ["Discount", "-Rs." + money(sale.discount)],
-            [f"GST ({float(sale.gst_percent or 0):g}%)", "Rs." + money(sale.gst_amount)], ["Grand total", "Rs." + money(sale.grand_total)],
-            ["Paid", "Rs." + money(paid_total)]]
-    if balance > 0.005:
-        rows.append(["Balance due", "Rs." + money(balance)])
-    tt = Table(rows, colWidths=[40 * mm, 35 * mm], hAlign="RIGHT")
-    tt.setStyle(TableStyle([("ALIGN", (1, 0), (1, -1), "RIGHT"), ("FONTNAME", (0, 3), (-1, 3), "Helvetica-Bold")]))
-    story += [tt, Spacer(1, 12), Paragraph("Thank you for your purchase!", ss["Normal"])]
-    doc.build(story)
-    return buf.getvalue()
-
-
-# ── unsubscribe token (signed, no DB row needed) ────────────────────────────────────────────────
+# Signed unsubscribe tokens do not need a database row.
 def _ser() -> URLSafeSerializer:
     return URLSafeSerializer(settings.secret_key, salt="email-unsubscribe")
 

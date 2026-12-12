@@ -1,28 +1,29 @@
-// Active branch of the logged-in client user (D37 / D38). Kept in localStorage so every api call can send it as the
-// `X-Branch-Id` header; the BACKEND re-checks it against the user's allowed branches on every request, so a stale or
-// edited value can only ever produce a 403, never another branch's (or shop's) data.
-const KEY = "activeBranchId";
+// Keep the visible branch and the API header in the same tab. Another tab can use a different branch.
+const KEY = "medverse.tabBranchId";
+let activeBranch: ActiveBranch | null | undefined;
 
 /** "all" = the OWNER looks at every branch together (reads only; the server refuses it for staff and for writes). */
 export type ActiveBranch = number | "all";
 
 export function getActiveBranchId(): ActiveBranch | null {
+  if (activeBranch !== undefined) return activeBranch;
   try {
-    const raw = window.localStorage.getItem(KEY);
-    if (raw === "all") return "all";
+    const raw = window.sessionStorage.getItem(KEY);
     const n = Number(raw);
-    return Number.isInteger(n) && n > 0 ? n : null;
+    activeBranch = raw === "all" ? "all" : Number.isSafeInteger(n) && n > 0 ? n : null;
   } catch {
-    return null;
+    activeBranch = null;
   }
+  return activeBranch;
 }
 
 export function setActiveBranchId(id: ActiveBranch | null): void {
+  activeBranch = id;
   try {
-    if (id) window.localStorage.setItem(KEY, String(id));
-    else window.localStorage.removeItem(KEY);
+    if (id) window.sessionStorage.setItem(KEY, String(id));
+    else window.sessionStorage.removeItem(KEY);
   } catch {
-    /* private mode: the header is then simply not sent and the backend uses the user's default branch */
+    // Continue with the in-memory selection if storage is unavailable.
   }
 }
 

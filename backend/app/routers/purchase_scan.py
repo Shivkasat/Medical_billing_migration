@@ -42,9 +42,11 @@ def scan_purchase_bill(
     if mime == "image/jpg":
         mime = "image/jpeg"
     if mime not in ALLOWED_MIME:
-        raise HTTPException(status_code=400, detail="Sirf JPG / PNG / WEBP photo chalegi.")
+        raise HTTPException(status_code=400, detail="Choose a JPG, PNG, WEBP or PDF file.")
     try:
         image = decode_image(str(body.get("image_base64") or ""))
+        if mime == "application/pdf" and not image.startswith(b"%PDF-"):
+            raise ScanError("Choose a valid PDF file.", 400)
         bill, info = scan_bill(image, mime, body.get("model"), body.get("thinking"))
     except ScanError as e:
         raise HTTPException(status_code=e.status, detail=e.message)

@@ -14,8 +14,8 @@ export function isCovered(method: string, path: string): boolean {
 }
 
 /** 53-bit string hash (cyrb53): a stable name for "this exact request", not a security feature. */
-export function fingerprint(method: string, path: string, body: string): string {
-  const s = `${method}\0${path}\0${body}`;
+export function fingerprint(method: string, path: string, body: string, branchId?: number | "all" | null): string {
+  const s = `${method}\0${path}\0${body}\0${branchId ?? ""}`;
   let h1 = 0xdeadbeef, h2 = 0x41c6ce57;
   for (let i = 0; i < s.length; i++) {
     const ch = s.charCodeAt(i);
@@ -70,6 +70,7 @@ export interface WriteDeps<T> {
   method: string;
   path: string;
   bodyText: string;
+  branchId?: number | "all" | null;
   send: (extraHeaders: Record<string, string>) => Promise<T>;
   isNetworkError: (e: unknown) => boolean;
   /** HTTP status of an error that came from an answer of the server, else null */
@@ -88,7 +89,7 @@ export interface WriteDeps<T> {
 export async function runWrite<T>(d: WriteDeps<T>): Promise<T> {
   if (blocksWrites(d.conn())) throw new LanWriteError("blocked", writeBlockedMessage(d.conn()));
   const covered = isCovered(d.method, d.path);
-  const fp = covered ? fingerprint(d.method, d.path, d.bodyText) : "";
+  const fp = covered ? fingerprint(d.method, d.path, d.bodyText, d.branchId) : "";
   const key = covered ? d.store.begin(fp, d.now()) : null;
   const delays = covered ? d.autoRetryDelaysMs ?? [1500, 4000] : [];
   let busy = 0;

@@ -27,6 +27,7 @@ export default function ProductAutocomplete({
           (p) =>
             p.name.toLowerCase().includes(q) ||
             (p.brand || "").toLowerCase().includes(q) ||
+            (p.shelf_location || "").toLowerCase().includes(q) ||
             (p.barcode || "").toLowerCase().includes(q) ||
             (p.imei || "").toLowerCase().includes(q),
         )
@@ -85,6 +86,7 @@ export default function ProductAutocomplete({
               <small>
                 {p.brand || ""} · Stock:{p.stock_qty} · {fc(p.selling_price)}
               </small>
+              {p.shelf_location && <small className="ms-2 text-muted">{p.shelf_location}</small>}
             </div>
           ))}
         </div>

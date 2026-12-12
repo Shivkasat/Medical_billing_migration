@@ -5,7 +5,7 @@ These are the PostgreSQL ORM equivalents of the original SQLite tables.
 """
 from datetime import datetime, timezone, date
 
-from sqlalchemy import Column, Date, DateTime, Float, ForeignKey, Index, Integer, String, Text, UniqueConstraint
+from sqlalchemy import JSON, Boolean, Column, Date, DateTime, Float, ForeignKey, Index, Integer, String, Text, UniqueConstraint, Uuid
 from sqlalchemy.orm import relationship
 
 from app.database import Base
@@ -101,6 +101,19 @@ class Expense(Base, TenantMixin):
     __table_args__ = (Index("ix_expenses_client_date", "client_id", "expense_date"),)
 
 
+class CashClosing(Base, TenantMixin):
+    __tablename__ = "cash_closings"
+
+    id = Column(Integer, primary_key=True)
+    branch_id = Column(Integer, ForeignKey("branches.id", ondelete="CASCADE"), nullable=False)
+    day = Column(Date, nullable=False)
+    snapshot = Column(JSON, nullable=False)
+    closed_by = Column(Integer, nullable=False)
+    closed_at = Column(DateTime(timezone=True), default=_now, nullable=False)
+
+    __table_args__ = (UniqueConstraint("client_id", "branch_id", "day", name="uq_cash_closing_branch_day"),)
+
+
 class Doctor(Base, TenantMixin):
     """Doctors list (Config, migration 0004). sales.doctor_name / doctor_reg_no are plain strings (no foreign key).
     `registration_no` is optional, stored UPPER-case; a blank one is NULL, so the unique constraint only bites when it is filled.
@@ -140,6 +153,8 @@ class Product(Base, TenantMixin):
     hsn_code            = Column(String(20))      # GST HSN/SAC code
     pack_size           = Column(String(40))      # e.g. "10ML", "15GM", "1x10"
     mfg_code            = Column(String(40))      # manufacturer short code on bill (e.g. "ALPH")
+    shelf_location      = Column(String(80))
+    tablets_per_strip   = Column(Integer)
     latest_batch_no     = Column(String(60))       # most recently purchased batch
     latest_expiry_date  = Column(Date)             # most recently purchased expiry (for quick reference)
 
@@ -147,6 +162,17 @@ class Product(Base, TenantMixin):
 
     # NOTE: barcode lookups must filter by client_id too — two shops can
     # legitimately reuse the same barcode value.
+
+
+class SupplierOrder(Base, TenantMixin):
+    __tablename__ = "supplier_orders"
+
+    id = Column(Integer, primary_key=True)
+    branch_id = Column(Integer, ForeignKey("branches.id", ondelete="CASCADE"), nullable=False)
+    supplier_id = Column(Integer, ForeignKey("suppliers.id", ondelete="SET NULL"))
+    supplier_name = Column(String(200), nullable=False)
+    lines = Column(JSON, nullable=False)
+    ordered_at = Column(DateTime(timezone=True), default=_now, nullable=False)
 
 
 class Purchase(Base, TenantMixin):
@@ -321,6 +347,7 @@ class Sale(Base, TenantMixin):
     discount_value = Column(Float, default=0)
     gst_percent    = Column(Float, default=0)
     gst_amount     = Column(Float, default=0)
+    gst_by_item    = Column(Boolean, nullable=False, default=False)
     grand_total    = Column(Float, default=0)
     payment_mode   = Column(String(20), default="Cash")
     payment_splits = Column(Text, default="[]")   # JSON
@@ -349,6 +376,11 @@ class SaleItem(Base, TenantMixin):
     imei             = Column(String(50))
     barcode          = Column(String(50))
     item_gst_percent = Column(Float, default=0)
+    taxable_amount   = Column(Float)
+    tax_amount       = Column(Float)
+    hsn_code         = Column(String(20))
+    refund_of_item_uuid = Column(Uuid, index=True)
+    tablets_per_strip = Column(Integer)
     quantity         = Column(Integer, nullable=False)
     unit_price       = Column(Float, nullable=False)
     purchase_price   = Column(Float, default=0)

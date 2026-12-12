@@ -52,6 +52,8 @@ export interface ScannerProductMatch {
   gst_percent: number;
   hsn_code?: string | null;
   pack_size?: string | null;
+  tablets_per_strip?: number | null;
+  shelf_location?: string | null;
   stock_qty: number;
 }
 

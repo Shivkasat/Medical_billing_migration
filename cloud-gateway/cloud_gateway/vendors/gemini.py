@@ -19,7 +19,7 @@ from .gemini_prompt import MODEL_INFO, PROMPT, RESPONSE_SCHEMA, THINKING_CHOICES
 GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
 RETRY_DELAYS = (2.0, 5.0)
 RETRY_CODES = (429, 500, 502, 503, 504)
-ALLOWED_MIME = ("image/jpeg", "image/png", "image/webp")
+ALLOWED_MIME = ("image/jpeg", "image/png", "image/webp", "application/pdf")
 MAX_IMAGE_BYTES = 8 * 1024 * 1024
 MODEL_RE = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
 

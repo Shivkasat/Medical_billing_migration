@@ -28,7 +28,7 @@ PW = "correct-horse-battery"
 SHAPE = {
     "id", "name", "brand", "category", "imei", "barcode", "warranty_months", "purchase_price", "selling_price",
     "stock_qty", "gst_percent", "low_stock_threshold", "supplier_id", "created_at",
-    "hsn_code", "pack_size", "mfg_code", "latest_batch_no", "latest_expiry_date",
+    "hsn_code", "pack_size", "mfg_code", "shelf_location", "tablets_per_strip", "latest_batch_no", "latest_expiry_date",
 }
 READONLY = "Subscription expired or account suspended. Read-only mode."
 

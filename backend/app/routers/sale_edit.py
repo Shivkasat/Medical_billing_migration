@@ -23,6 +23,7 @@ from app.core.batches import _in_branch, consume_batches_fefo
 from app.core.branches import assert_branch_access, ensure_default_branch
 from app.core import branch_stock as bs
 from app.core.billing import round2
+from app.core.sale_tax import calculate_lines
 from app.core.body import lenient_json
 from app.core.deps import ClientContext, get_tenant, require_permission
 from app.core.tenancy import TenantScope
@@ -114,7 +115,8 @@ def edit_sale(
                 else:
                     first = next((b for b, _ in consumed if b is not None), None)
                     t.create(SaleItem, sale_id=sid, product_id=pid, product_name=prod.name, imei=prod.imei or "", barcode=prod.barcode or "",
-                             item_gst_percent=prod.gst_percent or 0, quantity=delta, unit_price=prod.selling_price,
+                             item_gst_percent=prod.gst_percent or 0, hsn_code=prod.hsn_code, tablets_per_strip=prod.tablets_per_strip,
+                             quantity=delta, unit_price=prod.selling_price,
                              purchase_price=prod.purchase_price, total_price=round2(prod.selling_price * delta),
                              batch_no=first.batch_no if first else None, expiry_date=first.expiry_date if first else None)
             else:
@@ -134,7 +136,7 @@ def edit_sale(
                         db.delete(ln)
         db.flush()
 
-        lines = t.query(SaleItem).filter_by(sale_id=sid).all()
+        lines = t.query(SaleItem).filter_by(sale_id=sid).order_by(SaleItem.id).all()
         if not lines:
             raise HTTPException(status_code=400, detail="Add at least one product.")
         cost = 0.0
@@ -144,7 +146,16 @@ def edit_sale(
         subtotal = round2(sum(ln.total_price for ln in lines))
         discount = round2(min(subtotal * discount_value / 100, subtotal)) if discount_type == "percent" else round2(min(discount_value, subtotal))
         taxable = round2(max(subtotal - discount, 0))
-        gst_amount = round2(taxable * gst_percent / 100)
+        if sale.gst_by_item:
+            discount = max(0, discount)
+            taxable = round2(max(subtotal - discount, 0))
+            gst_percent = 0
+            breakdown = calculate_lines([(line.total_price, line.item_gst_percent or 0) for line in lines], discount)
+            for line, (line_taxable, line_tax) in zip(lines, breakdown):
+                line.taxable_amount, line.tax_amount = line_taxable, line_tax
+            gst_amount = round2(sum(tax for _, tax in breakdown))
+        else:
+            gst_amount = round2(taxable * gst_percent / 100)
         grand_total = round2(taxable + gst_amount)
 
         pays = t.query(SalePayment).filter_by(sale_id=sid).all()

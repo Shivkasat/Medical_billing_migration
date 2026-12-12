@@ -13,7 +13,9 @@ from datetime import date, datetime
 from html import escape
 from typing import Any
 
+from app.core.billing import display_quantity
 from app.core.invoice_templates import DEFAULT_INVOICE_CONFIG, amount_in_words
+from app.core.sale_tax import invoice_tax_rows
 
 _DATA_URL_BODY = re.compile(r"^data:image/(?:png|jpeg|jpg|webp);base64,([A-Za-z0-9+/=]+)$")
 
@@ -206,7 +208,7 @@ def render_invoice_email_rich(shop: dict, sale: Any, items: list[Any], paid_tota
         if show_gst and not is_thermal:
             gst_p = float(getattr(it, "item_gst_percent", 0) or 0)
             cells.append(f'<td style="padding:6px 8px;border-bottom:{border_css};font-size:12px;text-align:right">{gst_p:g}%</td>')
-        cells.append(f'<td style="padding:6px 8px;border-bottom:{border_css};font-size:13px;text-align:right">{escape(str(it.quantity))}</td>')
+        cells.append(f'<td style="padding:6px 8px;border-bottom:{border_css};font-size:13px;text-align:right">{escape(display_quantity(it))}</td>')
         cells.append(f'<td style="padding:6px 8px;border-bottom:{border_css};font-size:13px;text-align:right">{escape(_money(it.unit_price))}</td>')
         cells.append(f'<td style="padding:6px 8px;border-bottom:{border_css};font-size:13px;text-align:right;font-weight:bold">{escape(_money(it.total_price))}</td>')
         rows_html.append("<tr>" + "".join(cells) + "</tr>")
@@ -219,7 +221,7 @@ def render_invoice_email_rich(shop: dict, sale: Any, items: list[Any], paid_tota
     totals_html = (
         _tline("Subtotal", "₹" + _money(sale.subtotal))
         + _tline("Discount", "-₹" + _money(sale.discount))
-        + _tline(f"GST ({float(sale.gst_percent or 0):g}%)", "₹" + _money(sale.gst_amount))
+        + "".join(_tline(f"GST ({rate:g}%)", "₹" + _money(amount)) for rate, amount in invoice_tax_rows(sale, items))
         + _tline("Grand Total", "₹" + _money(sale.grand_total), bold=True, color=primary)
         + _tline("Paid", "₹" + _money(paid_total))
         + (_tline("Balance Due", "₹" + _money(balance), bold=True, color="#dc2626") if balance > 0.005 else "")
@@ -266,7 +268,8 @@ def render_invoice_email_rich(shop: dict, sale: Any, items: list[Any], paid_tota
         f"Customer: {sale.customer_name or 'Walk-in'}",
         "",
     ]
-    text_lines += [f"{it.product_name} x{it.quantity} = Rs.{_money(it.total_price)}" for it in items]
+    text_lines += [f"{it.product_name} x{display_quantity(it)} = Rs.{_money(it.total_price)}" for it in items]
+    text_lines += [f"GST ({rate:g}%): Rs.{_money(amount)}" for rate, amount in invoice_tax_rows(sale, items)]
     text_lines += ["", f"Grand Total: Rs.{_money(sale.grand_total)}", f"Paid: Rs.{_money(paid_total)}"]
     if balance > 0.005:
         text_lines.append(f"Balance Due: Rs.{_money(balance)}")
@@ -497,7 +500,7 @@ def build_invoice_pdf_rich(shop: dict, sale: Any, items: list[Any], paid_total: 
         for it in items:
             data.append([
                 Paragraph(escape(_latin(it.product_name)), st_small),
-                str(it.quantity),
+                display_quantity(it),
                 _money(it.unit_price),
                 _money(it.total_price),
             ])
@@ -539,7 +542,7 @@ def build_invoice_pdf_rich(shop: dict, sale: Any, items: list[Any], paid_total: 
                 row.append(" / ".join(x for x in (b, ex) if x) or "-")
             if show_gst:
                 row.append(f"{float(getattr(it, 'item_gst_percent', 0) or 0):g}%")
-            row += [str(it.quantity), _money(it.unit_price), _money(it.total_price)]
+            row += [display_quantity(it), _money(it.unit_price), _money(it.total_price)]
             data.append(row)
 
         it_tbl = Table(data, colWidths=cols, repeatRows=1)
@@ -573,17 +576,17 @@ def build_invoice_pdf_rich(shop: dict, sale: Any, items: list[Any], paid_total: 
 
     # Totals
     balance = round(float(sale.grand_total or 0) - float(paid_total or 0), 2)
-    gst_p = float(sale.gst_percent or 0)
     t_rows = [
         ["Subtotal", f"Rs.{_money(sale.subtotal)}"],
         ["Discount", f"-Rs.{_money(sale.discount)}"],
     ]
-    if tpl_id == "gst-tax-pro" and float(sale.gst_amount or 0) > 0:
-        half_g = round(float(sale.gst_amount or 0) / 2, 2)
-        t_rows.append([f"CGST ({gst_p / 2:g}%)", f"Rs.{_money(half_g)}"])
-        t_rows.append([f"SGST ({gst_p / 2:g}%)", f"Rs.{_money(float(sale.gst_amount or 0) - half_g)}"])
-    else:
-        t_rows.append([f"GST ({gst_p:g}%)", f"Rs.{_money(sale.gst_amount)}"])
+    for rate, tax in invoice_tax_rows(sale, items):
+        if tpl_id == "gst-tax-pro" and tax:
+            half_g = round(tax / 2, 2)
+            t_rows.append([f"CGST ({rate / 2:g}%)", f"Rs.{_money(half_g)}"])
+            t_rows.append([f"SGST ({rate / 2:g}%)", f"Rs.{_money(tax - half_g)}"])
+        else:
+            t_rows.append([f"GST ({rate:g}%)", f"Rs.{_money(tax)}"])
 
     grand_idx = len(t_rows)
     t_rows.append(["Grand Total", f"Rs.{_money(sale.grand_total)}"])

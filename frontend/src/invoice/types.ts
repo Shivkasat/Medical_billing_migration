@@ -119,6 +119,7 @@ export interface ExtendedSaleItem {
   barcode: string | null;
   item_gst_percent: number | null;
   quantity: number;
+  tablets_per_strip?: number | null;
   unit_price: number;
   total_price: number;
   batch_no?: string | null;

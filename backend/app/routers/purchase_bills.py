@@ -18,23 +18,110 @@ from datetime import date
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Request
+from pydantic import BaseModel, Field
 from sqlalchemy import case, func
 from sqlalchemy.orm import Session
 
 from app.core.audit import log_tenant_action
 from app.core.billing import _now, round2
 from app.core.body import lenient_json
-from app.core.branches import Scope, branch_scope, can_access_branch
+from app.core.branches import Scope, active_branch, branch_scope, can_access_branch
 from app.core.deps import ClientContext, get_tenant, require_client, require_permission
 from app.core.purchase_bills import EPS, FULL_MODES, balance_of, bill_json, payment_json, refresh_bill
 from app.core.tenancy import TenantScope
 from app.database import get_db
-from app.models.business import Purchase, PurchaseBill, PurchasePayment, Supplier
+from app.models.branch import Branch
+from app.models.business import Product, Purchase, PurchaseBill, PurchasePayment, Supplier, SupplierOrder
 from app.routers.suppliers import _sup
 
 router = APIRouter(prefix="/api/purchase-bills", tags=["purchase-bills"])
 
 _GENERIC = "Something went wrong. Please try again."
+
+
+class OrderLineInput(BaseModel):
+    product_id: int = Field(gt=0)
+    quantity: int = Field(gt=0, le=1_000_000)
+
+
+class SupplierOrderInput(BaseModel):
+    supplier_id: int = Field(gt=0)
+    lines: list[OrderLineInput] = Field(min_length=1, max_length=200)
+
+
+class SupplierReceiptInput(BaseModel):
+    received: dict[int, int]
+    previous: dict[int, int]
+
+
+def _order_json(order: SupplierOrder) -> dict:
+    received = sum(line["received"] for line in order.lines)
+    ordered = sum(line["quantity"] for line in order.lines)
+    status = "Received" if received == ordered else "Part received" if received else "Ordered"
+    return {"id": order.id, "branch_id": order.branch_id, "supplier_name": order.supplier_name,
+            "ordered_at": order.ordered_at.isoformat(), "lines": order.lines, "status": status}
+
+
+@router.get("/supplier-orders")
+def list_supplier_orders(
+    ctx: ClientContext = Depends(require_permission("purchase.view")),
+    t: TenantScope = Depends(get_tenant),
+    scope: Scope = Depends(branch_scope),
+):
+    orders = scope.apply(t.query(SupplierOrder), SupplierOrder.branch_id).order_by(SupplierOrder.id.desc()).all()
+    return {"orders": [_order_json(order) for order in orders]}
+
+
+@router.post("/supplier-orders")
+def create_supplier_order(
+    request: Request,
+    data: SupplierOrderInput,
+    ctx: ClientContext = Depends(require_permission("purchase.create")),
+    t: TenantScope = Depends(get_tenant),
+    branch: Branch = Depends(active_branch),
+):
+    supplier = t.query(Supplier).filter_by(id=data.supplier_id).first()
+    if supplier is None:
+        raise HTTPException(status_code=404, detail="Stockist not found.")
+    ids = {line.product_id for line in data.lines}
+    if len(ids) != len(data.lines):
+        raise HTTPException(status_code=400, detail="Select each medicine only once.")
+    products = {p.id: p.name for p in t.query(Product).filter(Product.id.in_(ids))}
+    if len(products) != len(ids):
+        raise HTTPException(status_code=404, detail="A medicine in this order was not found.")
+    lines = [{"product_id": line.product_id, "name": products[line.product_id], "quantity": line.quantity, "received": 0}
+             for line in data.lines]
+    order = t.create(SupplierOrder, branch_id=branch.id, supplier_id=supplier.id,
+                     supplier_name=supplier.agency_name, lines=lines)
+    t.db.flush()
+    log_tenant_action(t.db, ctx, request, "purchase.order_created", f"PO-{order.id}, {supplier.agency_name}")
+    t.db.commit()
+    return _order_json(order)
+
+
+@router.put("/supplier-orders/{oid:int}/receipt")
+def update_supplier_order_receipt(
+    oid: int,
+    request: Request,
+    data: SupplierReceiptInput,
+    ctx: ClientContext = Depends(require_permission("purchase.create")),
+    t: TenantScope = Depends(get_tenant),
+    branch: Branch = Depends(active_branch),
+):
+    order = t.query(SupplierOrder).filter_by(id=oid, branch_id=branch.id).with_for_update().first()
+    if order is None:
+        raise HTTPException(status_code=404, detail="Order not found in this branch.")
+    previous = {line["product_id"]: line["received"] for line in order.lines}
+    if data.previous != previous:
+        raise HTTPException(status_code=409, detail="This order changed. Reload it before updating receipts.")
+    if set(data.received) != set(previous) or any(
+        not 0 <= data.received[line["product_id"]] <= line["quantity"] for line in order.lines
+    ):
+        raise HTTPException(status_code=400, detail="Received quantities must be between zero and the ordered quantities.")
+    order.lines = [{**line, "received": data.received[line["product_id"]]} for line in order.lines]
+    log_tenant_action(t.db, ctx, request, "purchase.order_receipt", f"PO-{order.id}: {sum(data.received.values())} units received")
+    t.db.commit()
+    return _order_json(order)
 
 
 def _names(t: TenantScope) -> dict:

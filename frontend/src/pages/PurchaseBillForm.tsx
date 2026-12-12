@@ -52,6 +52,7 @@ interface Line {
   exp: string;
   gst: string;
   qty: string;
+  quantityUnit?: "tablet" | "strip";
   free: string;
   rate: string;
   disc: string;
@@ -205,6 +206,7 @@ export default function PurchaseBillForm({
     return {
       text,
       productId: p.id,
+      quantityUnit: l.productId === p.id && p.tablets_per_strip ? l.quantityUnit : undefined,
       hsn: p.hsn_code || "",
       pack: l.pack || p.pack_size || "",
       mfg: l.mfg || p.mfg_code || "",
@@ -221,7 +223,7 @@ export default function PurchaseBillForm({
     // Item name typed by hand: an exact (case-insensitive) match of an existing product links it too.
     const p = byName.get(value.trim().toLowerCase());
     if (!p) {
-      patch(l.key, { text: value, productId: null });
+      patch(l.key, { text: value, productId: null, quantityUnit: undefined });
       return;
     }
     patch(l.key, fromProduct(l, p, value));
@@ -382,15 +384,16 @@ export default function PurchaseBillForm({
         ...(!hasHeader && payMode !== "" ? { payment_mode: payMode, payment_splits: paySplits, bill_total: payable } : { bill_total: payable }),
         items: used.map(({ l }) => {
           const eff = 100 - ((100 - Math.min(Math.max(num(l.disc), 0), 100)) * (100 - billDiscPct)) / 100;
+          const stripSize = l.quantityUnit === "strip" ? products.find((product) => product.id === l.productId)?.tablets_per_strip ?? 1 : 1;
           return {
             product_id: l.productId,
             name: l.text.trim(),
-            quantity: Math.round(num(l.qty)),
-            free_qty: Math.round(num(l.free)),
-            purchase_cost: num(l.rate),
+            quantity: Math.round(num(l.qty)) * stripSize,
+            free_qty: Math.round(num(l.free)) * stripSize,
+            purchase_cost: num(l.rate) / stripSize,
             discount_percent: r2(eff),
             gst_percent: num(l.gst),
-            mrp: l.mrp.trim() || null,
+            mrp: l.mrp.trim() ? num(l.mrp) / stripSize : null,
             batch_no: l.batch.trim(),
             expiry_date: l.exp.trim(),
             pack_size: l.pack.trim(),
@@ -432,9 +435,9 @@ export default function PurchaseBillForm({
   return (
     <div>
       <div className="d-flex flex-wrap align-items-center gap-2 mb-3">
-        <input ref={photoInput} type="file" accept="image/*" hidden onChange={onPickPhoto} />
+        <input ref={photoInput} type="file" accept="image/*,application/pdf,.pdf" hidden onChange={onPickPhoto} />
         <button type="button" className="btn btn-sm" style={{ color: "#7c3aed", borderColor: "#7c3aed" }} onClick={() => photoInput.current?.click()} disabled={scanning || saving}>
-          {scanning ? "Bill padh raha hai… (10-30 sec)" : "📷 Scan Bill (Gemini)"}
+          {scanning ? "Bill padh raha hai… (10-30 sec)" : "Scan Bill (Photo / PDF)"}
         </button>
         {modelsQ.data && (
           <>
@@ -549,7 +552,7 @@ export default function PurchaseBillForm({
                     const numeric = col !== "item" && col !== "pack" && col !== "mfg" && col !== "batch" && col !== "exp";
                     const box = { width: WIDTH[col], minWidth: WIDTH[col] };
                     if (col === "item") {
-                      return (
+                  return (
                         <td key={col} style={cell}>
                           <TypeAhead<Product>
                             className="form-control form-control-sm"
@@ -605,6 +608,15 @@ export default function PurchaseBillForm({
                           onChange={(e) => onField(l, col, e.target.value)}
                           onKeyDown={(e) => onKeyDown(e, i, col)}
                         />
+                        {col === "qty" && !!products.find((p) => p.id === l.productId)?.tablets_per_strip && (
+                          <select className="form-select form-select-sm mt-1" aria-label={`Unit for row ${i + 1}`} value={l.quantityUnit ?? "tablet"}
+                            onChange={(e) => patch(l.key, { quantityUnit: e.target.value as Line["quantityUnit"] })}>
+                            <option value="tablet">Tablets</option><option value="strip">Strips</option>
+                          </select>
+                        )}
+                        {col === "rate" && !!products.find((p) => p.id === l.productId)?.tablets_per_strip && (
+                          <span className="small text-muted">Per {l.quantityUnit === "strip" ? "strip" : "tablet"}</span>
+                        )}
                       </td>
                     );
                   })}

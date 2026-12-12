@@ -22,11 +22,12 @@ All sale aggregates include refund rows (negative), exactly like Flask.
 """
 import csv
 import io
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 from math import ceil
 from typing import Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Response
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from pydantic import BaseModel, Field
 from sqlalchemy import DateTime, Numeric, and_, case, cast, func, or_
 from sqlalchemy.orm import Session
 
@@ -36,15 +37,89 @@ from app.core import branch_stock as bs
 from app.core.batches import _batch
 from app.core.branches import Scope, branch_scope
 from app.core.billing import round2
+from app.core.audit import log_tenant_action
+from app.core.branches import active_branch
 from app.core.date_filter import MAX_TZ_OFFSET_MIN, filter_sales_by_bounds, sale_date_bounds
 from app.core.deps import ClientContext, get_tenant, require_client, require_permission
 from app.core.shop import LOW_STOCK_THRESHOLD
 from app.core.tenancy import TenantScope
 from app.database import get_db
-from app.models.business import Product, ProductBatch, Sale, SaleItem, SalePayment
+from app.models.branch import Branch
+from app.models.business import CashClosing, Expense, Product, ProductBatch, Sale, SaleItem, SalePayment
+from app.models.platform import Client
 from app.routers.products import _prod
 
 router = APIRouter(prefix="/api/reports", tags=["reports"])
+
+
+def _cash_activity(t: TenantScope, scope: Scope, day: date, tz_offset: int) -> dict:
+    start, end = sale_date_bounds(day, day, tz_offset)
+    sales = filter_sales_by_bounds(scope.apply(t.query(Sale), Sale.branch_id), Sale, start, end)
+    has_payments = t.query(SalePayment).filter(SalePayment.sale_id == Sale.id).exists()
+    receipts = (
+        t.query(SalePayment).join(Sale, Sale.id == SalePayment.sale_id)
+        .filter(Sale.client_id == t.client_id, SalePayment.paid_at >= start, SalePayment.paid_at < end)
+    )
+    amounts = {"cash": 0.0, "upi": 0.0, "card": 0.0, "other": 0.0}
+    modes = scope.apply(receipts, Sale.branch_id).with_entities(SalePayment.mode, func.sum(SalePayment.amount)).group_by(SalePayment.mode)
+    paid = func.coalesce(Sale.amount_paid, Sale.grand_total)
+    direct = sales.filter(Sale.grand_total > 0, ~has_payments, paid > 0, Sale.payment_mode != "Due")
+    for rows in (modes, direct.with_entities(Sale.payment_mode, func.sum(paid)).group_by(Sale.payment_mode)):
+        for mode, amount in rows:
+            key = (mode or "").strip().lower()
+            amounts[key if key in amounts else "other"] += amount or 0
+    expenses = scope.apply(t.query(Expense), Expense.branch_id).filter(Expense.expense_date == day)
+    cash_expenses = expenses.filter(func.lower(Expense.payment_mode) == "cash").with_entities(func.sum(Expense.amount)).scalar()
+    total_refunds = sales.filter(Sale.grand_total < 0).with_entities(func.sum(Sale.grand_total)).scalar()
+    return {**{key: round2(value) for key, value in amounts.items()},
+            "cash_expenses": round2(cash_expenses or 0), "total_refunds": round2(-(total_refunds or 0))}
+
+
+class CashClosingInput(BaseModel):
+    opening: float = Field(ge=0, le=100_000_000, allow_inf_nan=False)
+    counted: float = Field(ge=0, le=100_000_000, allow_inf_nan=False)
+    cash_refunds: float = Field(ge=0, le=100_000_000, allow_inf_nan=False)
+
+
+@router.get("/cash-closing")
+def read_cash_closing(
+    day: date,
+    tz_offset: int = 0,
+    ctx: ClientContext = Depends(require_permission("reports.daily")),
+    t: TenantScope = Depends(get_tenant),
+    branch: Branch = Depends(active_branch),
+    scope: Scope = Depends(branch_scope),
+):
+    activity = _cash_activity(t, Scope((branch.id,), scope.default_id), day, tz_offset)
+    closing = t.query(CashClosing).filter_by(day=day, branch_id=branch.id).first()
+    return {"activity": activity, "closing": closing.snapshot if closing else None}
+
+
+@router.put("/cash-closing")
+def save_cash_closing(
+    request: Request,
+    day: date,
+    data: CashClosingInput,
+    tz_offset: int = 0,
+    ctx: ClientContext = Depends(require_permission("reports.daily")),
+    t: TenantScope = Depends(get_tenant),
+    branch: Branch = Depends(active_branch),
+    scope: Scope = Depends(branch_scope),
+):
+    t.db.query(Client.id).filter(Client.id == t.client_id).with_for_update().one()
+    activity = _cash_activity(t, Scope((branch.id,), scope.default_id), day, tz_offset)
+    opening, counted, refunds = round2(data.opening), round2(data.counted), round2(data.cash_refunds)
+    expected = round2(opening + activity["cash"] - activity["cash_expenses"] - refunds)
+    closed_at = datetime.now(timezone.utc)
+    snapshot = {**activity, "opening": opening, "counted": counted, "cash_refunds": refunds,
+                "expected": expected, "difference": round2(counted - expected), "closed_at": closed_at.isoformat()}
+    closing = t.query(CashClosing).filter_by(day=day, branch_id=branch.id).first()
+    if closing is None:
+        closing = t.create(CashClosing, day=day, branch_id=branch.id)
+    closing.snapshot, closing.closed_by, closing.closed_at = snapshot, ctx.user.id, closed_at
+    log_tenant_action(t.db, ctx, request, "reports.cash_closing", f"Branch {branch.id}, {day}: difference {snapshot['difference']}")
+    t.db.commit()
+    return {"activity": activity, "closing": snapshot}
 
 
 def _bounded_days(raw: str, default: int, low: int, high: int, label: str) -> int:
@@ -744,7 +819,7 @@ def billwise_export(
 
 # ── GST report (module 2) ────────────────────────────────────────────────────
 
-GST_SECTIONS = ("rates", "bills", "purchases")
+GST_SECTIONS = ("rates", "bills", "purchases", "hsn")
 
 
 def _gst_args(date_from: str, date_to: str, tz_offset: int):
@@ -788,7 +863,7 @@ def gst_export(
 ):
     """CSV of the GST report. section=rates (summary by rate) | bills (one row per sale / credit note) | purchases (one row per line)."""
     if section not in GST_SECTIONS:
-        raise HTTPException(status_code=400, detail="section must be rates, bills or purchases.")
+        raise HTTPException(status_code=400, detail="section must be rates, bills, purchases or hsn.")
     d1, d2, start, end = _gst_args(date_from, date_to, tz_offset)
     try:
         out = io.StringIO()
@@ -799,6 +874,10 @@ def gst_export(
             header, rows = gst_report.rates_csv_rows(gst_report.build(db, t.client_id, start, end, d1, d2, scope))
             w.writerow(header)
             w.writerows(rows)
+        elif section == "hsn":
+            w.writerow(["HSN", "GST %", "Net Taxable Value", "Net GST Amount"])
+            for row in gst_report.sales_by_hsn(db, t.client_id, start, end, scope):
+                w.writerow([_csv_safe(row["hsn"]), row["rate"], row["taxable"], row["gst"]])
         elif section == "bills":
             q = profit_report._scoped_sales(db, t.client_id, start, end, scope).order_by(Sale.sale_date.asc(), Sale.id.asc())
             rows = q.limit(MAX_EXPORT_ROWS + 1).all()

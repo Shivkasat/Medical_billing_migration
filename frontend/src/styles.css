@@ -29,6 +29,7 @@ body{background:#f4f5fb;font-family:'Segoe UI',system-ui,sans-serif;padding-bott
 .product-tile .tile-stock{font-size:.7rem;margin-top:2px;}
 .bi-row{display:grid;grid-template-columns:1fr 60px 90px 80px 28px;gap:6px;align-items:center;border-bottom:1px solid #f3f4f6;padding:6px 0;}
 .bi-row:last-child{border-bottom:none;}
+@media (min-width:768px){.bi-row-strip{grid-template-columns:1fr 132px 90px 28px 28px;}}
 .split-row{display:grid;grid-template-columns:1fr 1fr 28px;gap:6px;align-items:center;margin-bottom:6px;}
 @media print{body *{visibility:hidden;}#printArea,#printArea *{visibility:visible;}#printArea{position:absolute;left:0;top:0;width:100%;}.no-print{display:none!important;}}
 .draft-badge{background:#7c3aed;color:#fff;border-radius:50%;font-size:.72rem;padding:1px 5px;margin-left:4px;}

@@ -26,7 +26,7 @@ def test_scan_returns_raw_json_usage_and_cost(world, scan_body):
     call = world.http.calls_to(G)[0]
     assert call["headers"]["x-goog-api-key"] == SECRETS["gemini"] and SECRETS["gemini"] not in call["url"]
     sent = json.loads(call["body"])
-    assert sent["contents"][0]["parts"][0]["text"].startswith("You read ONE photo")            # the prompt is the gateway's own
+    assert sent["contents"][0]["parts"][0]["text"].startswith("You read ONE pharmacy wholesaler")
     assert sent["generationConfig"]["responseMimeType"] == "application/json"
 
 

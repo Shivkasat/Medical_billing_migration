@@ -6,7 +6,7 @@ import { api, errorMessage } from "../lib/api";
 import { fc, r2 } from "../lib/format";
 import { useDebounced, useToastOnError } from "../lib/hooks";
 import { useDoctorsAll, useMergedCustomers, useProductsAll, type Doctor, type Product } from "../lib/queries";
-import type { Customer, DraftBill, InvoiceData } from "../lib/sales";
+import { formatMedicineQuantity, type Customer, type DraftBill, type InvoiceData } from "../lib/sales";
 import InvoiceModal from "../ui/InvoiceModal";
 import Modal from "../ui/Modal";
 import ProductAutocomplete from "../ui/ProductAutocomplete";
@@ -31,6 +31,7 @@ interface BillItem {
   barcode: string;
   price: number;
   gst_percent: number;
+  tablets_per_strip?: number | null;
   qty: number;
   stock: number;
 }
@@ -42,6 +43,34 @@ interface SplitRow {
 
 // Legacy global `lastSaleId` — survives tab switches within one page load.
 let lastSaleId: number | null = null;
+
+function StripQuantity({ item, size, onChange }: { item: BillItem; size: number; onChange: (quantity: number) => boolean }) {
+  const [strips, setStrips] = useState(String(Math.floor(item.qty / size)));
+  const [loose, setLoose] = useState(String(item.qty % size));
+  useEffect(() => {
+    setStrips(String(Math.floor(item.qty / size)));
+    setLoose(String(item.qty % size));
+  }, [item.qty, size]);
+  function commit() {
+    const first = Number(strips);
+    const second = Number(loose);
+    if (first >= 0 && second >= 0 && Number.isInteger(first) && Number.isInteger(second) && onChange(first * size + second)) return;
+    setStrips(String(Math.floor(item.qty / size)));
+    setLoose(String(item.qty % size));
+  }
+  return (
+    <div className="d-flex gap-1">
+      <label className="small flex-fill">Strips
+        <input type="number" className="form-control form-control-sm" min={0} step={1} aria-label={`Strips of ${item.name}`}
+          value={strips} onChange={(e) => setStrips(e.target.value)} onBlur={commit} />
+      </label>
+      <label className="small flex-fill">Loose
+        <input type="number" className="form-control form-control-sm" min={0} step={1} aria-label={`Loose tablets of ${item.name}`}
+          value={loose} onChange={(e) => setLoose(e.target.value)} onBlur={commit} />
+      </label>
+    </div>
+  );
+}
 
 export default function BillingPage() {
   const toast = useToast();
@@ -69,12 +98,14 @@ export default function BillingPage() {
   const [custName, setCustName] = useState("");
   const [custPhone, setCustPhone] = useState("");
   const [custEmail, setCustEmail] = useState("");   // optional: saved to the customer so "Email bill" sends without asking
-  const canEmail = useAuth().can("notifications.invoice_email");
+  const { can } = useAuth();
+  const canEmail = can("notifications.invoice_email");
   const [docName, setDocName] = useState("");   // D34 - optional doctor on the bill (not kept by Hold / drafts)
   const [docReg, setDocReg] = useState("");
   const [discount, setDiscount] = useState("0");
   const [discountType, setDiscountType] = useState("amount");
   const [gst, setGst] = useState("0");
+  const [itemGst, setItemGst] = useState(true);
   const [payMode, setPayMode] = useState("Cash");
   const [splits, setSplits] = useState<SplitRow[]>([]);
   const splitKey = useRef(1);
@@ -96,12 +127,24 @@ export default function BillingPage() {
   const [batchChoiceScan, setBatchChoiceScan] = useState<ScanResolveResult | null>(null);
 
   // ── summary (legacy calcDiscount / updateBillSummary) ─────────────
-  const subtotal = r2(items.reduce((s, i) => s + i.price * i.qty, 0));
+  const subtotal = r2(items.reduce((s, i) => s + r2(i.price * i.qty), 0));
   const dv = parseFloat(discount) || 0;
-  const discountAmt = discountType === "percent" ? r2(Math.min((subtotal * dv) / 100, subtotal)) : r2(Math.min(dv, subtotal));
+  const discountAmt = r2(Math.max(0, discountType === "percent" ? Math.min((subtotal * dv) / 100, subtotal) : Math.min(dv, subtotal)));
   const gstPct = parseFloat(gst) || 0;
   const taxable = Math.max(subtotal - discountAmt, 0);
-  const gstAmt = r2((taxable * gstPct) / 100);
+  let runningPaise = 0;
+  let allocated = 0;
+  const itemRates = new Map<number, number>();
+  const subtotalPaise = Math.round(subtotal * 100);
+  for (const item of items) {
+    const amount = Math.round(r2(item.price * item.qty) * 100);
+    runningPaise += amount;
+    const cumulative = subtotalPaise ? Math.round(Math.round(discountAmt * 100) * runningPaise / subtotalPaise) : 0;
+    const tax = Math.round((amount - (cumulative - allocated)) * item.gst_percent / 100) / 100;
+    itemRates.set(item.gst_percent, r2((itemRates.get(item.gst_percent) ?? 0) + tax));
+    allocated = cumulative;
+  }
+  const gstAmt = itemGst ? r2([...itemRates.values()].reduce((sum, tax) => sum + tax, 0)) : r2((taxable * gstPct) / 100);
   const grand = r2(taxable + gstAmt);
   const splitRemaining = r2(grand - r2(splits.reduce((s, r) => s + (parseFloat(r.amount) || 0), 0)));
 
@@ -113,6 +156,7 @@ export default function BillingPage() {
       barcode: p.barcode || "",
       price: p.selling_price ?? 0,
       gst_percent: p.gst_percent || 0,
+      tablets_per_strip: p.tablets_per_strip,
       qty,
       stock: p.stock_qty,
     };
@@ -154,6 +198,7 @@ export default function BillingPage() {
     setDocReg("");
     setDiscount("0");
     setGst("0");
+    setItemGst(true);
     setDiscountType("amount");
     setPayMode("Cash");
     setBarcode("");
@@ -191,12 +236,14 @@ export default function BillingPage() {
       purchase_price: res.product.purchase_price,
       selling_price: res.selected_batch?.mrp ?? res.product.selling_price,
       stock_qty: res.selected_batch ? res.selected_batch.qty_remaining : res.product.stock_qty,
-      gst_percent: res.selected_batch?.gst_percent ?? res.product.gst_percent,
+      gst_percent: res.product.gst_percent,
       low_stock_threshold: 0,
       supplier_id: null,
       created_at: null,
       hsn_code: res.product.hsn_code ?? null,
       pack_size: res.product.pack_size ?? null,
+      tablets_per_strip: res.product.tablets_per_strip,
+      shelf_location: res.product.shelf_location,
       mfg_code: null,
     };
     const existing = items.find((i) => i.product_id === p.id);
@@ -264,10 +311,10 @@ export default function BillingPage() {
 
   /** Returns false (after a toast) when the quantity is rejected, so the input can snap back. */
   function setQty(idx: number, val: string): boolean {
-    const qty = parseInt(val, 10) || 0;
+    const qty = Number(val);
     const it = items[idx];
-    if (qty <= 0) {
-      toast("Qty must be > 0.", "error");
+    if (!Number.isSafeInteger(qty) || qty <= 0) {
+      toast("Enter a whole quantity greater than zero.", "error");
       return false;
     }
     if (qty > it.stock) {
@@ -296,6 +343,7 @@ export default function BillingPage() {
         discount_type: discountType,
         discount_value: dv,
         gst_percent: gstPct,
+        gst_by_item: itemGst,
         payment_mode: payMode,
         payment_splits,
         is_due: payMode === "Due",
@@ -332,6 +380,7 @@ export default function BillingPage() {
         d.items.filter((it) => it.product_id).map((it): BillItem => ({
           product_id: it.product_id as number, name: it.product_name, imei: it.imei || "", barcode: it.barcode || "",
           price: it.unit_price, gst_percent: it.item_gst_percent || 0, qty: it.quantity,
+          tablets_per_strip: it.tablets_per_strip,
           stock: (list.find((p) => p.id === it.product_id)?.stock_qty ?? 0) + it.quantity,   // this bill's own units are free to re-use
         })),
       );
@@ -340,6 +389,7 @@ export default function BillingPage() {
       setDocName(d.sale.doctor_name || "");
       setDocReg(d.sale.doctor_reg_no || "");
       setGst(String(d.sale.gst_percent || 0));
+      setItemGst(!!d.sale.gst_by_item);
       setDiscountType(d.sale.discount_type || "amount");
       setDiscount(String(d.sale.discount_value || 0));
       const mode = d.sale.payment_mode || "Cash";
@@ -414,6 +464,7 @@ export default function BillingPage() {
             name: String(it.name || prod?.name || "?"),
             price: Number(it.price || prod?.selling_price || 0),
             gst_percent: Number(it.gst_percent || prod?.gst_percent || 0),
+            tablets_per_strip: prod?.tablets_per_strip,
             qty: Number(it.qty || 1),
             stock: Number(prod?.stock_qty || 99),
             imei: String(it.imei || ""),
@@ -495,7 +546,7 @@ export default function BillingPage() {
 
   const tiles = list.filter((p) => {
     const f = tileFilter.trim().toLowerCase();
-    return !f || p.name.toLowerCase().includes(f) || (p.brand || "").toLowerCase().includes(f);
+    return !f || p.name.toLowerCase().includes(f) || (p.brand || "").toLowerCase().includes(f) || (p.shelf_location || "").toLowerCase().includes(f);
   });
 
   return (
@@ -509,6 +560,11 @@ export default function BillingPage() {
                 <span className="badge bg-secondary">{editId ? editInvoice : invoiceNo.data?.invoice_no ?? "INV-…"}</span>
               </div>
               <div className="d-flex gap-2 flex-wrap">
+                {can("reports.daily") && (
+                  <button type="button" className="btn btn-sm btn-outline-secondary" onClick={() => navigate("/reports", { state: { rep: "cash-closing" } })}>
+                    Cash Closing
+                  </button>
+                )}
                 {!editId && (
                   <>
                 <button type="button" className="btn btn-sm btn-outline-secondary" onClick={() => void hold()}>
@@ -664,9 +720,10 @@ export default function BillingPage() {
                       <div key={p.id} className="col-6 col-sm-4 col-md-3">
                         <div className={`product-tile${out ? " out" : ""}`} onClick={out ? undefined : () => addToBill(p, 1)}>
                           <div className="tile-name">{p.name}</div>
+                          {p.shelf_location && <div className="small text-muted">{p.shelf_location}</div>}
                           <div className="tile-price">{fc(p.selling_price)}</div>
                           <div className="tile-stock">
-                            <span className={`badge ${p.stock_qty > 0 ? "badge-ok" : "badge-low"}`}>{p.stock_qty}</span>
+                            <span className={`badge ${p.stock_qty > 0 ? "badge-ok" : "badge-low"}`}>{formatMedicineQuantity(p.stock_qty, p.tablets_per_strip)}</span>
                           </div>
                         </div>
                       </div>
@@ -678,14 +735,14 @@ export default function BillingPage() {
 
             <hr className="my-2" />
             {items.map((it, idx) => (
-              <div key={it.product_id} className="bi-row">
+              <div key={it.product_id} className={`bi-row${it.tablets_per_strip ? " bi-row-strip" : ""}`}>
                 <div>
                   <div className="fw-semibold" style={{ fontSize: ".9rem" }}>{it.name}</div>
                   <small className="text-muted">
                     {fc(it.price)} each{it.gst_percent ? ` · GST ${it.gst_percent}%` : ""}
                   </small>
                 </div>
-                <input
+                {it.tablets_per_strip ? <StripQuantity item={it} size={it.tablets_per_strip} onChange={(qty) => setQty(idx, String(qty))} /> : <input
                   type="number"
                   className="form-control form-control-sm"
                   min={1}
@@ -696,7 +753,7 @@ export default function BillingPage() {
                     if (e.target.value !== String(it.qty) && !setQty(idx, e.target.value)) e.target.value = String(it.qty);
                   }}
                   style={{ padding: "3px 6px" }}
-                />
+                />}
                 <div className="text-end fw-semibold">{fc(it.price * it.qty)}</div>
                 <div />
                 <button type="button" className="btn btn-sm text-danger border-0 p-0" aria-label="Remove" onClick={() => setItems(items.filter((_, i) => i !== idx))}>
@@ -722,10 +779,10 @@ export default function BillingPage() {
               </div>
               {discountType === "percent" && subtotal > 0 && <small className="text-success">= {fc(discountAmt)} off</small>}
             </div>
-            <div className="mb-2">
+            {!itemGst && <div className="mb-2">
               <label className="form-label" htmlFor="billGst">GST %</label>
               <input type="number" className="form-control" id="billGst" min={0} value={gst} onChange={(e) => setGst(e.target.value)} />
-            </div>
+            </div>}
             <div className="mb-2">
               <label className="form-label" htmlFor="billPaymentMode">Payment Mode</label>
               <select
@@ -777,7 +834,10 @@ export default function BillingPage() {
             <hr />
             <div className="d-flex justify-content-between"><span>Subtotal</span><strong>{fc(subtotal)}</strong></div>
             <div className="d-flex justify-content-between text-danger"><span>Discount</span><strong>-{fc(discountAmt)}</strong></div>
-            <div className="d-flex justify-content-between"><span>GST</span><strong>+{fc(gstAmt)}</strong></div>
+            {itemGst && [...itemRates.entries()].sort(([a], [b]) => a - b).map(([rate, tax]) => (
+              <div key={rate} className="d-flex justify-content-between"><span>GST ({rate}%)</span><strong>+{fc(tax)}</strong></div>
+            ))}
+            {!itemGst && <div className="d-flex justify-content-between"><span>GST</span><strong>+{fc(gstAmt)}</strong></div>}
             <hr className="my-1" />
             <div className="d-flex justify-content-between fs-5"><span>Grand Total</span><strong className="text-primary">{fc(grand)}</strong></div>
             <div className="d-grid gap-2 mt-3">
@@ -913,12 +973,14 @@ export default function BillingPage() {
                         purchase_price: b.purchase_price ?? prod.purchase_price,
                         selling_price: b.mrp ?? prod.selling_price,
                         stock_qty: b.qty_remaining,
-                        gst_percent: b.gst_percent ?? prod.gst_percent,
+                        gst_percent: prod.gst_percent,
                         low_stock_threshold: 0,
                         supplier_id: null,
                         created_at: null,
                         hsn_code: prod.hsn_code ?? null,
                         pack_size: prod.pack_size ?? null,
+                        tablets_per_strip: prod.tablets_per_strip,
+                        shelf_location: prod.shelf_location,
                         mfg_code: null,
                       },
                       1,

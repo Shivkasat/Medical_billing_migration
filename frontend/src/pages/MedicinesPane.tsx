@@ -3,6 +3,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "../auth/AuthContext";
 import { api, errorMessage } from "../lib/api";
 import { fc, r2 } from "../lib/format";
+import { formatMedicineQuantity } from "../lib/sales";
 import { useToastOnError } from "../lib/hooks";
 import { useManufacturersAll, useProductsAll, type Manufacturer, type Product } from "../lib/queries";
 import ConfirmDeleteModal from "../ui/ConfirmDeleteModal";
@@ -13,7 +14,7 @@ import { useToast } from "../ui/Toast";
 import TypeAhead from "../ui/TypeAhead";
 
 // Config section, "Medicines" pill (NEW screen). A medicine = a `products` row; this pane edits its defaults for Bill Entry:
-// name, pack size, manufacturer code, GST %, purchase rate (+ selling price). HSN is NOT shown on this screen (the column is kept
+// name, pack size, manufacturer code, GST %, purchase rate (+ selling price). HSN is saved in the medicine form (the column is kept
 // and never sent from here - the API leaves a missing key alone). The list is the cached full product list, searched in the
 // browser (GET /api/products?q= does not look at pack / mfg).
 //
@@ -24,6 +25,9 @@ interface FormState {
   orig: Product | null;
   name: string;
   pack_size: string;
+  hsn_code: string;
+  shelf_location: string;
+  tablets_per_strip: string;
   category: string;
   mfg_code: string;
   gst_percent: string;
@@ -31,7 +35,7 @@ interface FormState {
   selling_price: string;
 }
 
-const EMPTY_FORM: FormState = { id: null, orig: null, name: "", pack_size: "", category: "", mfg_code: "", gst_percent: "", purchase_price: "", selling_price: "" };
+const EMPTY_FORM: FormState = { id: null, orig: null, name: "", pack_size: "", hsn_code: "", shelf_location: "", tablets_per_strip: "", category: "", mfg_code: "", gst_percent: "", purchase_price: "", selling_price: "" };
 const LIMIT = 300;
 const str = (v: unknown): string => (v === null || v === undefined ? "" : String(v));
 const blankNum = (s: string): boolean => s.trim() === "";
@@ -58,7 +62,7 @@ export default function MedicinesPane() {
   const rows = all?.filter(
     (p) =>
       !q ||
-      [p.name, p.pack_size, p.mfg_code, p.barcode, p.brand].some((v) => (v || "").toLowerCase().includes(q)),
+      [p.name, p.pack_size, p.shelf_location, p.mfg_code, p.barcode, p.brand].some((v) => (v || "").toLowerCase().includes(q)),
   );
 
   async function openEdit(id: number) {
@@ -70,6 +74,9 @@ export default function MedicinesPane() {
         orig: p,
         name: str(p.name),
         pack_size: str(p.pack_size),
+        hsn_code: str(p.hsn_code),
+        shelf_location: str(p.shelf_location),
+        tablets_per_strip: str(p.tablets_per_strip),
         category: str(p.category),
         mfg_code: str(p.mfg_code),
         gst_percent: str(p.gst_percent ?? 0),
@@ -107,6 +114,9 @@ export default function MedicinesPane() {
       low_stock_threshold: o?.low_stock_threshold ?? 0,
       supplier_id: o?.supplier_id ?? null,
       pack_size: form.pack_size.trim(),
+      hsn_code: form.hsn_code.trim(),
+      shelf_location: form.shelf_location.trim(),
+      tablets_per_strip: form.tablets_per_strip.trim(),
       mfg_code: form.mfg_code.trim().toUpperCase(),
     };
     setSaving(true);
@@ -186,12 +196,12 @@ export default function MedicinesPane() {
               {shown?.map((p) => (
                 <tr key={p.id}>
                   <td className="fw-semibold">{p.name}</td>
-                  <td>{p.pack_size || "-"}</td>
+                  <td>{p.pack_size || "-"}{p.shelf_location && <div className="text-muted small">{p.shelf_location}</div>}</td>
                   <td>{p.mfg_code || "-"}</td>
                   <td>{p.gst_percent || 0}%</td>
                   <td>{fc(p.purchase_price)}</td>
                   <td>{fc(p.selling_price)}</td>
-                  <td>{p.stock_qty}</td>
+                  <td>{formatMedicineQuantity(p.stock_qty, p.tablets_per_strip)}</td>
                   <td className="text-center">
                     {can("inventory.edit") && (
                       <button type="button" className="btn btn-sm btn-outline-primary me-1" title="Edit" onClick={() => openEdit(p.id)}>
@@ -237,6 +247,10 @@ export default function MedicinesPane() {
               </div>
               <div className="row g-2 mb-2">
                 <Field id="medPack" label="Pack" wrap="col-6" placeholder="e.g. 10x10" value={form.pack_size} onChange={set("pack_size")} />
+                <Field id="medHsn" label="HSN code" wrap="col-6" maxLength={20} value={form.hsn_code} onChange={set("hsn_code")} />
+                <Field id="medShelf" label="Rack / shelf" wrap="col-6" value={form.shelf_location} onChange={set("shelf_location")} />
+                <Field id="medStrip" label="Tablets per strip" wrap="col-6" value={form.tablets_per_strip} onChange={set("tablets_per_strip")} />
+                {form.tablets_per_strip && <div className="col-12 small text-muted">Use per-tablet stock and prices. Check existing stock in Inventory before enabling this.</div>}
                 <div className="col-6">
                   <label className="form-label" htmlFor="medMfg">Mfg</label>
                   <TypeAhead<Manufacturer>

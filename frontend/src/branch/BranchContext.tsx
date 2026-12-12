@@ -40,7 +40,7 @@ export function BranchProvider({ children }: { children: ReactNode }) {
   const usable = useMemo(() => (q.data?.branches ?? []).filter((b) => b.status === "active"), [q.data]);
   const isOwner = !!q.data?.limit; // the server sends `limit` to the owner only
   const stored = getActiveBranchId();
-  const isAll = q.isSuccess && isOwner && stored === "all";
+  const isAll = q.isSuccess && isOwner && usable.length > 1 && stored === "all";
   const active = isAll ? null : usable.find((b) => b.id === stored) ?? usable.find((b) => b.id === q.data?.default_branch_id) ?? usable[0] ?? null;
   // Keep storage = the validated choice BEFORE children render (idempotent; the server re-checks anyway).
   if (q.isSuccess) {

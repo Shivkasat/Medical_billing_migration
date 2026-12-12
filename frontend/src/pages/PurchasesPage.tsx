@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useLocation } from "react-router-dom";
 import { useAuth } from "../auth/AuthContext";
 import { api, errorMessage } from "../lib/api";
 import { todayStr } from "../lib/format";
@@ -8,6 +9,7 @@ import { useToastOnError } from "../lib/hooks";
 import Field from "../ui/Field";
 import ProductAutocomplete from "../ui/ProductAutocomplete";
 import PurchaseBillForm from "./PurchaseBillForm";
+import SupplierOrdersPane from "./SupplierOrdersPane";
 import { useToast } from "../ui/Toast";
 
 // Purchase history is NOT on this tab any more (2026-10-23): it lives in History -> Purchase history (date filter, payment status, Edit, Pay).
@@ -46,6 +48,7 @@ const blankForm = (): FormState => ({ qty: "1", cost: "0", supplierId: "", batch
 
 export default function PurchasesPage() {
   const { can } = useAuth();
+  const location = useLocation();
   const toast = useToast();
   const queryClient = useQueryClient();
 
@@ -61,6 +64,9 @@ export default function PurchasesPage() {
   const [productId, setProductId] = useState<number | null>(null);
   const [saving, setSaving] = useState(false);
   const [mode, setMode] = useState<"bill" | "single">("bill");
+  const [section, setSection] = useState<"purchases" | "orders">(
+    location.state?.section === "orders" || !can("purchase.create") ? "orders" : "purchases",
+  );
 
   const set = (k: keyof FormState) => (e: { target: { value: string } }) => setForm((f) => ({ ...f, [k]: e.target.value }));
 
@@ -106,6 +112,12 @@ export default function PurchasesPage() {
   const rows = purchases.data?.purchases;
 
   return (
+    <>
+      <ul className="nav nav-pills mb-3">
+        {can("purchase.create") && <li className="nav-item"><button type="button" className={`nav-link${section === "purchases" ? " active" : ""}`} onClick={() => setSection("purchases")}>Bill Entry</button></li>}
+        {can("purchase.view") && <li className="nav-item"><button type="button" className={`nav-link${section === "orders" ? " active" : ""}`} onClick={() => setSection("orders")}>Supplier Orders</button></li>}
+      </ul>
+      {section === "orders" && can("purchase.view") ? <SupplierOrdersPane /> :
     <div className="row g-3">
       {can("purchase.create") && (
         <div className={mode === "bill" ? "col-12" : "col-12 col-lg-6"}>
@@ -164,6 +176,7 @@ export default function PurchasesPage() {
           </div>
         </div>
       )}
-    </div>
+    </div>}
+    </>
   );
 }

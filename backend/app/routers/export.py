@@ -142,6 +142,8 @@ def backup_import(
                 stock_qty=r.get("stock_qty", 0),
                 gst_percent=r.get("gst_percent", 0),
                 low_stock_threshold=r.get("low_stock_threshold", 5),
+                shelf_location=r.get("shelf_location"),
+                tablets_per_strip=r.get("tablets_per_strip"),
             ))
         # Sales / sale_items / payments are not re-imported (product ids shift) — same as Flask.
         log_tenant_action(db, ctx, request, "backup.import",

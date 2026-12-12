@@ -33,6 +33,7 @@ async function ensureCsrfCookie(): Promise<void> {
 }
 
 async function request<T>(method: string, path: string, body?: JsonBody): Promise<T> {
+  const branchId = path.startsWith("/api/") && !NO_BRANCH_HEADER.some((p) => path.startsWith(p)) ? getActiveBranchId() : null;
   const send = async (extraHeaders: Record<string, string>): Promise<T> => {
     const headers: Record<string, string> = { Accept: "application/json", ...extraHeaders };
     if (body !== undefined) headers["Content-Type"] = "application/json";
@@ -42,8 +43,7 @@ async function request<T>(method: string, path: string, body?: JsonBody): Promis
       if (csrf) headers["X-CSRF-Token"] = csrf;
     }
 
-    const branchId = getActiveBranchId();
-    if (branchId && path.startsWith("/api/") && !NO_BRANCH_HEADER.some((p) => path.startsWith(p))) {
+    if (branchId) {
       headers["X-Branch-Id"] = String(branchId); // D38: the backend validates it against the user's branches
     }
 
@@ -70,7 +70,7 @@ async function request<T>(method: string, path: string, body?: JsonBody): Promis
     return data as T;
   };
   // Cloud bundle: exactly the request above. Desktop bundle (compile-time flag, dead code in the cloud build): friendly errors + safe LAN writes (S4b).
-  if (__MEDVERSE_DESKTOP__) return desktopRequest<T>(method, path, body === undefined ? "" : JSON.stringify(body), send);
+  if (__MEDVERSE_DESKTOP__) return desktopRequest<T>(method, path, body === undefined ? "" : JSON.stringify(body), send, branchId);
   return send({});
 }
 

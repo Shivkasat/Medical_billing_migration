@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { Link } from "react-router-dom";
 import { api } from "../lib/api";
 import { fc, fmtDT, todayStr } from "../lib/format";
 import { useDebounced, useToastOnError } from "../lib/hooks";
@@ -317,6 +318,7 @@ interface ProductRow {
 }
 
 export function LowStockPane() {
+  const { can } = useAuth();
   const [search, setSearch] = useState("");
   const [category, setCategory] = useState("");
   const { page, setPage, pageSize, setPageSize } = usePaging();
@@ -336,6 +338,7 @@ export function LowStockPane() {
     <div className="card-s p-3">
       <div className="d-flex flex-wrap align-items-center gap-2 mb-3">
         <h6 className="fw-bold mb-0 me-auto">Low Stock</h6>
+        {can("purchase.view") && can("purchase.create") && <Link className="btn btn-sm btn-outline-primary" to="/purchases" state={{ section: "orders" }}>Create supplier order</Link>}
         <input type="search" className="form-control form-control-sm" style={{ maxWidth: 220 }} placeholder="Name, brand or barcode" aria-label="Search products" value={search} onChange={(e) => setSearch(e.target.value)} />
         <CategorySelect value={category} onChange={setCategory} />
       </div>

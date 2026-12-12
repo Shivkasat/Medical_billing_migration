@@ -53,6 +53,7 @@ test("fingerprint is stable and sensitive to method, path and body", () => {
   assert.notEqual(a, W.fingerprint("POST", "/api/sales", "{ }"));
   assert.notEqual(a, W.fingerprint("POST", "/api/purchases", "{}"));
   assert.notEqual(a, W.fingerprint("PUT", "/api/sales", "{}"));
+  assert.notEqual(W.fingerprint("POST", "/api/sales", "{}", 1), W.fingerprint("POST", "/api/sales", "{}", 2));
   assert.match(a, /^[0-9a-f]+$/);
 });
 

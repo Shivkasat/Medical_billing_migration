@@ -7,6 +7,7 @@ import { ProfitPane } from "./ProfitPane";
 import { GstPane } from "./GstPane";
 import { StockMovementPane } from "./StockMovementPane";
 import { AgeingPane } from "./AgeingPane";
+import CashClosingPane from "./CashClosingPane";
 
 // Port of the legacy Reports tab (templates/client/index.html): pills L141-L148 (perms as legacy).
 // Step 8g: Expiry pill (+ Supplier Returns) now lives in ExpiryPane.tsx (shop-chosen window, supplier-wise return list).
@@ -16,11 +17,12 @@ import { AgeingPane } from "./AgeingPane";
 // Module 3: Stock Movement pill (StockMovementPane.tsx: dead / slow stock + top sellers), perm inventory.view.
 // Module 4: Ageing pill (AgeingPane.tsx: outstanding udhaar by bill age), perm reports.daily.
 // The Dashboard expiry cards open the Expiry pill (navigation state).
-type Rep = "sales" | "billwise" | "gst" | "ageing" | "profit" | "lowstock" | "movement" | "valuation" | "expiry";
+type Rep = "sales" | "billwise" | "cash-closing" | "gst" | "ageing" | "profit" | "lowstock" | "movement" | "valuation" | "expiry";
 
 const PILLS: readonly { rep: Rep; label: string; perms: readonly string[] }[] = [
   { rep: "sales", label: "Sales", perms: ["reports.daily", "reports.monthly"] },
   { rep: "billwise", label: "Bill-wise", perms: ["reports.daily"] },
+  { rep: "cash-closing", label: "Cash Closing", perms: ["reports.daily"] },
   { rep: "gst", label: "GST", perms: ["reports.daily"] },
   { rep: "ageing", label: "Ageing", perms: ["reports.daily"] },
   { rep: "profit", label: "Profit", perms: ["reports.profit"] },
@@ -46,7 +48,7 @@ export default function ReportsPage() {
           </li>
         ))}
       </ul>
-      {rep === "expiry" ? <ExpiryPane /> : rep === "sales" ? <SalesPane initialGroup={asked === "monthly" ? "month" : "day"} /> : rep === "billwise" ? <BillwisePane /> : rep === "gst" ? <GstPane /> : rep === "ageing" ? <AgeingPane /> : rep === "profit" ? <ProfitPane /> : rep === "lowstock" ? <LowStockPane /> : rep === "movement" ? <StockMovementPane /> : <ValuationPane />}
+      {rep === "cash-closing" ? (canAny(["reports.daily"]) && <CashClosingPane />) : rep === "expiry" ? <ExpiryPane /> : rep === "sales" ? <SalesPane initialGroup={asked === "monthly" ? "month" : "day"} /> : rep === "billwise" ? <BillwisePane /> : rep === "gst" ? <GstPane /> : rep === "ageing" ? <AgeingPane /> : rep === "profit" ? <ProfitPane /> : rep === "lowstock" ? <LowStockPane /> : rep === "movement" ? <StockMovementPane /> : <ValuationPane />}
     </>
   );
 }

@@ -103,7 +103,7 @@ def _sale(s: Sale) -> dict:
         "doctor_name": s.doctor_name, "doctor_reg_no": s.doctor_reg_no,
         "subtotal": s.subtotal, "discount": s.discount,
         "discount_type": s.discount_type, "discount_value": s.discount_value,
-        "gst_percent": s.gst_percent, "gst_amount": s.gst_amount,
+        "gst_percent": s.gst_percent, "gst_amount": s.gst_amount, "gst_by_item": s.gst_by_item,
         "grand_total": s.grand_total, "payment_mode": s.payment_mode,
         "payment_splits": s.payment_splits, "profit": s.profit,
         "status": s.status, "amount_paid": s.amount_paid, "notes": s.notes,
@@ -115,11 +115,27 @@ def _sitem(i) -> dict:
         "id": i.id, "sale_id": i.sale_id, "product_id": i.product_id,
         "product_name": i.product_name, "imei": i.imei, "barcode": i.barcode,
         "item_gst_percent": i.item_gst_percent, "quantity": i.quantity,
+        "taxable_amount": i.taxable_amount, "tax_amount": i.tax_amount, "hsn_code": i.hsn_code,
+        "tablets_per_strip": i.tablets_per_strip,
         "unit_price": i.unit_price, "purchase_price": i.purchase_price,
         "total_price": i.total_price,
         "batch_no": getattr(i, "batch_no", None),
         "expiry_date": i.expiry_date.isoformat() if getattr(i, "expiry_date", None) else None,
     }
+
+
+def display_quantity(item) -> str:
+    size = getattr(item, "tablets_per_strip", None)
+    quantity = item.quantity
+    if not size:
+        return str(quantity)
+    strips, loose = divmod(quantity, size)
+    parts = []
+    if strips:
+        parts.append(f"{strips} {'strip' if strips == 1 else 'strips'}")
+    if loose or not strips:
+        parts.append(f"{loose} loose")
+    return " + ".join(parts)
 
 
 def _spay(p) -> dict:

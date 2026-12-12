@@ -18,6 +18,7 @@ export interface SaleRow {
   discount_value: number | null;
   gst_percent: number | null;
   gst_amount: number | null;
+  gst_by_item?: boolean;
   grand_total: number | null;
   payment_mode: string | null;
   status: string | null;
@@ -33,6 +34,11 @@ export interface SaleItemRow {
   imei: string | null;
   barcode: string | null;
   item_gst_percent: number | null;
+  taxable_amount?: number | null;
+  tax_amount?: number | null;
+  hsn_code?: string | null;
+  tablets_per_strip?: number | null;
+  refundable_quantity?: number;
   quantity: number;
   unit_price: number;
   total_price: number;
@@ -90,4 +96,21 @@ export function saleBalance(s: Pick<SaleRow, "grand_total" | "amount_paid">): nu
   const grand = s.grand_total || 0;
   const paid = s.amount_paid ?? grand;
   return r2(grand > 0 ? grand - paid : 0);
+}
+
+export function gstByRate<T>(items: readonly T[], rateOf: (item: T) => number, taxOf: (item: T) => number) {
+  const grouped = new Map<number, number>();
+  for (const item of items) {
+    const rate = rateOf(item);
+    grouped.set(rate, r2((grouped.get(rate) ?? 0) + taxOf(item)));
+  }
+  return [...grouped.entries()].sort(([a], [b]) => a - b);
+}
+
+export function formatMedicineQuantity(quantity: number, tabletsPerStrip?: number | null): string {
+  if (!tabletsPerStrip) return String(quantity);
+  const strips = Math.floor(quantity / tabletsPerStrip);
+  const loose = quantity % tabletsPerStrip;
+  return [strips ? `${strips} ${strips === 1 ? "strip" : "strips"}` : "",
+          loose || !strips ? `${loose} loose` : ""].filter(Boolean).join(" + ");
 }

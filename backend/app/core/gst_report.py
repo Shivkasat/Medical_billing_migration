@@ -3,11 +3,9 @@ GST report (module 2) - GET /api/reports/gst and /api/reports/gst/export. One pl
 three CSV files can never disagree.
 
 HOW GST IS STORED IN THIS APP (audited, see PROJECT_DOCS changelog #22)
-  Sales     ONE GST rate per BILL: `sales.gst_percent`. core: taxable = subtotal - bill discount, `gst_amount` = taxable * rate / 100,
-            grand_total = taxable + gst_amount (routers/sales.py). `sale_items.item_gst_percent` is only a copy of the product's rate;
-            it is NOT used in any bill total, so it is not used here either (a bill is reported at the rate it was charged at).
-  Refunds   a NEW row `REF-...` with NEGATIVE subtotal / discount / gst_amount / grand_total, same gst_percent as the original bill
-            (routers/refunds.py). Here they are the credit notes: shown as "returns", and netted in the net columns.
+  Sales     Legacy invoices use the saved bill rate and amounts. Item-wise invoices use the saved line HSN, rate, taxable value
+            and GST after allocating the invoice discount. A mixed invoice can appear in several rate rows and counts once in the total.
+  Refunds   Negative `REF-...` amounts come from the original bill's saved tax. They appear as credit notes and reduce net amounts.
   Purchases one row per line: quantity x purchase_cost, less discount_percent, GST `gst_percent` on the discounted amount
             (the same rule as core/purchase_bills.line_amount). A line without a rate (old rows, single-item form) counts as 0 %.
 
@@ -19,7 +17,7 @@ DEFINITIONS
   CGST / SGST     OUTPUT side only: net GST split in two halves. The app has no customer state / place of supply, so every sale is
                   treated as intra-state (B2C retail); IGST is NOT tracked. The purchase side has no split (supplier state unknown).
   Period          sales = the shop's LOCAL days (browser tz_offset, like every sales report); purchases = their plain bill date.
-NOT built / NOT tracked (so not invented): HSN-wise summary (GST is per bill, not per line), customer GSTIN, purchase-return GST
+Not tracked: customer GSTIN, purchase-return GST
 (purchase_returns hold a value without GST), reverse charge, cess, e-invoice / GSTR JSON. "Net payable" is NOT shown: input
 credit depends on the supplier's filing and on returns this app does not carry GST for.
 """
@@ -31,7 +29,7 @@ from sqlalchemy.orm import Session
 
 from app.core.billing import round2
 from app.core.profit_report import _scoped_sales
-from app.models.business import Purchase, Sale, Supplier
+from app.models.business import Purchase, Sale, SaleItem, Supplier
 
 MAX_EXPORT_ROWS = 50000
 
@@ -53,8 +51,9 @@ def sales_by_rate(db: Session, cid: int, start, end, scope=None) -> dict:
     taxable = sub - func.coalesce(Sale.discount, 0)
     gst = func.coalesce(Sale.gst_amount, 0)
     rate = func.coalesce(Sale.gst_percent, 0)
+    sales = _scoped_sales(db, cid, start, end, scope)
     rows = (
-        _scoped_sales(db, cid, start, end, scope)
+        sales.filter(Sale.gst_by_item.is_(False))
         .with_entities(
             rate.label("rate"),
             func.sum(case((sub >= 0, 1), else_=0)).label("bills"),
@@ -71,6 +70,23 @@ def sales_by_rate(db: Session, cid: int, start, end, scope=None) -> dict:
         a = acc.setdefault(_key(r.rate), [0, 0, 0.0, 0.0, 0.0, 0.0])
         for i, v in enumerate((r.bills, r.refunds, r.taxable_sales, r.taxable_returns, r.gst_sales, r.gst_returns)):
             a[i] += float(v or 0)
+    line_rate = func.coalesce(SaleItem.item_gst_percent, 0)
+    for row in (
+        _gst_lines(sales, cid)
+        .with_entities(
+            line_rate.label("rate"),
+            func.count(func.distinct(case((sub >= 0, Sale.id)))).label("bills"),
+            func.count(func.distinct(case((sub < 0, Sale.id)))).label("refunds"),
+            func.sum(case((sub >= 0, SaleItem.taxable_amount), else_=0)).label("taxable_sales"),
+            func.sum(case((sub < 0, -SaleItem.taxable_amount), else_=0)).label("taxable_returns"),
+            func.sum(case((sub >= 0, SaleItem.tax_amount), else_=0)).label("gst_sales"),
+            func.sum(case((sub < 0, -SaleItem.tax_amount), else_=0)).label("gst_returns"),
+        )
+        .group_by(line_rate)
+    ):
+        a = acc.setdefault(_key(row.rate), [0, 0, 0.0, 0.0, 0.0, 0.0])
+        for i, value in enumerate((row.bills, row.refunds, row.taxable_sales, row.taxable_returns, row.gst_sales, row.gst_returns)):
+            a[i] += float(value or 0)
     out = []
     for rt in sorted(acc):
         bills, refunds, ts, tr, gs, gr = acc[rt]
@@ -84,7 +100,28 @@ def sales_by_rate(db: Session, cid: int, start, end, scope=None) -> dict:
         })
     keys = ("bills", "refunds", "taxable_sales", "taxable_returns", "net_taxable", "gst_sales", "gst_returns", "net_gst", "cgst", "sgst", "net_total")
     totals = {k: (sum(r[k] for r in out) if k in ("bills", "refunds") else round2(sum(r[k] for r in out))) for k in keys}
+    totals["bills"], totals["refunds"] = [
+        int(value or 0) for value in sales.with_entities(
+            func.sum(case((sub >= 0, 1), else_=0)), func.sum(case((sub < 0, 1), else_=0)),
+        ).one()
+    ]
     return {"rows": out, "totals": totals}
+
+
+def _gst_lines(sales, cid):
+    return sales.join(SaleItem, SaleItem.sale_id == Sale.id).filter(
+        Sale.gst_by_item.is_(True), SaleItem.client_id == cid, SaleItem.taxable_amount.is_not(None),
+    )
+
+
+def sales_by_hsn(db: Session, cid: int, start, end, scope=None) -> list[dict]:
+    hsn = func.coalesce(SaleItem.hsn_code, "")
+    rate = func.coalesce(SaleItem.item_gst_percent, 0)
+    rows = (_gst_lines(_scoped_sales(db, cid, start, end, scope), cid)
+            .with_entities(hsn, rate, func.sum(SaleItem.taxable_amount), func.sum(SaleItem.tax_amount))
+            .group_by(hsn, rate).order_by(hsn, rate))
+    return [{"hsn": code, "rate": _key(tax_rate), "taxable": round2(taxable), "gst": round2(gst)}
+            for code, tax_rate, taxable, gst in rows]
 
 
 # ── input side: purchases by rate ────────────────────────────────────────────
@@ -130,6 +167,7 @@ def purchases_by_rate(db: Session, cid: int, d_from: Optional[date], d_to: Optio
 def build(db: Session, cid: int, start, end, d_from: Optional[date], d_to: Optional[date], scope=None) -> dict:
     return {
         "sales": sales_by_rate(db, cid, start, end, scope),
+        "sales_hsn": sales_by_hsn(db, cid, start, end, scope),
         "purchases": purchases_by_rate(db, cid, d_from, d_to, scope),
     }
 
@@ -171,7 +209,7 @@ def bill_csv_row(s: Sale, tz_offset: int) -> list:
     gst = round2(s.gst_amount)
     cgst, sgst = split_gst(gst)
     return [s.invoice_no, local_day(s.sale_date, tz_offset), "Credit note (refund)" if sub < 0 else "Sale", s.customer_name or "",
-            s.customer_phone or "", _key(s.gst_percent), taxable, cgst, sgst, gst, round2(s.grand_total), s.status or ""]
+            s.customer_phone or "", "Item-wise" if s.gst_by_item else _key(s.gst_percent), taxable, cgst, sgst, gst, round2(s.grand_total), s.status or ""]
 
 
 BILL_HEADER = ["Invoice", "Date (local)", "Type", "Customer", "Phone", "GST %", "Taxable Value", "CGST", "SGST", "GST Amount",

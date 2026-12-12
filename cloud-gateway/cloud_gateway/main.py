@@ -185,8 +185,11 @@ def create_app(settings: Settings, *, http: HttpFn | None = None, clock: Callabl
             mime = body.mime_type.strip().lower()
             mime = "image/jpeg" if mime == "image/jpg" else mime
             if mime not in ALLOWED_MIME:
-                raise E.InvalidRequest("Only JPG, PNG or WEBP photos are accepted.", details={"fields": ["mime_type"]})
-            return scanner.scan(decode_image(body.image_base64), mime, body.model, body.thinking)
+                raise E.InvalidRequest("Choose a JPG, PNG, WEBP or PDF file.", details={"fields": ["mime_type"]})
+            image = decode_image(body.image_base64)
+            if mime == "application/pdf" and not image.startswith(b"%PDF-"):
+                raise E.InvalidRequest("Choose a valid PDF file.", details={"fields": ["image_base64"]})
+            return scanner.scan(image, mime, body.model, body.thinking)
         return run(request, ident, "bill_scan", work)
 
     @app.post("/v1/email/send")

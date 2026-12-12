@@ -506,7 +506,7 @@ def test_migrate_uses_the_frozen_alembic_folder(monkeypatch, tmp_path):
 
 def test_alembic_head_of_the_real_chain_is_found_and_a_fork_is_refused(tmp_path):
     from scripts.desktop_build import smoke
-    assert smoke.alembic_head(BACKEND / "alembic" / "versions") == "0029"
+    assert smoke.alembic_head(BACKEND / "alembic" / "versions") == "0034"
     (tmp_path / "a.py").write_text("revision: str = 'a'\ndown_revision: str | None = None\n")
     (tmp_path / "b.py").write_text("revision = 'b'\ndown_revision = 'a'\n")
     (tmp_path / "c.py").write_text("revision = 'c'\ndown_revision = 'a'\n")

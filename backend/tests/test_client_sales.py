@@ -49,6 +49,54 @@ def _stock(db, pid):
     return db.get(Product, pid).stock_qty
 
 
+def test_item_gst_apportions_discount_and_refunds_original_tax(client, db, make_tenant):
+    tenant, _ = make_tenant()
+    first = _product(db, tenant.id, gst=5)
+    second = _product(db, tenant.id, name="Second medicine", gst=18)
+    db.get(Product, first).hsn_code = "3004"
+    db.get(Product, second).hsn_code = "3003"
+    db.commit()
+    _login(client)
+    response = client.post("/api/sales", json={
+        "gst_by_item": True, "discount_type": "percent", "discount_value": 10,
+        "items": [{"product_id": first, "quantity": 2}, {"product_id": second, "quantity": 1}],
+    })
+    assert response.status_code == 200, response.text
+    sale_id = response.json()["sale_id"]
+    invoice = client.get(f"/api/sales/{sale_id}").json()
+    assert invoice["sale"]["gst_amount"] == 25.2
+    line = next(item for item in invoice["items"] if item["product_id"] == first)
+    assert (line["taxable_amount"], line["tax_amount"], line["hsn_code"]) == (180, 9, "3004")
+    url = f"/api/sales/{sale_id}/refund"
+    for _ in range(2):
+        refund = client.post(url, json={"items": [{"sale_item_id": line["id"], "quantity": 1}]})
+        assert refund.status_code == 200, refund.text
+        assert refund.json()["refund_amount"] == 94.5
+    assert client.post(url, json={"items": [{"sale_item_id": line["id"], "quantity": 1}]}).status_code == 400
+    report = client.get("/api/reports/gst").json()
+    assert report["sales"]["totals"]["net_gst"] == 16.2
+    assert report["sales"]["totals"]["bills"] == 1
+    assert [(row["hsn"], row["gst"]) for row in report["sales_hsn"]] == [("3003", 16.2), ("3004", 0)]
+
+
+def test_strip_medicine_uses_tablets_for_stock_and_snapshots_strip_size(client, db, make_tenant):
+    tenant, _ = make_tenant()
+    pid = _product(db, tenant.id, stock=30, sell=2)
+    db.get(Product, pid).tablets_per_strip = 10
+    db.commit()
+    _login(client)
+    sale = _bill(client, pid, qty=13, gst_by_item=True)
+    assert sale.status_code == 200, sale.text
+    sale_id = sale.json()["sale_id"]
+    assert _stock(db, pid) == 17
+    invoice = client.get(f"/api/sales/{sale_id}").json()
+    item = invoice["items"][0]
+    assert item["quantity"] == 13 and item["tablets_per_strip"] == 10 and item["total_price"] == 26
+    refund = client.post(f"/api/sales/{sale_id}/refund", json={"items": [{"sale_item_id": item["id"], "quantity": 3}]})
+    assert refund.status_code == 200, refund.text
+    assert _stock(db, pid) == 20
+
+
 # ── auth / permissions ───────────────────────────────────────────────────────
 
 def test_all_routes_require_login(client):

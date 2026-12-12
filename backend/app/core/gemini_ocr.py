@@ -36,7 +36,7 @@ GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/models/{model}:ge
 GEMINI_RETRY_DELAYS = (2.0, 5.0)    # wait before retry 1 / 2 when Gemini says busy (a failed request is not billed)
 GEMINI_RETRY_CODES = (429, 500, 502, 503, 504)
 
-ALLOWED_MIME = {"image/jpeg", "image/png", "image/webp"}
+ALLOWED_MIME = {"image/jpeg", "image/png", "image/webp", "application/pdf"}
 MAX_IMAGE_BYTES = 8 * 1024 * 1024   # decoded image; the browser shrinks photos to ~0.5 MB first
 MAX_ITEMS = 200                     # same cap as /api/purchases/bulk
 
@@ -52,7 +52,7 @@ class ScanError(Exception):
         self.http = http             # the raw Gemini HTTP status (0 = none)
 
 
-PROMPT = """You read ONE photo of a pharmacy wholesaler's TAX INVOICE (India) and return the data as JSON.
+PROMPT = """You read ONE pharmacy wholesaler's TAX INVOICE (India), supplied as a photo or PDF, and return the data as JSON.
 The photo may be rotated, slightly blurred, a phone screenshot of a dot-matrix printout, or a printed page with pen marks.
 
 WHO IS WHO

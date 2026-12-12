@@ -21,6 +21,7 @@ from sqlalchemy.orm import Session
 
 from app.core.batches import consume_batches_fefo
 from app.core.billing import _now, _sale, _sitem, _spay, generate_invoice_no, round2, sale_paid
+from app.core.sale_tax import calculate_lines, refunded_quantities
 from app.core.body import lenient_json
 from app.core.date_filter import filter_sales_by_bounds, sale_date_bounds
 from app.core.deps import ClientContext, get_tenant, require_client, require_permission
@@ -132,7 +133,17 @@ def create_sale(
             discount = round2(min(discount_value, subtotal))
 
         taxable = round2(max(subtotal - discount, 0))
-        gst_amount = round2(taxable * gst_percent / 100)
+        gst_by_item = data.get("gst_by_item") is True
+        if gst_by_item:
+            discount = max(0, discount)
+            taxable = round2(max(subtotal - discount, 0))
+            gst_percent = 0
+            breakdown = calculate_lines([(li["total_price"], li["item_gst_percent"]) for li in line_items], discount)
+            for li, (line_taxable, line_tax) in zip(line_items, breakdown):
+                li.update(taxable_amount=line_taxable, tax_amount=line_tax)
+            gst_amount = round2(sum(tax for _, tax in breakdown))
+        else:
+            gst_amount = round2(taxable * gst_percent / 100)
         grand_total = round2(taxable + gst_amount)
         profit = round2(subtotal - total_purchase_cost - discount)
 
@@ -158,6 +169,7 @@ def create_sale(
             discount_value=discount_value,
             gst_percent=gst_percent,
             gst_amount=gst_amount,
+            gst_by_item=gst_by_item,
             grand_total=grand_total,
             payment_mode=payment_mode,
             payment_splits=splits_json,
@@ -191,6 +203,10 @@ def create_sale(
                 imei=li["imei"],
                 barcode=li["barcode"],
                 item_gst_percent=li["item_gst_percent"],
+                taxable_amount=li.get("taxable_amount"),
+                tax_amount=li.get("tax_amount"),
+                hsn_code=li["product"].hsn_code,
+                tablets_per_strip=li["product"].tablets_per_strip,
                 quantity=li["quantity"],
                 unit_price=li["unit_price"],
                 purchase_price=li["purchase_price"],
@@ -261,12 +277,20 @@ def get_sale(
                 and sale.branch_id not in allowed_branch_ids(t.db, ctx.user)):
             raise HTTPException(status_code=404, detail="Invoice not found.")
         payments = t.query(SalePayment).filter_by(sale_id=sid).order_by(SalePayment.id.asc()).all()
+        items = [_sitem(item) for item in sale.items]
+        if sale.gst_by_item and sale.invoice_no.startswith("REF-"):
+            for item in items:
+                item["refundable_quantity"] = 0
+        elif sale.gst_by_item and sale.items:
+            returned = refunded_quantities(t, sale.items)
+            for item, original in zip(items, sale.items):
+                item["refundable_quantity"] = max(0, original.quantity - returned.get(original.sync_uuid, 0))
         paid_total = sale_paid(sale, sum(p.amount for p in payments))
         balance = round2((sale.grand_total or 0) - paid_total) if (sale.grand_total or 0) > 0 else 0
         return {
             "success": True,
             "sale": _sale(sale),
-            "items": [_sitem(i) for i in sale.items],
+            "items": items,
             "shop": get_shop_info(t),
             "payments": [_spay(p) for p in payments],
             "total_paid": paid_total,

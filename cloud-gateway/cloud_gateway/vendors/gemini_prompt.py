@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from typing import Any
 
-PROMPT = """You read ONE photo of a pharmacy wholesaler's TAX INVOICE (India) and return the data as JSON.
+PROMPT = """You read ONE pharmacy wholesaler's TAX INVOICE (India), supplied as a photo or PDF, and return the data as JSON.
 The photo may be rotated, slightly blurred, a phone screenshot of a dot-matrix printout, or a printed page with pen marks.
 
 WHO IS WHO

@@ -8,6 +8,7 @@ import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-quer
 import { useAuth } from "../auth/AuthContext";
 import { api, errorMessage } from "../lib/api";
 import { fc } from "../lib/format";
+import { formatMedicineQuantity } from "../lib/sales";
 import { useSuppliersAll, type Product } from "../lib/queries";
 import { useDebounced, useToastOnError } from "../lib/hooks";
 import ConfirmDeleteModal from "../ui/ConfirmDeleteModal";
@@ -27,6 +28,8 @@ interface FormState {
   name: string;
   brand: string;
   category: string;
+  shelf_location: string;
+  tablets_per_strip: string;
   imei: string;
   barcode: string;
   purchase_price: string;
@@ -39,7 +42,7 @@ interface FormState {
 }
 
 const EMPTY: FormState = {
-  id: null, name: "", brand: "", category: "", imei: "", barcode: "",
+  id: null, name: "", brand: "", category: "", shelf_location: "", tablets_per_strip: "", imei: "", barcode: "",
   purchase_price: "", selling_price: "", stock_qty: "", gst_percent: "0", low_stock_threshold: "5",
   warranty_months: "0", supplier_id: "",
 };
@@ -85,6 +88,8 @@ export default function ProductsPage() {
         name: str(p.name),
         brand: str(p.brand),
         category: str(p.category),
+        shelf_location: str(p.shelf_location),
+        tablets_per_strip: str(p.tablets_per_strip),
         imei: str(p.imei),
         barcode: str(p.barcode),
         purchase_price: str(p.purchase_price ?? 0),
@@ -121,6 +126,8 @@ export default function ProductsPage() {
       name,
       brand: form.brand.trim(),
       category: form.category.trim(),
+      shelf_location: form.shelf_location.trim(),
+      tablets_per_strip: form.tablets_per_strip.trim(),
       imei: form.imei.trim(),
       barcode: form.barcode.trim(),
       purchase_price: form.purchase_price || 0,
@@ -282,6 +289,7 @@ export default function ProductsPage() {
                       <small className="text-muted">
                         {p.brand || ""}
                         {p.category ? " · " + p.category : ""}
+                        {p.shelf_location ? " · " + p.shelf_location : ""}
                       </small>
                       {p.imei ? (
                         <>
@@ -294,7 +302,7 @@ export default function ProductsPage() {
                       <small>{p.barcode || "-"}</small>
                     </td>
                     <td>
-                      <span className={`badge ${isLow ? "badge-low" : "badge-ok"}`}>{p.stock_qty}</span>
+                      <span className={`badge ${isLow ? "badge-low" : "badge-ok"}`}>{formatMedicineQuantity(p.stock_qty, p.tablets_per_strip)}</span>
                       <br />
                       <small className="text-muted">Min:{thr}</small>
                     </td>
@@ -350,6 +358,9 @@ export default function ProductsPage() {
                   <label className="form-label" htmlFor="productCategory">Category</label>
                   <CategoryPicker id="productCategory" value={form.category} onChange={(v) => setForm((f) => (f ? { ...f, category: v } : f))} />
                 </div>
+                <Field id="productShelf" label="Rack / shelf" wrap="col-6" value={form.shelf_location} onChange={set("shelf_location")} />
+                <Field id="productStrip" label="Tablets per strip" wrap="col-6" type="number" min={1} max={999} value={form.tablets_per_strip} onChange={set("tablets_per_strip")} />
+                {form.tablets_per_strip && <div className="col-12 small text-muted">Use per-tablet stock and prices. Existing quantities and prices keep their saved values.</div>}
                 <Field id="productImei" label="IMEI" wrap="col-12 col-md-6" value={form.imei} onChange={set("imei")} />
                 <div className="col-12 col-md-6">
                   <label className="form-label" htmlFor="productBarcode">Barcode</label>

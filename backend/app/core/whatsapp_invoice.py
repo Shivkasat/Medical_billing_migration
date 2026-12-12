@@ -21,6 +21,8 @@ from datetime import datetime, timedelta, timezone
 from sqlalchemy.orm import Session
 
 from app.core import whatsapp as wa
+from app.core.billing import display_quantity
+from app.core.sale_tax import invoice_tax_rows
 from app.core.shop import get_shop_info
 from app.core.tenancy import TenantScope
 from app.models.business import Sale, SalePayment
@@ -60,10 +62,10 @@ def build_invoice_text(t: TenantScope, sale: Sale, paid_total: float) -> str:
     lines = [f"*{shop['name']}*", str(shop["address"] or ""), "",
              f"Invoice: {sale.invoice_no}", f"Date: {when}", f"Customer: {sale.customer_name or 'Walk-in'}", ""]
     for it in sale.items:
-        lines.append(f"{it.product_name} x{it.quantity} = {_money(it.total_price)}")
-    lines += ["", f"Subtotal: {_money(sale.subtotal)}", f"{disc_label}: -{_money(sale.discount)}",
-              f"GST({float(sale.gst_percent or 0):g}%): +{_money(sale.gst_amount)}", f"*Grand Total: {_money(sale.grand_total)}*",
-              f"Payment: {sale.payment_mode}"]
+        lines.append(f"{it.product_name} x{display_quantity(it)} = {_money(it.total_price)}")
+    lines += ["", f"Subtotal: {_money(sale.subtotal)}", f"{disc_label}: -{_money(sale.discount)}"]
+    lines += [f"GST({rate:g}%): +{_money(tax)}" for rate, tax in invoice_tax_rows(sale, sale.items)]
+    lines += [f"*Grand Total: {_money(sale.grand_total)}*", f"Payment: {sale.payment_mode}"]
     balance = round(float(sale.grand_total or 0) - float(paid_total or 0), 2)
     if balance > 0:
         lines.append(f"*Balance due: {_money(balance)}*")

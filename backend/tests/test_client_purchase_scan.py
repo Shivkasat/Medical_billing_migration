@@ -352,10 +352,13 @@ def test_endpoint_accepts_data_url_and_image_jpg_alias(client, make_tenant, monk
     assert r.status_code == 200 and seen["mime"] == "image/jpeg"
     r = _post(client, mime_type=None)
     assert r.status_code == 200 and seen["mime"] == "image/jpeg"     # default
+    r = _post(client, image_base64=base64.b64encode(b"%PDF-1.7\n").decode(), mime_type="application/pdf")
+    assert r.status_code == 200 and seen["mime"] == "application/pdf"
 
 
 @pytest.mark.parametrize("body,msg", [
-    ({"mime_type": "application/pdf"}, "Sirf JPG"),
+    ({"mime_type": "application/pdf"}, "valid PDF"),
+    ({"mime_type": "image/gif"}, "JPG, PNG, WEBP or PDF"),
     ({"image_base64": ""}, "photo nahi mili"),
     ({"image_base64": "@@@"}, "base64"),
 ])

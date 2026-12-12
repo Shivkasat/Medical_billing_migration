@@ -14,7 +14,7 @@ import {
 import { api, errorMessage } from "../lib/api";
 import { fc, fmtDT, waPhone } from "../lib/format";
 import { useToastOnError } from "../lib/hooks";
-import type { InvoiceData, SaleItemRow } from "../lib/sales";
+import { formatMedicineQuantity, gstByRate, type InvoiceData, type SaleItemRow } from "../lib/sales";
 import EmailInvoiceModal from "./EmailInvoiceModal";
 import Modal from "./Modal";
 import { useToast } from "./Toast";
@@ -78,8 +78,10 @@ export default function InvoiceModal({
     const { shop, sale, items } = d;
     const dl = sale.discount_type === "percent" ? `Discount(${sale.discount_value}%)` : "Discount";
     let txt = `*${shop.name}*\n${shop.address}\n\nInvoice: ${sale.invoice_no}\nDate: ${fmtDT(sale.sale_date)}\nCustomer: ${sale.customer_name || "Walk-in"}\n\n`;
-    for (const it of items) txt += `${it.product_name} x${it.quantity} = ${fc(it.total_price)}\n`;
-    txt += `\nSubtotal: ${fc(sale.subtotal)}\n${dl}: -${fc(sale.discount)}\nGST(${sale.gst_percent}%): +${fc(sale.gst_amount)}\n*Grand Total: ${fc(sale.grand_total)}*\nPayment: ${sale.payment_mode}\n\nThank you!`;
+    for (const it of items) txt += `${it.product_name} x${formatMedicineQuantity(it.quantity, it.tablets_per_strip)} = ${fc(it.total_price)}\n`;
+    const taxes = sale.gst_by_item ? gstByRate(items, (item) => item.item_gst_percent ?? 0, (item) => item.tax_amount ?? 0) : [[sale.gst_percent ?? 0, sale.gst_amount ?? 0]];
+    const taxText = taxes.map(([rate, amount]) => `GST (${rate}%): ${fc(amount)}`).join("\n");
+    txt += `\nSubtotal: ${fc(sale.subtotal)}\n${dl}: -${fc(sale.discount)}\n${taxText}\n*Grand Total: ${fc(sale.grand_total)}*\nPayment: ${sale.payment_mode}\n\nThank you!`;
     const phone = waPhone(sale.customer_phone);
     window.open(phone ? `https://wa.me/${phone}?text=${encodeURIComponent(txt)}` : `https://wa.me/?text=${encodeURIComponent(txt)}`, "_blank");
   }
@@ -143,7 +145,7 @@ export default function InvoiceModal({
             </button>
           )}
           {can("billing.delete") && (
-            <button type="button" className="btn btn-outline-danger" disabled={!d} onClick={() => setRefunding(true)}>
+            <button type="button" className="btn btn-outline-danger" disabled={!d || !d.items.some((item) => (item.refundable_quantity ?? item.quantity) > 0)} onClick={() => setRefunding(true)}>
               Refund
             </button>
           )}
@@ -209,7 +211,7 @@ export default function InvoiceModal({
 
 function RefundModal({ data, onClose, onDone }: { data: InvoiceData; onClose: () => void; onDone: (refundSaleId: number) => void }) {
   const toast = useToast();
-  const [qty, setQty] = useState<Record<number, string>>(() => Object.fromEntries(data.items.map((it) => [it.id, String(it.quantity)])));
+  const [qty, setQty] = useState<Record<number, string>>(() => Object.fromEntries(data.items.map((it) => [it.id, String(it.refundable_quantity ?? it.quantity)])));
   const [reason, setReason] = useState("Customer Return");
   const [busy, setBusy] = useState(false);
 
@@ -260,7 +262,7 @@ function RefundModal({ data, onClose, onDone }: { data: InvoiceData; onClose: ()
               <strong>{it.product_name}</strong>
               <br />
               <small>
-                Qty sold: {it.quantity} · {fc(it.unit_price)} each
+                Qty sold: {formatMedicineQuantity(it.quantity, it.tablets_per_strip)} · {fc(it.unit_price)} each
               </small>
             </div>
             <input
@@ -268,7 +270,8 @@ function RefundModal({ data, onClose, onDone }: { data: InvoiceData; onClose: ()
               className="form-control form-control-sm w-auto"
               style={{ maxWidth: 80 }}
               min={0}
-              max={it.quantity}
+              max={it.refundable_quantity ?? it.quantity}
+              aria-label={it.tablets_per_strip ? `Tablets to refund for ${it.product_name}` : `Units to refund for ${it.product_name}`}
               value={qty[it.id] ?? ""}
               onChange={(e) => setQty({ ...qty, [it.id]: e.target.value })}
             />

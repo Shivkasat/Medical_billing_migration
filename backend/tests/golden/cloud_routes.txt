@@ -27,6 +27,8 @@ POST /api/purchases -> app.routers.purchases.add_purchase
 POST /api/purchases/bulk -> app.routers.purchases.add_purchase_bulk
 GET /api/purchases/scan/models -> app.routers.purchase_scan.scan_models
 POST /api/purchases/scan -> app.routers.purchase_scan.scan_purchase_bill
+GET /api/reports/cash-closing -> app.routers.reports.read_cash_closing
+PUT /api/reports/cash-closing -> app.routers.reports.save_cash_closing
 GET /api/reports/expiring-stock -> app.routers.reports.expiring_stock_report
 GET /api/reports/daily-sales -> app.routers.reports.daily_sales
 GET /api/reports/monthly-sales -> app.routers.reports.monthly_sales
@@ -135,6 +137,9 @@ GET /api/superadmin/clients/{client_id:int}/branches -> app.routers.superadmin_b
 PUT /api/superadmin/clients/{client_id:int}/branch-limit -> app.routers.superadmin_branches.set_branch_limit
 POST /api/superadmin/clients/{client_id:int}/branches/{bid:int}/activate -> app.routers.superadmin_branches.activate
 POST /api/superadmin/clients/{client_id:int}/branches/{bid:int}/deactivate -> app.routers.superadmin_branches.deactivate
+GET /api/purchase-bills/supplier-orders -> app.routers.purchase_bills.list_supplier_orders
+POST /api/purchase-bills/supplier-orders -> app.routers.purchase_bills.create_supplier_order
+PUT /api/purchase-bills/supplier-orders/{oid:int}/receipt -> app.routers.purchase_bills.update_supplier_order_receipt
 GET /api/purchase-bills -> app.routers.purchase_bills.list_bills
 GET /api/purchase-bills/stockists -> app.routers.purchase_bills.stockists
 GET /api/purchase-bills/stockists/{sid:int}/ledger -> app.routers.purchase_bills.stockist_ledger

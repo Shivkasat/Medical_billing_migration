@@ -1,6 +1,6 @@
 import type { CSSProperties } from "react";
 import { fc, fmtDT } from "../lib/format";
-import type { InvoiceData } from "../lib/sales";
+import { formatMedicineQuantity, gstByRate, type InvoiceData } from "../lib/sales";
 import "./invoice.css";
 import { amountInWords, type ExtendedSaleItem, type InvoiceTemplateConfig } from "./types";
 
@@ -64,6 +64,7 @@ export function InvoiceRenderer({
   const gstAmt = s.gst_amount ?? 0;
   const gstPct = s.gst_percent ?? 0;
   const halfGst = Math.round((gstAmt / 2) * 100) / 100;
+  const gstRows = s.gst_by_item ? gstByRate(items, (item) => item.item_gst_percent ?? 0, (item) => item.tax_amount ?? 0) : [];
 
   return (
     <div className={sheetCls} style={sheetStyle}>
@@ -221,8 +222,8 @@ export function InvoiceRenderer({
                   )}
                 </td>
                 {showBatch && <td style={{ fontSize: "0.88em" }}>{batchExp || "-"}</td>}
-                {showGst && <td style={{ textAlign: "right" }}>{it.item_gst_percent || 0}%</td>}
-                <td style={{ textAlign: "right" }}>{it.quantity}</td>
+                {showGst && <td style={{ textAlign: "right" }}>{s.gst_by_item ? it.item_gst_percent || 0 : gstPct}%</td>}
+                <td style={{ textAlign: "right" }}>{formatMedicineQuantity(it.quantity, it.tablets_per_strip)}</td>
                 <td style={{ textAlign: "right" }}>{fc(it.unit_price)}</td>
                 <td style={{ textAlign: "right", fontWeight: 600 }}>{fc(it.total_price)}</td>
               </tr>
@@ -269,7 +270,9 @@ export function InvoiceRenderer({
               <td>{discLabel}</td>
               <td className="text-end">-{fc(s.discount)}</td>
             </tr>
-            {isGstPro && gstAmt > 0 ? (
+            {s.gst_by_item ? gstRows.map(([rate, tax]) => (
+              <tr key={rate}><td>GST ({rate}%)</td><td className="text-end">{fc(tax)}</td></tr>
+            )) : isGstPro && gstAmt > 0 ? (
               <>
                 <tr>
                   <td>CGST ({gstPct / 2}%)</td>
@@ -411,7 +414,7 @@ export function InvoiceEmailPreview({
               {items.map((it) => (
                 <tr key={it.id}>
                   <td>{it.product_name}</td>
-                  <td className="text-end">{it.quantity}</td>
+                  <td className="text-end">{formatMedicineQuantity(it.quantity, it.tablets_per_strip)}</td>
                   <td className="text-end">{fc(it.total_price)}</td>
                 </tr>
               ))}

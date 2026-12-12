@@ -85,6 +85,10 @@ function fileToBase64(file: Blob): Promise<string> {
 /** Photo -> {image_base64, mime_type}: long side <= 2000 px, JPEG 0.85. If the browser cannot decode the file
  *  (e.g. HEIC) but it already is a JPG / PNG / WEBP, the original is sent; otherwise an error with a readable message. */
 export async function prepareBillImage(file: File): Promise<{ image_base64: string; mime_type: string }> {
+  if (file.type === "application/pdf" || file.name.toLowerCase().endsWith(".pdf")) {
+    if (file.size > 6 * 1024 * 1024) throw new Error("PDF is larger than 6 MB. Select a smaller file.");
+    return { image_base64: await fileToBase64(file), mime_type: "application/pdf" };
+  }
   try {
     const img = await loadImage(file);
     const scale = Math.min(1, MAX_SIDE / Math.max(img.naturalWidth, img.naturalHeight));

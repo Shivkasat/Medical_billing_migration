@@ -162,7 +162,7 @@ def test_bad_input_is_a_400_not_a_500(client, db, make_tenant, params):
     _login(client)
     assert client.get("/api/reports/gst", params={**PERIOD, **params}).status_code == 400
     assert client.get("/api/reports/gst/export", params={**PERIOD, **params}).status_code == 400
-    assert client.get("/api/reports/gst/export", params={**PERIOD, "section": "hsn"}).status_code == 400
+    assert client.get("/api/reports/gst/export", params={**PERIOD, "section": "unknown"}).status_code == 400
 
 
 def test_permission_reports_daily(client, db, make_tenant):
