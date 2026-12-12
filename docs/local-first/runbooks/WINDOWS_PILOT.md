@@ -241,6 +241,10 @@ On that computer open the Medverse desktop shortcut, choose **Forgot shop login?
 
 ## Customer release handoff
 
+### Why a GitHub push or new setup does not appear under Updates
+
+The pilot packaging helper configures `https://localhost:8843` and channel `beta`. A GitHub source commit and the local `Medverse_Setup.exe` are independent of the update feed. To make a release discoverable, host the signed `channels/beta.json`, versioned `releases/vX/manifest.json` and `releases/vX/Medverse_Setup.exe` at the HTTPS base URL the installed updater uses. Keep the update signing key and Authenticode publisher identity compatible with the updater's trusted settings. The daily updater check writes the available-version record that the app displays. The production stable channel checks `channels/latest-stable.json`. Configure the installed pilot explicitly when switching its feed, because an in-place setup upgrade preserves the existing updater configuration. [Release publishing workflow](RELEASE_HOWTO.md)
+
 The saved OCI Mumbai Resource Manager stack `medverse-licence` previously failed to provision `VM.Standard.A1.Flex` in `AD-1` because of host capacity. The OCI bundle `backend/build/medverse-oci-licence.tar.gz` predates the recovery changes. Rebuild it from reviewed source, verify the actual stack and VM state, and reuse the networking where appropriate. The deployment SSH public key is `C:\Billing Software Mediverese\medverse_oci_ed25519.pub`. Production hosting has not been verified.
 
 Deploy the licence service, its database and dashboard to the cloud and configure the production licence signer and matching desktop public keys. Build a new installer pointing at the cloud HTTPS licence URL and HTTPS update feed, with the production Authenticode signer and update manifest key. Verify first activation and revoke/reinstate from a clean customer-like machine, then verify an actual updater upgrade before promotion. [Release runbook](RELEASE_HOWTO.md) · [Licence server AWS deployment](../../../license-server/docs/AWS_DEPLOYMENT.md)
