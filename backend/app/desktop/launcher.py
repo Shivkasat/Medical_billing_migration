@@ -43,7 +43,7 @@ log = logging.getLogger("medverse.launcher")
 DEFAULT_PORT = 8470
 DEFAULT_TIMEOUT = 120.0
 MUTEX_NAME = "Local\\MedverseLauncher"
-WINDOW_TITLE = "Medverse"
+WINDOW_TITLE = "Medivere"
 ERROR_ALREADY_EXISTS = 183
 
 EXIT_OK = 0

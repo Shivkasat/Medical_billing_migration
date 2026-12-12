@@ -22,6 +22,10 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 log = logging.getLogger("medverse.licence")
 
 _STATUSES = ("active", "next", "retiring")
+try:
+    from app._build_info import PRODUCTION_LICENSING
+except ImportError:
+    PRODUCTION_LICENSING = False
 
 
 class KeyFileError(RuntimeError):
@@ -70,6 +74,11 @@ def load_embedded() -> KeySet:
 
 def resolve_keys(environ: Mapping[str, str], *, debug: bool) -> KeySet:
     """Embedded keys, unless the dev override applies (see module docstring)."""
+    if PRODUCTION_LICENSING:
+        keys = load_embedded()
+        if keys.environment != "prod":
+            raise KeyFileError("a production desktop build requires embedded production licence keys")
+        return keys
     override = (environ.get("MEDVERSE_LICENSE_PUBLIC_KEYS_FILE") or "").strip()
     if not override:
         return load_embedded()

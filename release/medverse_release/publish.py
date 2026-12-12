@@ -41,6 +41,8 @@ def _put(root: Path, key: str, content_type: str, cache: str, overwrite: bool) -
 def plan_upload(root: Path, keys: dict[str, bytes], *, require_authenticode: bool = True) -> list[Op]:
     root = Path(root)
     payload = guard.check_release_for_upload(root, keys, require_authenticode=require_authenticode)
+    if payload["channel"] == "stable" and payload.get("production_licensing") is not True:
+        raise guard.PublishRefused("Stable upload requires a signed manifest from a production-licensing build.")
     base = f"releases/v{payload['version']}"
     ops = [_put(root, f"{base}/{M.INSTALLER_NAME}", "application/octet-stream", IMMUTABLE, False),
            _put(root, f"{base}/manifest.json", "application/json", IMMUTABLE, False)]
@@ -71,6 +73,8 @@ def plan_promote(root: Path, keys: dict[str, bytes], key, kid: str, *, to_channe
     if to_channel not in V.CHANNELS:
         raise guard.PublishRefused("unknown channel")
     payload = guard.check_release_for_upload(root, keys, require_authenticode=require_authenticode)
+    if to_channel == "stable" and payload.get("production_licensing") is not True:
+        raise guard.PublishRefused("Stable promotion requires a signed manifest from a production-licensing build.")
     name = {"stable": "channels/latest-stable.json", "beta": "channels/beta.json"}[to_channel]
     existing = root / name
     if existing.is_file() and not allow_rollback:

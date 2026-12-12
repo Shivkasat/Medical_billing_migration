@@ -75,7 +75,7 @@ function Shell() {
   const [menuOpen, setMenuOpen] = useState(false);
 
   useEffect(() => {
-    document.title = "Mobile Shop Manager v3"; // legacy <title> (index.html L6)
+    document.title = "Medivere"; // legacy <title> (index.html L6)
   }, []);
 
   useEffect(() => {
@@ -88,7 +88,7 @@ function Shell() {
     queryKey: ["shop", "settings"],
     queryFn: () => api.get<SettingsResponse>("/api/settings"),
   });
-  const shopName = settings.data?.settings.name || (settings.isSuccess ? "Mobile Shop Manager" : DEFAULT_SHOP_NAME);
+  const shopName = settings.data?.settings.name || (settings.isSuccess ? "Medivere" : DEFAULT_SHOP_NAME);
 
   const visibleTabs = useMemo(() => NAV_TABS.filter((t) => canAny(t.perms)), [canAny]);
   const visibleButtons = useMemo(() => NAV_BUTTONS.filter((b) => (b.ownerOnly ? !!user?.is_owner : canAny(b.perms))), [canAny, user?.is_owner]);

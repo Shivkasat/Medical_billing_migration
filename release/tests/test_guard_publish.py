@@ -179,6 +179,11 @@ def test_promote_beta_to_stable_resigns_and_plans_copy(tmp_path, key, keys):
     assert cf.paths == ["/download/Medverse_Setup.exe", "/channels/latest-stable.json"]
 
 
+def test_pilot_cannot_be_promoted_to_stable(tmp_path, key, keys):
+    rel = make_release(tmp_path, key, production_licensing=False)
+    assert "production-licensing" in refused(publish.plan_promote, rel, keys, key, "upd-t")
+
+
 def test_promote_to_beta_has_no_download_copy(tmp_path, key, keys):
     rel = make_release(tmp_path, key, channel="stable")
     ops = publish.plan_promote(rel, keys, key, "upd-t", to_channel="beta")

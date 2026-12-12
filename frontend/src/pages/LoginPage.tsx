@@ -18,7 +18,7 @@ export default function LoginPage() {
   const localRecovery = __MEDVERSE_DESKTOP__ && ["127.0.0.1", "localhost", "[::1]"].includes(window.location.hostname);
 
   useEffect(() => {
-    document.title = "Sign in — Mobile Shop Manager";
+    document.title = "Sign in — Medivere";
   }, []);
 
   async function onSubmit(e: FormEvent<HTMLFormElement>) {
@@ -47,7 +47,7 @@ export default function LoginPage() {
       <div className="container d-flex align-items-center justify-content-center" style={{ minHeight: "100vh" }}>
         <div className="card shadow-sm" style={{ maxWidth: 380, width: "100%" }}>
           <div className="card-body p-4">
-            <h4 className="mb-3 text-center">Mobile Shop Manager</h4>
+            <h4 className="mb-3 text-center">Medivere</h4>
 
             {error && <div className="alert alert-danger py-2">{error}</div>}
             {localRecovery && notice && <div role="status" className="alert alert-success py-2">{notice}</div>}

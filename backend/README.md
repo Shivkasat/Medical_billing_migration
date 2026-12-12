@@ -64,7 +64,7 @@ Invoke-RestMethod http://localhost:8000/api/settings -WebSession $s
 Invoke-RestMethod -Method Post http://localhost:8000/api/settings -WebSession $s -Headers $h -ContentType "application/json" -Body '{"shopName":"Test Pharmacy"}'
 Invoke-RestMethod http://localhost:8000/api/settings -WebSession $s
 ```
-Expected: pehla GET → `name / address / phone` (naye shop par defaults: `Mobile Shop Manager`, `Your Shop Address, City`, `+91-XXXXXXXXXX`); POST → `success : True`, `message : Settings saved.`; doosra GET → `name : Test Pharmacy`. POST ke baad `tenant_audit_logs` mein ek `settings.edit` row aani chahiye (D20 — Flask mein yeh row kho jaati thi). Test ke baad purana naam wapas daal dena.
+Expected: pehla GET → `name / address / phone` (naye shop par defaults: `Medivere`, `Your Shop Address, City`, `+91-XXXXXXXXXX`); POST → `success : True`, `message : Settings saved.`; doosra GET → `name : Test Pharmacy`. POST ke baad `tenant_audit_logs` mein ek `settings.edit` row aani chahiye (D20 — Flask mein yeh row kho jaati thi). Test ke baad purana naam wapas daal dena.
 > Yeh commands bhi sandbox mein PowerShell se nahi chalaye; wahi flow `curl` + CSRF ke saath chala (SQLite par), Postgres par nahi.
 
 ### 1f) Suppliers API ko haath se try karo (Step 4c)

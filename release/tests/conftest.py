@@ -37,13 +37,13 @@ def keys(key):
     return {"upd-t": signing.public_raw(key)}
 
 
-def make_release(tmp_path: Path, key, *, version="1.0", channel="beta", min_supported="1.0", signed=True, fake=False, name="rel") -> Path:
+def make_release(tmp_path: Path, key, *, version="1.0", channel="beta", min_supported="1.0", signed=True, fake=False, name="rel", production_licensing=True) -> Path:
     out = tmp_path / name
     exe_src = tmp_path / f"in_{name}.exe"
     exe_src.write_bytes(make_pe(signed, version.encode()))
     rep = B.Report()
     B.finalize_release(out, exe_src, version=version, channel=channel, min_supported=min_supported, notes="notes", key=key, kid="upd-t",
-                       fake=fake, repo=REPO, report=rep)
+                       fake=fake, repo=REPO, report=rep, production_licensing=production_licensing)
     return out
 
 

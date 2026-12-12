@@ -15,6 +15,8 @@ from __future__ import annotations
 import ast
 import hashlib
 import json
+import os
+import pprint
 import shutil
 import sys
 from pathlib import Path
@@ -177,8 +179,33 @@ def _module_file(module: str) -> str:
     return module.replace(".", "/") + ".py"
 
 
-def stage(backend_dir: Path, out_dir: Path, version: str = "0.0.0-spike", *, updater_src: Path | None = None, require_updater: bool = False) -> dict:
+def _production_registry() -> dict:
+    from app.licensing.embedded_keys import KEY_FILE
+    from app.licensing.keys import KeyFileError, parse_key_file
+
+    filename = os.environ.get("MEDVERSE_PRODUCTION_LICENSE_PUBLIC_KEYS_FILE")
+    if not filename:
+        raise StageError("Set MEDVERSE_PRODUCTION_LICENSE_PUBLIC_KEYS_FILE to the production public-key registry.")
+    try:
+        document = json.loads(Path(filename).read_text(encoding="utf-8-sig"))
+        if not isinstance(document, dict) or set(document) - {"schema", "purpose", "environment", "token_alg", "token_typ", "keys"}:
+            raise KeyFileError("unexpected registry fields")
+        for entry in document.get("keys", []):
+            if not isinstance(entry, dict) or set(entry) - {"kid", "alg", "public_key_b64", "status"}:
+                raise KeyFileError("expected only Ed25519 public-key fields")
+        parsed = parse_key_file(document)
+    except (OSError, ValueError, TypeError, KeyFileError) as exc:
+        raise StageError(f"Invalid production licence public-key registry ({type(exc).__name__}).") from None
+    dev = parse_key_file(KEY_FILE)
+    if (parsed.environment != "prod" or set(parsed.keys) & set(dev.keys)
+            or set(parsed.keys.values()) & set(dev.keys.values())):
+        raise StageError("Production builds require production licence keys distinct from the development keys.")
+    return document
+
+
+def stage(backend_dir: Path, out_dir: Path, version: str = "0.0.0-spike", *, updater_src: Path | None = None, require_updater: bool = False, production: bool = False) -> dict:
     backend_dir, out_dir = Path(backend_dir), Path(out_dir)
+    registry = _production_registry() if production else None
     if out_dir.exists():
         shutil.rmtree(out_dir)
     out_dir.mkdir(parents=True)
@@ -194,6 +221,9 @@ def stage(backend_dir: Path, out_dir: Path, version: str = "0.0.0-spike", *, upd
     shutil.copytree(src_alembic, out_dir / M.ALEMBIC_DATA_DIR, ignore=ignore)
 
     applied: list[str] = []
+    if registry is not None:
+        (out_dir / "app/licensing/embedded_keys.py").write_text("KEY_FILE = " + pprint.pformat(registry) + "\n", encoding="utf-8")
+        applied.append("embedded production licence public-key registry in temporary stage")
     # S6c: the updater package (a separate program, not part of app/) is copied next to app/ so Nuitka can compile the `updater` target from the same stage.
     usrc = Path(updater_src) if updater_src else backend_dir.resolve().parent.joinpath(*M.UPDATER_SOURCE_REL)
     if usrc.is_dir() and (usrc / "__main__.py").is_file():
@@ -230,7 +260,7 @@ def stage(backend_dir: Path, out_dir: Path, version: str = "0.0.0-spike", *, upd
     applied.append(f"docstrings removed from {n_doc} files")
 
     (out_dir / "app" / "_build_info.py").write_bytes(
-        (f'VERSION = {version!r}\r\nBUILD_KIND = "desktop"\r\n').encode("utf-8"))
+        (f'VERSION = {version!r}\r\nBUILD_KIND = "desktop"\r\nPRODUCTION_LICENSING = {production!r}\r\n').encode("utf-8"))
     applied.append(f"app/_build_info.py written (VERSION={version})")
     for name, text in M.ENTRY_SOURCES.items():
         (out_dir / name).write_bytes(text.replace("\n", "\r\n").encode("utf-8"))
@@ -252,9 +282,11 @@ def main(argv=None) -> int:
     p.add_argument("--version", default="0.0.0-spike")
     p.add_argument("--updater-src", help="folder medverse_updater (default: ../updater/medverse_updater next to the backend)")
     p.add_argument("--require-updater", action="store_true", help="fail when the updater source is missing (building the updater target)")
+    p.add_argument("--production", action="store_true", help="require production licence keys and disable development overrides")
     a = p.parse_args(argv)
     try:
-        info = stage(Path(a.backend), Path(a.out), a.version, updater_src=Path(a.updater_src) if a.updater_src else None, require_updater=a.require_updater)
+        info = stage(Path(a.backend), Path(a.out), a.version, updater_src=Path(a.updater_src) if a.updater_src else None,
+                     require_updater=a.require_updater, production=a.production)
     except StageError as exc:
         print(f"STAGE FAILED: {exc}", file=sys.stderr)
         return 1

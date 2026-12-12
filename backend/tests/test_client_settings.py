@@ -21,7 +21,7 @@ from app.models.tenant import AuditLog, Permission, Role, RolePermission, Tenant
 
 PW = "correct-horse-battery"
 
-DEFAULTS = {"name": "Mobile Shop Manager", "address": "Your Shop Address, City", "phone": "+91-XXXXXXXXXX"}
+DEFAULTS = {"name": "Medivere", "address": "Your Shop Address, City", "phone": "+91-XXXXXXXXXX"}
 
 
 def _login(c, username="ownerA", password=PW):

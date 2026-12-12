@@ -28,10 +28,11 @@ def main(argv=None) -> int:
         p.add_argument("--version", default="0.0.0-spike")
         p.add_argument("--compiler", default=M.WINDOWS_COMPILER, choices=["msvc", "mingw64"])
         p.add_argument("--jobs", type=int)
+        p.add_argument("--icon", type=Path)
         p.add_argument("--json", action="store_true", help="print only the argument list as JSON (build_desktop.ps1 uses this)")
         a = p.parse_args(argv)
         args = build_args(a.target, Path(a.stage), Path(a.out), version=a.version, platform=a.platform, compiler=a.compiler,
-                          jobs=a.jobs, report=Path(a.out) / f"{a.target}-compilation-report.xml")
+                          jobs=a.jobs, report=Path(a.out) / f"{a.target}-compilation-report.xml", icon=a.icon)
         if a.json:
             import json
             print(json.dumps(args))

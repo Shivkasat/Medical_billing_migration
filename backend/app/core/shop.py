@@ -10,7 +10,7 @@ from __future__ import annotations
 from app.core.tenancy import TenantScope
 from app.models.business import ShopSetting
 
-DEFAULT_SHOP_NAME = "Mobile Shop Manager"
+DEFAULT_SHOP_NAME = "Medivere"
 DEFAULT_SHOP_ADDRESS = "Your Shop Address, City"
 DEFAULT_SHOP_PHONE = "+91-XXXXXXXXXX"
 LOW_STOCK_THRESHOLD = 5   # Flask routes.py L50; used by product validation (4d), later dashboard / low-stock report (4o, 4p)
@@ -33,8 +33,11 @@ def set_setting(t: TenantScope, key: str, value) -> None:
 
 
 def get_shop_info(t: TenantScope) -> dict:
+    name = get_setting(t, "shopName", DEFAULT_SHOP_NAME)
+    if not name or name.strip().casefold() == "mobile shop manager":
+        name = DEFAULT_SHOP_NAME
     return {
-        "name": get_setting(t, "shopName", DEFAULT_SHOP_NAME),
+        "name": name,
         "address": get_setting(t, "shopAddress", DEFAULT_SHOP_ADDRESS),
         "phone": get_setting(t, "shopPhone", DEFAULT_SHOP_PHONE),
     }

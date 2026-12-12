@@ -44,7 +44,7 @@ export default function SettingsModal({ onClose }: { onClose: () => void }) {
   }, [toast]);
 
   async function onSave() {
-    const shopName = name.trim() || "Mobile Shop Manager"; // legacy fallback (L3289)
+    const shopName = name.trim() || "Medivere"; // legacy fallback (L3289)
     const shopAddress = address.trim();
     const shopPhone = phone.trim();
     setSaving(true);

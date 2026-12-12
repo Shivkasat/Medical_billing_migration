@@ -21,7 +21,7 @@ def numeric_version(version: str) -> str:
 
 def build_args(target: str, stage_dir: Path, out_dir: Path, *, version: str = "0.0.0-spike", platform: str = "windows",
                compiler: str = M.WINDOWS_COMPILER, jobs: Optional[int] = None, lto: str = "no",
-               report: Optional[Path] = None, assume_yes: bool = True) -> list[str]:
+               report: Optional[Path] = None, assume_yes: bool = True, icon: Optional[Path] = None) -> list[str]:
     """Arguments AFTER `python -m nuitka`."""
     if target not in M.TARGETS:
         raise ValueError(f"unknown target {target!r}; expected one of {sorted(M.TARGETS)}")
@@ -59,6 +59,16 @@ def build_args(target: str, stage_dir: Path, out_dir: Path, *, version: str = "0
     if report:
         a.append(f"--report={report}")
     if platform == "windows":
+        if icon is not None:
+            from PIL import Image
+            try:
+                with Image.open(icon) as image:
+                    required = {(n, n) for n in (16, 24, 32, 48, 64, 128, 256)}
+                    if image.format != "ICO" or not required.issubset(image.ico.sizes()):
+                        raise ValueError("required ICO sizes are 16, 24, 32, 48, 64, 128 and 256 px")
+            except (OSError, ValueError) as exc:
+                raise ValueError(f"Invalid application icon {icon}: {exc}") from exc
+            a.append(f"--windows-icon-from-ico={icon}")
         a += [f"--windows-console-mode={t['console']}",
               "--windows-company-name=Medverse", f"--windows-product-name={t['product']}",
               f"--windows-file-version={numeric_version(version)}", f"--windows-product-version={numeric_version(version)}",

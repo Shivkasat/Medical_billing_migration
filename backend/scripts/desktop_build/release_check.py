@@ -106,7 +106,7 @@ def _is_excluded_module(name: str) -> bool:
     return any(name == m or name.startswith(m + ".") for m in M.EXCLUDED_MODULES)
 
 
-def check_build(folder: Path, *, report: Optional[Path] = None, role: str = "any") -> list[Finding]:
+def check_build(folder: Path, *, report: Optional[Path] = None, role: str = "any", production: bool = False) -> list[Finding]:
     folder = Path(folder)
     out: list[Finding] = []
     if not folder.is_dir():
@@ -140,6 +140,10 @@ def check_build(folder: Path, *, report: Optional[Path] = None, role: str = "any
         low = rel.lower()
         parts = [p.lower() for p in rel.split("/")]
         name = parts[-1]
+        if production and (name.endswith((".c", ".cpp", ".h", ".obj", ".o", ".pdb", ".ilk", ".lib", ".exp", ".tmp"))
+                           or name == "stage_manifest.json"
+                           or any(part.endswith(".build") for part in parts[:-1])):
+            out.append(Finding(FAIL, "B8", rel, "compiler, debug or staging artifact in a production distribution"))
         if parts[0] == "frontend":
             if role == "updater":
                 out.append(Finding(FAIL, "B7", rel, "inside a 'frontend' folder: that belongs to another program, not the updater"))
@@ -403,13 +407,14 @@ def main(argv=None) -> int:
     p.add_argument("--report", help="Nuitka --report XML (module list)")
     p.add_argument("--role", default="any", choices=["any", "service", "launcher", "updater"])
     p.add_argument("--quiet", action="store_true", help="hide INFO lines")
+    p.add_argument("--production", action="store_true", help="reject compiler, debug and staging files in a production distribution")
     a = p.parse_args(argv)
     target = a.stage or a.frontend or a.folder
     if not target:
         p.print_usage(sys.stderr)
         return 2
     try:
-        findings = check_stage(Path(target)) if a.stage else check_frontend(Path(target)) if a.frontend else check_build(Path(target), report=Path(a.report) if a.report else None, role=a.role)
+        findings = check_stage(Path(target)) if a.stage else check_frontend(Path(target)) if a.frontend else check_build(Path(target), report=Path(a.report) if a.report else None, role=a.role, production=a.production)
     except OSError as exc:
         print(f"ERROR cannot read {target}: {exc}", file=sys.stderr)
         return 2

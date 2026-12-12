@@ -73,10 +73,14 @@ def test_test_code_paths_are_recognised_with_windows_and_posix_separators():
 
 
 def test_repo_contains_no_private_key_material():
+    import subprocess
+
     pem = re.compile(rb"-----BEGIN (?:[A-Z]+ )?PRIVATE KEY-----")
     bad = []
-    for p in REPO.rglob("*"):
-        if not p.is_file() or any(x in p.parts for x in (".git", "node_modules", "venv", ".venv", "__pycache__")):
+    files = subprocess.check_output(["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"], cwd=REPO)
+    for relative in files.decode("utf-8").split("\0"):
+        p = REPO / relative
+        if not relative or not p.is_file():
             continue
         if p.suffix in (".pem", ".key", ".pfx", ".p12") or (p.stat().st_size < 2_000_000 and pem.search(p.read_bytes()[:200000] if p.suffix in (".py", ".md", ".txt", ".json", ".ps1", ".env") else b"")):
             bad.append(str(p.relative_to(REPO)))
@@ -85,7 +89,7 @@ def test_repo_contains_no_private_key_material():
 
 
 def test_alembic_head_of_this_repo():
-    assert M.alembic_head(REPO / "backend" / "alembic" / "versions") == "0027"
+    assert M.alembic_head(REPO / "backend" / "alembic" / "versions") == "0034"
 
 
 def test_alembic_head_two_heads_and_none(tmp_path):
@@ -128,7 +132,7 @@ def test_fake_build_folder_content(tmp_path):
     exe = out / "releases" / "v1.0" / "Medverse_Setup.exe"
     assert b"FAKE - DO NOT UPLOAD" in exe.read_bytes() and (out / "FAKE_DO_NOT_UPLOAD.txt").is_file()
     doc = json.loads((out / "releases" / "v1.0" / "manifest.json").read_text())
-    assert doc["payload"]["fake"] is True and doc["payload"]["authenticode"] == "not_run" and doc["payload"]["db_schema_revision"] == "0027"
+    assert doc["payload"]["fake"] is True and doc["payload"]["authenticode"] == "not_run" and doc["payload"]["db_schema_revision"] == "0034"
     assert doc["payload"]["updater"] == {"included": True, "version": "1.0", "location": "inside Medverse_Setup.exe, installed to {app}\\updater\\medverse_updater.exe"}   # S6c (was: included false, reserved for S6b)
     assert not (out / "_fake_work").exists()
     assert (out / "channels" / "beta.json").read_text() == (out / "releases" / "v1.0" / "manifest.json").read_text()
@@ -183,7 +187,7 @@ def test_windows_branch_builds_the_right_commands(tmp_path, monkeypatch):
     monkeypatch.setattr(B, "_run", fake_run)
     key = signing.Ed25519PrivateKey.generate()
     rep = B.build(out=tmp_path / "o", version="1.0", channel="beta", min_supported="1.0", notes="n", key=key, kid="k", system="Windows",
-                  windows=dict(service_dist="S", launcher_dist="L", pg_dist="P", winsw="W", nuitka_done=True, **UPD))
+                  windows=dict(service_dist="S", launcher_dist="L", pg_dist="P", winsw="W", nuitka_done=True, update_channel="beta", **UPD))
     flat = [" ".join(map(str, c)) for c, _ in calls]
     assert flat[0] == "npm ci" and flat[1] == "npm run build:desktop"
     assert "-ServiceDist S" in flat[2] and "-LauncherDist L" in flat[2] and "-Version 1.0" in flat[2]
@@ -206,11 +210,13 @@ def test_windows_branch_runs_nuitka_service_with_frontend_then_launcher_then_ins
                   windows=dict(pg_dist="P", winsw="W", **UPD))
     order = [c.split("\\")[-1].split(" ")[0] if "ps1" in c else c for c in calls]
     assert calls[0] == "npm ci" and calls[1] == "npm run build:desktop"
-    assert "build_desktop.ps1 -Target service -Version 1.1 -FrontendDist" in calls[2] and "dist-desktop" in calls[2]
+    assert "build_desktop.ps1 -Target service -Version 1.1 -Production -FrontendDist" in calls[2]
+    assert "dist-desktop" in calls[2] and "-PgBin" in calls[2]
     assert "build_desktop.ps1 -Target launcher -Version 1.1" in calls[3] and "-FrontendDist" not in calls[3]
     assert "build_desktop.ps1 -Target updater -Version 1.1" in calls[4] and "-FrontendDist" not in calls[4]            # S6c: the third Nuitka target
     assert "build_installer.ps1" in calls[5]
     doc = json.loads((tmp_path / "o" / "releases" / "v1.1" / "manifest.json").read_text())
+    assert doc["payload"]["production_licensing"] is True
     assert doc["payload"]["authenticode"] == "unsigned" and doc["payload"]["fake"] is False     # a build without a certificate says so in the manifest
 
 

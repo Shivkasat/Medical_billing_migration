@@ -47,7 +47,7 @@ sets `status = "active"` (it re-activates a suspended shop) and creates no Payme
 payment whatever `days` is, never clears `is_trial`, only flips status `expired` -> `active`; renew / assign-trial have no
 row lock (two simultaneous renews = last write wins); dashboard commission = every Payment of the executive's clients
 (any status) while the Commission page rounds per row first (the two totals can differ by a paisa); the credentials
-message text still says "Mobile Shop Manager" and mentions a "Forgot password" feature that does not exist.
+message text still says "Medivere" and mentions a "Forgot password" feature that does not exist.
 
 NOTE: no `from __future__ import annotations` in this file on purpose — slowapi's decorator wraps `login`, and FastAPI must
 be able to resolve the real parameter types from the wrapped signature (same as routers/auth.py).
@@ -486,7 +486,7 @@ def send_credentials(
 
     login_url = f"{request.url.scheme}://{request.url.netloc}/login"
     message = (
-        f"Welcome to {client.shop_name}'s account on Mobile Shop Manager!\n"
+        f"Welcome to {client.shop_name}'s account on Medivere!\n"
         f"Login here: {login_url}\n"
         f"Username: {owner.username}\n"
         f"(Password was set at signup — use 'Forgot password' or contact support to reset.)"

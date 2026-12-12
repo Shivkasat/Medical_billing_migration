@@ -21,8 +21,17 @@ SERVER = BACKEND.parent / "license-server"
 
 # ───────────── copies of S3a files stay identical ─────────────
 @pytest.mark.skipif(not SERVER.exists(), reason="license-server/ not next to backend/")
-def test_verify_py_is_a_byte_identical_copy_of_the_server_reference():
-    assert (BACKEND / "app/licensing/verify.py").read_bytes() == (SERVER / "license_server/verify.py").read_bytes()
+def test_shared_verifier_matches_server_reference():
+    import ast
+
+    desktop = (BACKEND / "app/licensing/verify.py").read_text(encoding="utf-8")
+    server = (SERVER / "license_server/verify.py").read_text(encoding="utf-8")
+    desktop_tree = ast.parse(desktop)
+    desktop_tree.body = [
+        node for node in desktop_tree.body
+        if not (isinstance(node, ast.FunctionDef) and node.name == "verify_owner_recovery")
+    ]
+    assert ast.dump(desktop_tree) == ast.dump(ast.parse(server))
 
 
 @pytest.mark.skipif(not SERVER.exists(), reason="license-server/ not next to backend/")
@@ -105,6 +114,47 @@ def test_key_override_only_for_dev_runs_and_never_for_prod_keys(tmp_path):
         keymod.resolve_keys(own, debug=True)
     with pytest.raises(keymod.KeyFileError):
         keymod.resolve_keys({"MEDVERSE_LICENSE_PUBLIC_KEYS_FILE": str(tmp_path / "missing.json")}, debug=True)
+
+
+def test_production_build_ignores_override_even_when_debug_is_enabled(monkeypatch):
+    monkeypatch.setattr(keymod, "PRODUCTION_LICENSING", True)
+    overrides = {"MEDVERSE_LICENSE_PUBLIC_KEYS_FILE": "missing.json", "MEDVERSE_ALLOW_DEV_LICENCE_KEYS": "1"}
+    with pytest.raises(keymod.KeyFileError, match="embedded production"):
+        keymod.resolve_keys(overrides, debug=True)
+    production_keys = keymod.parse_key_file(_doc(environment="prod"))
+    monkeypatch.setattr(keymod, "load_embedded", lambda: production_keys)
+    assert keymod.resolve_keys(overrides, debug=True) is production_keys
+
+
+def test_production_staging_rejects_development_keys_relabelled_as_production(tmp_path, monkeypatch):
+    from scripts.desktop_build.stage import StageError, _production_registry
+
+    path = tmp_path / "public.json"
+    monkeypatch.setenv("MEDVERSE_PRODUCTION_LICENSE_PUBLIC_KEYS_FILE", str(path))
+    document = _doc(environment="prod")
+    for entry in document["keys"]:
+        entry.pop("note", None)
+        entry["kid"] += "-renamed"
+    path.write_text(json.dumps(document))
+    with pytest.raises(StageError, match="distinct from the development"):
+        _production_registry()
+
+
+def test_production_staging_accepts_only_the_public_registry_shape(tmp_path, monkeypatch):
+    from scripts.desktop_build.stage import StageError, _production_registry
+
+    path = tmp_path / "public.json"
+    monkeypatch.setenv("MEDVERSE_PRODUCTION_LICENSE_PUBLIC_KEYS_FILE", str(path))
+    document = _doc(environment="prod", keys=[{
+        "kid": "fixture", "alg": "Ed25519", "status": "active",
+        "public_key_b64": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+    }])
+    path.write_text(json.dumps(document))
+    assert _production_registry() == document
+    document["private_key_b64"] = "test-only"
+    path.write_text(json.dumps(document))
+    with pytest.raises(StageError, match="Invalid production licence public-key registry"):
+        _production_registry()
 
 
 # ───────────── fingerprint ─────────────

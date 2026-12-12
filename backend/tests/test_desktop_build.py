@@ -19,6 +19,23 @@ BACKEND = Path(__file__).resolve().parent.parent
 NO_DIST = BACKEND / "tests" / "_no_frontend_dist_here"
 
 
+def test_windows_branding_icon_is_valid_and_supplied_to_nuitka(tmp_path):
+    icon = BACKEND.parent / "installer" / "branding" / "medverse.ico"
+    args = nuitka_cmd.build_args("launcher", tmp_path, tmp_path, icon=icon)
+    assert f"--windows-icon-from-ico={icon}" in args
+    with pytest.raises(ValueError, match="Invalid application icon"):
+        nuitka_cmd.build_args("launcher", tmp_path, tmp_path, icon=tmp_path / "missing.ico")
+
+
+def test_production_audit_rejects_compiler_debug_files(tmp_path):
+    build = tmp_path / "distribution"
+    build.mkdir()
+    (build / "medverse_launcher.exe").write_bytes(b"fixture")
+    (build / "symbols.pdb").write_bytes(b"fixture")
+    assert any(f.rule == "B8" and f.path == "symbols.pdb"
+               for f in rc.check_build(build, role="launcher", production=True))
+
+
 @pytest.fixture(scope="module")
 def staged(tmp_path_factory) -> Path:
     out = tmp_path_factory.mktemp("stage") / "s"

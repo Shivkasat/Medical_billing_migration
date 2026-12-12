@@ -37,6 +37,7 @@ param(
     [string]$FrontendDist,
     [string]$DistRoot,
     [int]$Jobs = 0,
+    [switch]$Production,
     [switch]$Clean
 )
 
@@ -120,6 +121,7 @@ Step '3. stage the source (panel code is removed here)'
 $stage = Join-Path $build 'stage'
 $stageExtra = @()
 if ($targets -contains 'updater') { $stageExtra = @('--require-updater') }   # S6c: updater\medverse_updater is copied into the stage
+if ($Production) { $stageExtra += '--production' }
 & $py -m scripts.desktop_build stage --backend . --out $stage --version $Version @stageExtra 2>&1 | ForEach-Object { Say $_ }
 if ($LASTEXITCODE -ne 0) { Fail 'staging failed.' }
 Step '4. release check of the staged source'
@@ -132,7 +134,8 @@ foreach ($t in $targets) {
     $out = Join-Path $build 'nuitka'
     $rep = Join-Path $out "$t-compilation-report.xml"
     New-Item -ItemType Directory -Force -Path $out | Out-Null
-    $planArgs = @('-m', 'scripts.desktop_build', 'plan', '--json', '--target', $t, '--stage', $stage, '--out', $out, '--version', $Version, '--compiler', $Compiler)
+    $icon = Join-Path (Split-Path -Parent $backend) 'installer\branding\medverse.ico'
+    $planArgs = @('-m', 'scripts.desktop_build', 'plan', '--json', '--target', $t, '--stage', $stage, '--out', $out, '--version', $Version, '--compiler', $Compiler, '--icon', $icon)
     if ($Jobs -gt 0) { $planArgs += @('--jobs', "$Jobs") }
     $json = (& $py @planArgs) -join ''
     [string[]]$nuitkaArgs = ConvertFrom-Json -InputObject ($json -join "`n")
@@ -170,7 +173,9 @@ foreach ($t in $targets) {
     Say ("{0}: {1:N1} MB program, {2:N0} MB folder, {3} files" -f $exeName, ((Get-Item $exe).Length / 1MB), ($size / 1MB), $files.Count)
 
     Step "7. release check of $dist"
-    $checkOut = & $py -m scripts.desktop_build check $dist --report $rep --role $t 2>&1
+    $checkExtra = @()
+    if ($Production) { $checkExtra += '--production' }
+    $checkOut = & $py -m scripts.desktop_build check $dist --report $rep --role $t @checkExtra 2>&1
     $checkExit = $LASTEXITCODE
     $checkOut | ForEach-Object { Say $_ }
     Set-Content -Path (Join-Path $build "release-check-$t.txt") -Value $checkOut -Encoding UTF8

@@ -49,7 +49,8 @@ def _run(cmd: list[str], cwd: Path) -> None:
 
 def finalize_release(out: Path, installer: Path, *, version: str, channel: str, min_supported: str, notes: str,
                      key, kid: str, fake: bool, public_b64: str | None = None, repo: Path = REPO,
-                     report: Report | None = None, updater_version: str | None = None) -> dict:
+                     report: Report | None = None, updater_version: str | None = None,
+                     production_licensing: bool = False) -> dict:
     """Layout + SHA-256 + manifest + signature. Everything here is real on every OS."""
     report = report or Report()
     out = Path(out)
@@ -63,6 +64,7 @@ def finalize_release(out: Path, installer: Path, *, version: str, channel: str, 
     authenticode = "not_run" if fake else ("signed" if guard.has_pe_certificate_table(exe) else "unsigned")
     payload = M.build_payload(version=version, channel=channel, min_supported_version=min_supported, db_schema_revision=head,
                               notes=notes, installer=exe, fake=fake, authenticode=authenticode, updater_version=updater_version)
+    payload["production_licensing"] = production_licensing and not fake
     doc = signing.sign_payload(payload, key, kid)
     text = json.dumps(doc, indent=2, sort_keys=True) + "\n"
     (rel / "manifest.json").write_text(text, encoding="utf-8")
@@ -83,6 +85,7 @@ def build(*, out: Path, version: str, channel: str, min_supported: str, notes: s
           fake_windows: bool = False, windows: dict | None = None, repo: Path = REPO, system: str | None = None) -> Report:
     system = system or platform.system()
     report = Report()
+    production = False
     V.parse_version(version)
     if not notes.strip():
         raise ValueError("release notes are required")
@@ -103,11 +106,18 @@ def build(*, out: Path, version: str, channel: str, min_supported: str, notes: s
             _run(["npm", "ci"], repo / "frontend")
             _run(["npm", "run", "build:desktop"], repo / "frontend")
             report.add("frontend desktop bundle", "windows-only", "RAN")
+        production = channel == "stable" or (w.get("update_channel") or "stable") == "stable"
+        if production and w.get("nuitka_done"):
+            raise ValueError("Stable releases must compile an audited production build. Remove --nuitka-done.")
         if not w.get("nuitka_done"):
             for target in ("service", "launcher", "updater"):
                 cmd = ps + [str(backend / "scripts" / "build_desktop.ps1"), "-Target", target, "-Version", version]
+                if production:
+                    cmd.append("-Production")
                 if target == "service":
                     cmd += ["-FrontendDist", str(repo / "frontend" / "dist-desktop")]
+                    if production:
+                        cmd += ["-PgBin", str((repo / w["pg_dist"]).resolve() / "bin")]
                 _run(cmd, backend)
             report.add("Nuitka service + launcher + updater", "windows-only", "RAN")
         else:
@@ -130,7 +140,8 @@ def build(*, out: Path, version: str, channel: str, min_supported: str, notes: s
     else:
         raise RuntimeError("The Windows steps (Nuitka, Inno Setup, signtool) cannot run on this machine. For a dry run use --fake-windows.")
     payload = finalize_release(out, installer, version=version, channel=channel, min_supported=min_supported, notes=notes, key=key, kid=kid,
-                               fake=fake, public_b64=public_b64, repo=repo, report=report, updater_version=version)
+                               fake=fake, public_b64=public_b64, repo=repo, report=report, updater_version=version,
+                               production_licensing=production)
     shutil.rmtree(Path(out) / ("_fake_work" if fake else "_installer_work"), ignore_errors=True)
     (Path(out) / "release_report.json").write_text(json.dumps(report.as_dict(), indent=2), encoding="utf-8")
     return report

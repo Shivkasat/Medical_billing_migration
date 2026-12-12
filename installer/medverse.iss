@@ -18,7 +18,7 @@
 #ifndef OutDir
   #define OutDir "Output"
 #endif
-#define AppName "Medverse"
+#define AppName "Medivere"
 
 ; ---- S6c: the updater is part of every installer (D21). The compile refuses to produce one that cannot update.
 #ifndef UpdaterDist
@@ -44,7 +44,7 @@
 AppId={{6E1C3B0A-5B7D-4C58-9D2A-3F1D5C8A7E41}
 AppName={#AppName}
 AppVersion={#AppVersion}
-AppPublisher=Medverse
+AppPublisher={#AppName}
 DefaultDirName={autopf}\Medverse
 DefaultGroupName=Medverse
 DisableProgramGroupPage=yes
@@ -58,10 +58,12 @@ OutputBaseFilename=Medverse_Setup
 Compression=lzma2/ultra64
 SolidCompression=yes
 WizardStyle=modern
+SetupIconFile={#RepoRoot}\installer\branding\medverse.ico
+UninstallDisplayIcon={app}\launcher\medverse_launcher.exe
 SetupLogging=yes
 CloseApplications=yes
 RestartApplications=no
-UninstallDisplayName=Medverse
+UninstallDisplayName={#AppName}
 UninstallFilesDir={app}\uninstall
 MinVersion=10.0
 
@@ -87,9 +89,9 @@ Source: "{#PgDist}\*"; DestDir: "{app}\pgsql"; Flags: recursesubdirs ignoreversi
 Source: "{#WinSwExe}"; DestDir: "{app}\winsw"; DestName: "WinSW-x64.exe"; Flags: ignoreversion; Check: HasBackend
 
 [Icons]
-Name: "{group}\Medverse"; Filename: "{app}\launcher\medverse_launcher.exe"; Parameters: "{code:LauncherArgs}"; WorkingDir: "{app}\launcher"
-Name: "{autodesktop}\Medverse"; Filename: "{app}\launcher\medverse_launcher.exe"; Parameters: "{code:LauncherArgs}"; WorkingDir: "{app}\launcher"
-Name: "{group}\Uninstall Medverse"; Filename: "{uninstallexe}"
+Name: "{group}\{#AppName}"; Filename: "{app}\launcher\medverse_launcher.exe"; Parameters: "{code:LauncherArgs}"; WorkingDir: "{app}\launcher"
+Name: "{autodesktop}\{#AppName}"; Filename: "{app}\launcher\medverse_launcher.exe"; Parameters: "{code:LauncherArgs}"; WorkingDir: "{app}\launcher"
+Name: "{group}\Uninstall {#AppName}"; Filename: "{uninstallexe}"
 ; S6c: "Check for updates" (a PC with a database only). Asks for administrator rights (UAC), checks, shows the release notes, asks "install now?". Never silent.
 Name: "{group}\Check for updates"; Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -Command ""Start-Process -Verb RunAs -FilePath '{app}\updater\medverse_updater.exe' -ArgumentList 'update','--pause'"""; WorkingDir: "{sys}"; Comment: "Look for a new version of Medverse"; Check: HasBackend
 
@@ -99,7 +101,7 @@ Name: "schedcheck"; Description: "Look for new versions of Medverse once a day (
 
 [Run]
 ; Opens Medverse on the first screen (activation). Not run by a silent install.
-Filename: "{app}\launcher\medverse_launcher.exe"; Parameters: "{code:LauncherArgs}"; Description: "Open Medverse now"; Flags: postinstall nowait skipifsilent
+Filename: "{app}\launcher\medverse_launcher.exe"; Parameters: "{code:LauncherArgs}"; Description: "Open {#AppName} now"; Flags: postinstall nowait skipifsilent
 ; S6c: the daily check (only when the task was chosen). 13:00 local time, as SYSTEM, `check` only. An existing task is replaced (/F); an upgrade without the task chosen leaves it alone.
 Filename: "{sys}\schtasks.exe"; Parameters: "/Create /F /TN ""Medverse\Check for updates"" /SC DAILY /ST 13:00 /RU SYSTEM /RL HIGHEST /TR ""\""{app}\updater\medverse_updater.exe\"" check"""; Flags: runhidden waituntilterminated; Tasks: schedcheck; Check: HasBackend; StatusMsg: "Scheduling the daily update check..."
 

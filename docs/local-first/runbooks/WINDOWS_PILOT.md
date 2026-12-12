@@ -241,6 +241,16 @@ On that computer open the Medverse desktop shortcut, choose **Forgot shop login?
 
 ## Customer release handoff
 
+### Medivere branding and production public keys
+
+The browser billing app and Windows installer display Medivere. The installer filename, application ID, Windows service name and existing Program Files and ProgramData paths retain their Medverse identifiers for upgrades.
+
+The reusable artwork is in `installer/branding/`. The browser uses `medivere.svg`. The 1024 px logo and transparent 256 px icon are available as PNGs. Windows builds and Inno Setup use `medverse.ico` with 16, 24, 32, 48, 64, 128 and 256 px frames. The desktop build checks the ICO before invoking Nuitka.
+
+Stable releases compile with production licensing enabled. Set `MEDVERSE_PRODUCTION_LICENSE_PUBLIC_KEYS_FILE` to an external JSON file containing only the trusted public keys and run the normal stable build without `--nuitka-done`. The build puts the registry into the temporary stage. The production application ignores runtime development key overrides. Keep private licence keys, private update manifest keys and Authenticode credentials separate. The local beta pilot continues to use test signing and development licence keys.
+
+Production validation still needs the real public registry, production signer and a clean Windows PC. Check the setup icon in Explorer, the Start menu and desktop shortcuts, the taskbar icon, the Installed Apps entry, and an in-place upgrade with an existing database. Offline hardware binding, DPAPI migration, clock-state restore protection and the full write-route licensing review remain separate work.
+
 ### Why a GitHub push or new setup does not appear under Updates
 
 The pilot packaging helper configures `https://localhost:8843` and channel `beta`. A GitHub source commit and the local `Medverse_Setup.exe` are independent of the update feed. To make a release discoverable, host the signed `channels/beta.json`, versioned `releases/vX/manifest.json` and `releases/vX/Medverse_Setup.exe` at the HTTPS base URL the installed updater uses. Keep the update signing key and Authenticode publisher identity compatible with the updater's trusted settings. The daily updater check writes the available-version record that the app displays. The production stable channel checks `channels/latest-stable.json`. Configure the installed pilot explicitly when switching its feed, because an in-place setup upgrade preserves the existing updater configuration. [Release publishing workflow](RELEASE_HOWTO.md)
