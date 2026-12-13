@@ -14,8 +14,7 @@ const screens = [
 ] as const
 
 const films = [
-  { id: 'counter', title: 'From shelf to sale', description: 'Follow a sale at Greenleaf Pharmacy, from the first stock lookup to the finished invoice.' },
-  { id: 'billing', title: 'Billing', description: 'Enter a customer, scan three items and open the finished invoice.' },
+  { id: 'counter', title: 'Billing', description: 'Follow customer entry, three items and the finished invoice in one continuous camera flow.' },
   { id: 'dashboard', title: 'Dashboard', description: 'Compare today, the last seven days and the month from one dashboard.' },
   { id: 'inventory', title: 'Inventory', description: 'Find a medicine, check the stock and filter down to products running low.' },
   { id: 'purchases', title: 'Purchases', description: 'Enter a supplier invoice number, a medicine line, its batch, expiry and rate.' },
@@ -125,7 +124,7 @@ export function ProductWalkthrough() {
     const video = player.current
     if (!video) return
     const request = new AbortController()
-    const path = `/product/films/${film.id}.mp4`
+    const path = `/product/films/${film.id}.mp4?v=classic-20261213`
     let objectUrl: string | undefined
 
     // Pages can return the entire clip for byte-range requests. A local
@@ -171,7 +170,7 @@ export function ProductWalkthrough() {
         <Reveal className="product-gallery-heading">
           <p className="story-eyebrow">A closer look</p>
           <h2 className="display">Inside Mediverese.</h2>
-          <p>Watch a sale from start to finish at our sample pharmacy, or choose a workflow.</p>
+          <p>One pharmacy. Eleven connected workflows. Watch the real screens in action.</p>
         </Reveal>
         <Reveal className="product-gallery">
           <label className="product-film-picker">
@@ -191,7 +190,7 @@ export function ProductWalkthrough() {
             ))}
           </div>
           <div className="product-film">
-            <video id="workflow-player" ref={player} key={film.id} controls autoPlay={playOnSelect} playsInline preload="none" poster={`/product/films/${film.id}.jpg`} aria-label={`${film.title} workflow video`} width="1440" height="810">
+            <video id="workflow-player" ref={player} key={film.id} controls autoPlay={playOnSelect} playsInline preload="none" poster={`/product/films/${film.id}.jpg?v=classic-20261213`} aria-label={`${film.title} workflow video`} width="1920" height="1080">
             </video>
             <div className="product-film-caption" aria-live="polite">
               <h3>{film.title}</h3>

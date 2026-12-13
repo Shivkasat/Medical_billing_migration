@@ -1,0 +1,62 @@
+{
+  "edition": "classic-20261213",
+  "resolution": "1920x1080",
+  "fps": 30,
+  "films": [
+    {
+      "id": "counter",
+      "bytes": 3352989,
+      "sha256": "a261f7c08de1077d6f7b132c765c66f14d4cb64c2231c5411c5a34a4c962bbe6"
+    },
+    {
+      "id": "dashboard",
+      "bytes": 2237842,
+      "sha256": "143b70a55ae8170e4bdb8e34ed10efdf5137138dc33a314a66b7db24e57e3834"
+    },
+    {
+      "id": "inventory",
+      "bytes": 1871899,
+      "sha256": "bf67a0a378f5a2b90f0df65d3737979730a56ee28e207bcd5cd56ebd09da7071"
+    },
+    {
+      "id": "purchases",
+      "bytes": 2463976,
+      "sha256": "f0b36060adf2cdc9ada80dceb3ef3eaebb4bca4269b24ea1605648704ed1141b"
+    },
+    {
+      "id": "reports",
+      "bytes": 2319717,
+      "sha256": "277583cfd5522f949393ad0956a192702e962e88e6327d79ff709a79a6c813f3"
+    },
+    {
+      "id": "print",
+      "bytes": 1832513,
+      "sha256": "edc3f1b63af41577f2ea2032092352c7aeacc74ec512f014f4481d7aa4ecf53f"
+    },
+    {
+      "id": "history",
+      "bytes": 1863497,
+      "sha256": "213c23369b7cf42c132a178ea4a1d37995537058841aef198b24481b1068b550"
+    },
+    {
+      "id": "ledger",
+      "bytes": 1787060,
+      "sha256": "2c69afc4e9f9adc8a82bcfe81e4a8c37e476d4899a02f01bcd58f34522da8eb4"
+    },
+    {
+      "id": "expenses",
+      "bytes": 1569280,
+      "sha256": "fb3c0e4c34a386bbd63af0ae520962ae7e9faa369ace06a1ad48f8bd69ecc751"
+    },
+    {
+      "id": "reminders",
+      "bytes": 1711112,
+      "sha256": "8035d35badd8550f070c72be9cd5aa888b58e15a02df075bebaf884358048b3a"
+    },
+    {
+      "id": "website",
+      "bytes": 2851843,
+      "sha256": "5e4b8a499e50a7835897bf68e91a7a28bdebfa24afa6488bdb05917fa5647668"
+    }
+  ]
+}
