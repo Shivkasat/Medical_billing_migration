@@ -49,7 +49,7 @@ export function Footer() {
           </nav>
         </div>
         <div className="mt-12 border-t border-ivory/10 pt-6 text-[13px] text-ivory/40">
-          © 2026 Medverse. All rights reserved.
+          © 2026 Mediverese. All rights reserved.
         </div>
       </div>
     </footer>

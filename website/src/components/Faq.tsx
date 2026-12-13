@@ -5,15 +5,15 @@ import { WINDOWS_DOWNLOAD_URL } from '../config'
 
 const items = [
   {
-    q: 'What is Medverse?',
-    a: 'Medverse is a platform for pharmacies that brings billing, batch-wise inventory, purchasing, reporting and customer follow-ups into one connected workspace.',
+    q: 'What is Mediverese?',
+    a: 'Mediverese is a platform for pharmacies that brings billing, batch-wise inventory, purchasing, reporting and customer follow-ups into one connected workspace.',
   },
   {
-    q: 'Who is Medverse built for?',
+    q: 'Who is Mediverese built for?',
     a: 'Retail pharmacies and medical stores. Owners, managers and counter staff each get the tools and permissions that fit their role.',
   },
   {
-    q: 'What can Medverse do today?',
+    q: 'What can Mediverese do today?',
     a: 'Counter billing with GST, batch and expiry tracking, purchase entry with AI bill reading, supplier and customer ledgers, sales and profit reports, payment reminders, an online pharmacy storefront and WhatsApp stock enquiries.',
   },
   {
@@ -27,14 +27,14 @@ const items = [
   {
     q: 'Which platforms are supported?',
     a: WINDOWS_DOWNLOAD_URL
-      ? 'Medverse runs in a modern web browser and is available as a Windows desktop app. Select Download for Windows at the top of this page to get the installer.'
-      : 'Medverse runs in a modern web browser today. A dedicated Windows installer, including shared-network setups for stores with several counters, is planned and will be announced when it is ready.',
+      ? 'Mediverese runs in a modern web browser and is available as a Windows desktop app. Select Download for Windows at the top of this page to get the installer.'
+      : 'Mediverese runs in a modern web browser today. A dedicated Windows installer, including shared-network setups for stores with several counters, is planned and will be announced when it is ready.',
   },
   {
     q: 'Does it work without an internet connection?',
     a: WINDOWS_DOWNLOAD_URL
       ? 'The Windows desktop app can run billing offline within its licence allowance. Internet access is needed for activation and periodic licence checks.'
-      : 'Medverse is delivered as a web application today, so it needs a connection. An offline-ready desktop edition is part of our roadmap. Tell us about your connectivity during a demo and we will be straightforward about what fits.',
+      : 'Mediverese is delivered as a web application today, so it needs a connection. An offline-ready desktop edition is part of our roadmap. Tell us about your connectivity during a demo and we will be straightforward about what fits.',
   },
   {
     q: 'How does setup work?',
@@ -55,7 +55,7 @@ export function Faq() {
         <div className="lg:col-span-4">
           <h2 className="display text-[clamp(2.8rem,5vw,4.4rem)]">Questions, answered.</h2>
           <p className="mt-5 max-w-[22rem] text-[16.5px] leading-relaxed text-muted">
-            Anything else you would like to know? A demo is the quickest way to see Medverse with your own workflow in mind.
+            Anything else you would like to know? A demo is the quickest way to see Mediverese with your own workflow in mind.
           </p>
         </div>
         <div className="lg:col-span-8">

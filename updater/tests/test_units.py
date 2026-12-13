@@ -55,6 +55,18 @@ def test_fetch_small_limit(server):
     assert e.value.code == "http_error"
 
 
+def test_feed_and_resumed_download_identify_the_updater(tmp_path, server):
+    server.files["feed.json"] = b"{}"
+    server.files["installer"] = b"test"
+    assert net.fetch_small(server.url + "/feed.json") == b"{}"
+    destination = tmp_path / "installer"
+    (tmp_path / "installer.part").write_bytes(b"te")
+    assert net.download(server.url + "/installer", destination, expected_size=4).read_bytes() == b"test"
+    assert server.log[-1] == ("/installer", "bytes=2-")
+    assert len(server.user_agents) == 2
+    assert all(agent.startswith("Mediverese-Updater/") for agent in server.user_agents)
+
+
 def test_progress_is_reported(tmp_path, server):
     server.files["f"] = b"z" * 1000
     seen = []
@@ -128,7 +140,7 @@ def test_backup_port_parses_the_cli_line_and_builds_restore():
     assert b.create() == "C:\\ProgramData\\Medverse\\backups\\medverse_manual_20261201.dump"
     b.verify("C:\\x.dump")
     assert calls[0][1:] == ["db", "backup", "--reason", "manual"]
-    assert calls[1][1:] == ["db", "verify", "--file", "C:\\x.dump"]
+    assert calls[1][1:] == ["db", "verify", "C:\\x.dump"]
 
 
 def test_restore_starts_postgresql_first_and_stops_it_after_even_when_the_restore_fails():

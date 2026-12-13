@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Action, Badge, Loaded, Msg, useLoad } from "../ui";
 import { post } from "../lib/api";
 import { canWrite, fmtDate, licenceTone, syncTone } from "../lib/format";
+import { DESKTOP_LAUNCH } from "../config";
 
 interface Lic { id: string; store_id?: string; key_hint: string; plan: string; term: string; device_limit: number; starts_at: string; expires_at: string; state: string; status: string; active_devices?: number; revoked_reason: string | null; revoked_at: string | null; offline_grace_days: number }
 interface Dev { id: string; name: string; status: string; app_version: string | null; first_seen_at: string; last_seen_at: string; deactivated_at: string | null; deactivated_by: string | null }
@@ -113,7 +114,7 @@ function One({ role, id }: { role: string; id: string }) {
                     {v.status === "active" && canWrite(role, "owner") && <OwnerRecovery deviceId={v.id} />}</td></tr>)}</tbody></table>
               {d.devices.length === 0 && <p className="muted">No computer has activated this licence yet.</p>}
             </div>
-            {role === "owner" && <SyncBlock store={d.tenant.store_id} />}
+            {!DESKTOP_LAUNCH && role === "owner" && <SyncBlock store={d.tenant.store_id} />}
             <div className="card"><h3>Recent activity</h3>
               <table><thead><tr><th>When</th><th>What</th><th>Result</th><th>Version</th></tr></thead>
                 <tbody>{d.activations.map((a, i) => <tr key={i}><td>{fmtDate(a.at)}</td><td>{a.action}</td><td>{a.result}{a.error_code ? ` (${a.error_code})` : ""}</td><td>{a.app_version ?? "-"}</td></tr>)}</tbody></table>

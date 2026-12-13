@@ -1,0 +1,31 @@
+{
+  "payload": {
+    "authenticode": "signed",
+    "channel": "beta",
+    "db_schema_revision": "0034",
+    "fake": false,
+    "installer": {
+      "file": "Medverse_Setup.exe",
+      "path": "releases/v1.0.7/Medverse_Setup.exe",
+      "sha256": "7dffd9de26383887e4158040b08f3c4914949ac837ec55154af1736d5c817567",
+      "size": 94694328
+    },
+    "min_supported_version": "1.0",
+    "notes": "Cloudflare licensing pilot. Offline invoice and save fixes. Identified updater requests avoid Cloudflare HTTP 403. Single PC and LAN modes; Cloud Sync omitted.",
+    "product": "medverse-desktop",
+    "production_licensing": false,
+    "released_at": "2026-12-13T07:21:37Z",
+    "typ": "medverse-update/1",
+    "updater": {
+      "included": true,
+      "location": "inside Medverse_Setup.exe, installed to {app}\\updater\\medverse_updater.exe",
+      "version": "1.0.7"
+    },
+    "version": "1.0.7"
+  },
+  "signature": {
+    "alg": "Ed25519",
+    "kid": "upd-cloud-1",
+    "sig": "rGKh015kWWJoxtGgJcBfJYKzV49WqVSs9C0arcDHbXAHWmYPiA3o2cFnmBVngFR2APNgGxcajTmn8ixbH9yADA"
+  }
+}

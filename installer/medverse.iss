@@ -211,6 +211,14 @@ begin
   else
   begin
     Mode := LowerCase(CmdLineValue('MODE'));
+#if GetEnv("MEDVERSE_DESKTOP_LAUNCH_ONLY") == "1"
+    if Mode = 'sync' then
+    begin
+      Log('Cloud Sync is unavailable in this desktop pilot.');
+      Result := False;
+      Exit;
+    end;
+#endif
     if HasSwitch('UPGRADE') then
     begin
       Log('UPGRADE was requested but there is no installation (no install.json). Refusing.');
@@ -227,7 +235,9 @@ begin
   ModePage.Add('Single PC: one computer does the billing');
   ModePage.Add('LAN Server: this PC keeps the data, other PCs in the shop connect to it');
   ModePage.Add('LAN Client: this PC connects to the shop server (no database is installed here)');
+#if GetEnv("MEDVERSE_DESKTOP_LAUNCH_ONLY") != "1"
   ModePage.Add('Cloud Sync: an independent PC that also syncs with the cloud');
+#endif
   ModePage.SelectedValueIndex := 0;
 
   ServerPage := CreateInputQueryPage(ModePage.ID, 'Shop server', 'Which PC is the Medverse server?',

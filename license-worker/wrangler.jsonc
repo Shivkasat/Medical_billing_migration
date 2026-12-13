@@ -1,0 +1,27 @@
+{
+  "name": "mediverese-licence",
+  "main": "src/index.mjs",
+  "compatibility_date": "2026-12-13",
+  // Live pilot endpoint: desktop activation has passed against this deployment.
+  "workers_dev": true,
+  "preview_urls": false,
+  "triggers": { "crons": ["23 2 * * *"] },
+  "assets": {
+    "directory": "../admin-dashboard/dist",
+    "binding": "ASSETS",
+    "run_worker_first": true
+  },
+  "ratelimits": [
+    { "name": "PUBLIC_RATE_LIMIT", "namespace_id": "10506", "simple": { "limit": 60, "period": 60 } },
+    { "name": "ADMIN_RATE_LIMIT", "namespace_id": "10507", "simple": { "limit": 60, "period": 60 } },
+    { "name": "LOGIN_RATE_LIMIT", "namespace_id": "10508", "simple": { "limit": 10, "period": 60 } }
+  ],
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "mediverese-licence",
+      "database_id": "bacf2031-1b86-436b-9afa-acd6b5a03994",
+      "migrations_dir": "migrations"
+    }
+  ]
+}

@@ -42,7 +42,7 @@ from app.core.ratelimit import limiter, rate_limit_handler
 from app.core.session import session_middleware
 from app.core.spa import mount_frontend
 from app.database import get_db
-from app.version import app_version
+from app.version import RELEASE_VERSION, app_version
 
 logger = logging.getLogger("billing")
 
@@ -360,6 +360,10 @@ def create_app(frontend_dist: Optional[Path] = None, deploy_mode: Optional[str] 
             return {"status": "ok"}     # cloud: byte-for-byte what it always returned
         return {"status": "ok", "version": app_version(), "mode": mode,
                 "database": {"status": "ok", "revision": _db_revision(db)}}
+
+    @app.get("/api/app-version", include_in_schema=False)
+    def version_info():
+        return {"version": app_version() if desktop else RELEASE_VERSION}
 
     return app
 

@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect, useMemo, useState, type ReactNode } from "react";
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
+import brandLogo from "../../../installer/branding/medivere.svg";
 import { useAuth } from "../auth/AuthContext";
 import { BranchProvider, useBranch } from "../branch/BranchContext";
 import { api } from "../lib/api";
@@ -75,7 +76,7 @@ function Shell() {
   const [menuOpen, setMenuOpen] = useState(false);
 
   useEffect(() => {
-    document.title = "Medivere"; // legacy <title> (index.html L6)
+    document.title = DEFAULT_SHOP_NAME;
   }, []);
 
   useEffect(() => {
@@ -88,7 +89,13 @@ function Shell() {
     queryKey: ["shop", "settings"],
     queryFn: () => api.get<SettingsResponse>("/api/settings"),
   });
-  const shopName = settings.data?.settings.name || (settings.isSuccess ? "Medivere" : DEFAULT_SHOP_NAME);
+  const shopName = settings.data?.settings.name.trim() || DEFAULT_SHOP_NAME;
+  const hasCustomShopName = shopName.toLowerCase() !== DEFAULT_SHOP_NAME.toLowerCase();
+  const { data: build } = useQuery({
+    queryKey: ["app-version"],
+    queryFn: () => api.get<{ version: string }>("/api/app-version"),
+    staleTime: Infinity,
+  });
 
   const visibleTabs = useMemo(() => NAV_TABS.filter((t) => canAny(t.perms)), [canAny]);
   const visibleButtons = useMemo(() => NAV_BUTTONS.filter((b) => (b.ownerOnly ? !!user?.is_owner : canAny(b.perms))), [canAny, user?.is_owner]);
@@ -130,7 +137,16 @@ function Shell() {
     <>
       <nav className="navbar navbar-dark navbar-custom shadow-sm sticky-top">
         <div className="container-fluid flex-nowrap gap-2">
-          <span className="navbar-brand h1 mb-0">{shopName}</span>
+          <span className="navbar-brand app-brand mb-0">
+            <img src={brandLogo} alt="" width={28} height={28} />
+            <span>{DEFAULT_SHOP_NAME}</span>
+            {hasCustomShopName && (
+              <>
+                <span className="app-brand-separator" aria-hidden="true">·</span>
+                <span className="app-brand-shop" title={shopName}>{shopName}</span>
+              </>
+            )}
+          </span>
           <div className="d-flex align-items-center gap-1 flex-shrink-0">
             {(branches.length > 1 || (isOwner && branches.length > 0)) && (
               <select
@@ -344,7 +360,9 @@ function Shell() {
 
       {settingsOpen && <SettingsModal onClose={() => setSettingsOpen(false)} />}
 
-      <div className="footer-bar d-none d-md-block">{shopName} · v3</div>
+      <div className="footer-bar d-none d-md-block">
+        {shopName}{build?.version && ` · v${build.version}`}
+      </div>
     </>
   );
 }

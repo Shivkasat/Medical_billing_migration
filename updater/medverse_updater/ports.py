@@ -54,6 +54,9 @@ class ServiceExeBackup:
     def _db(self, *args, timeout=1800):
         import os
         env = dict(os.environ, MEDVERSE_HOME=self.home)
+        bundled_pg = Path(self.exe).resolve().parent.parent / "pgsql" / "bin"
+        if not env.get("MEDVERSE_PG_BIN") and bundled_pg.is_dir():
+            env["MEDVERSE_PG_BIN"] = str(bundled_pg)
         r = self._run([self.exe, "db", *args], capture_output=True, text=True, timeout=timeout, env=env)
         if r.returncode != 0:
             raise PortError(f"database command {args[0]} failed (exit {r.returncode}): {(r.stderr or r.stdout or '').strip()[:300]}")
@@ -67,7 +70,7 @@ class ServiceExeBackup:
         return m.group(1).strip()
 
     def verify(self, path: str) -> None:
-        self._db("verify", "--file", path)
+        self._db("verify", path)
 
     def restore(self, path: str) -> None:
         """During a roll back the service (and with it PostgreSQL) is stopped, and `db restore` does not start PostgreSQL itself:

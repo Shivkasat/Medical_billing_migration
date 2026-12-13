@@ -10,7 +10,17 @@ import { AuthProvider } from "./auth/AuthContext";
 import { ToastProvider } from "./ui/Toast";
 
 const queryClient = new QueryClient({
-  defaultOptions: { queries: { retry: false, refetchOnWindowFocus: false } },
+  defaultOptions: {
+    queries: {
+      retry: false,
+      refetchOnWindowFocus: false,
+      // The desktop API runs on this PC or the shop LAN, independent of internet status.
+      networkMode: __MEDVERSE_DESKTOP__ ? "always" : "online",
+    },
+    mutations: {
+      networkMode: __MEDVERSE_DESKTOP__ ? "always" : "online",
+    },
+  },
 });
 
 // Website builder: one shared frontend, two UIs. If the server says this hostname is a shop address (shop1.lvh.me,

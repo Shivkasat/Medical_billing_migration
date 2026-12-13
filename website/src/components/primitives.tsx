@@ -20,7 +20,7 @@ export function Logo({ dark = false }: { dark?: boolean }) {
   return (
     <span className="inline-flex items-center gap-2.5">
       <LogoMark size={30} />
-      <span className={`text-[15px] font-bold tracking-[0.22em] ${dark ? 'text-ivory' : 'text-ink'}`}>MEDVERSE</span>
+      <span className={`text-[15px] font-bold tracking-[0.22em] ${dark ? 'text-ivory' : 'text-ink'}`}>Mediverese</span>
     </span>
   )
 }

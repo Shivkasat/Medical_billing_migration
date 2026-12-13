@@ -1,15 +1,10 @@
 import { DialogProvider } from './dialog'
-import { Connected } from './components/Connected'
 import { Faq } from './components/Faq'
-import { Features } from './components/Features'
 import { FinalCta } from './components/FinalCta'
 import { Footer } from './components/Footer'
-import { Hero } from './components/Hero'
 import { Nav } from './components/Nav'
 import { Pricing } from './components/Pricing'
-import { PurchaseFlow } from './components/PurchaseFlow'
-import { Showcase } from './components/Showcase'
-import { Statement } from './components/Statement'
+import { ProductHero, ProductScreens, ProductWalkthrough } from './components/ProductTour'
 import { Why } from './components/Why'
 
 export default function App() {
@@ -23,12 +18,9 @@ export default function App() {
       </a>
       <Nav />
       <main>
-        <Hero />
-        <Statement />
-        <Features />
-        <PurchaseFlow />
-        <Showcase />
-        <Connected />
+        <ProductHero />
+        <ProductWalkthrough />
+        <ProductScreens />
         <Why />
         <Pricing />
         <Faq />

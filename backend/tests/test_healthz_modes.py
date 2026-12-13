@@ -13,7 +13,7 @@ from sqlalchemy import text
 from app import runtime
 from app.database import engine
 from app.main import create_app
-from app.version import DEV_VERSION, app_version
+from app.version import DEV_VERSION, RELEASE_VERSION, app_version
 
 NO_DIST = Path(__file__).resolve().parent / "_no_frontend_dist_here"
 
@@ -35,6 +35,16 @@ def _client(mode):
 def test_cloud_healthz_is_byte_for_byte_the_old_answer():
     r = _client(runtime.CLOUD).get("/healthz")
     assert r.status_code == 200 and r.json() == {"status": "ok"}
+
+
+@pytest.mark.parametrize(
+    ("mode", "expected"),
+    [(runtime.CLOUD, RELEASE_VERSION), (runtime.SINGLE, app_version())],
+)
+def test_app_version_endpoint_reports_release(mode, expected):
+    response = _client(mode).get("/api/app-version")
+    assert response.status_code == 200
+    assert response.json() == {"version": expected}
 
 
 @pytest.mark.parametrize("mode", [runtime.SINGLE, runtime.LAN_SERVER, runtime.SYNC])

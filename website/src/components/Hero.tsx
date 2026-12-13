@@ -3,7 +3,7 @@ import { useRef } from 'react'
 import { WINDOWS_DOWNLOAD_URL } from '../config'
 import { useDialog } from '../dialog'
 import { DashboardMock } from './mockups'
-import { Btn, ScaledStage } from './primitives'
+import { Btn, Logo, ScaledStage } from './primitives'
 
 const ease = [0.22, 1, 0.36, 1] as const
 
@@ -37,6 +37,9 @@ export function Hero() {
         className="pointer-events-none absolute inset-x-0 top-0 h-[720px] bg-[radial-gradient(60%_55%_at_50%_0%,rgba(167,184,168,0.30),rgba(250,250,248,0)_70%)]"
       />
       <div className="wrap relative text-center">
+        <div className="mb-5 inline-flex">
+          <Logo />
+        </div>
         <h1 className="display mx-auto max-w-[16ch] text-[clamp(3.1rem,8.6vw,7.4rem)] text-ink sm:max-w-none">
           <Line delay={0.1}>Your pharmacy deserves</Line>
           <Line delay={0.22}>a smarter universe.</Line>
@@ -59,7 +62,7 @@ export function Hero() {
           transition={{ duration: 0.9, delay: 0.85, ease }}
         >
           <Btn href={WINDOWS_DOWNLOAD_URL ?? '#platform'} className="w-full sm:w-auto">
-            {WINDOWS_DOWNLOAD_URL ? 'Download for Windows' : 'Explore Medverse'}
+            {WINDOWS_DOWNLOAD_URL ? 'Download for Windows' : 'Explore Mediverese'}
           </Btn>
           <Btn variant="outline" onClick={() => open('demo')} className="w-full sm:w-auto">
             Get a Demo

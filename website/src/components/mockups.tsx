@@ -43,7 +43,7 @@ function Chip({ tone = 'neutral', children }: { tone?: Tone; children: ReactNode
 export function Window({
   children,
   className = '',
-  label = 'Medverse',
+  label = 'Mediverese',
 }: {
   children: ReactNode
   className?: string
@@ -95,7 +95,7 @@ function Sidebar({ active, width }: { active: string; width: number }) {
     <aside className="flex shrink-0 flex-col border-r border-line bg-paper/70 p-4" style={{ width }}>
       <div className="flex items-center gap-2 px-1 pb-4">
         <LogoMark size={22} />
-        <span className="text-[11px] font-bold tracking-[0.2em]">MEDVERSE</span>
+        <span className="text-[11px] font-bold tracking-[0.2em]">Mediverese</span>
       </div>
       <nav className="flex flex-col gap-1">
         {navItems.map((item) => {
@@ -268,7 +268,7 @@ export function DashboardMock({ variant }: { variant: 'hero' | 'full' }) {
   const sideWidth = full ? 196 : 188
 
   return (
-    <Window className="select-none" label="Medverse · Dashboard">
+    <Window className="select-none" label="Mediverese · Dashboard">
       <div className="flex bg-ivory" style={{ width, height: height - 36 }}>
         <Sidebar active="Dashboard" width={sideWidth} />
         <div className="flex min-w-0 flex-1 flex-col gap-3 p-6">
@@ -347,7 +347,7 @@ export function BillingMock() {
   ]
   const modes = ['Cash', 'UPI', 'Card', 'Split', 'Due']
   return (
-    <Window className="select-none" label="Medverse · Billing">
+    <Window className="select-none" label="Mediverese · Billing">
       <div className="flex bg-ivory" style={{ width: 560, height: 404 }}>
         <div className="flex min-w-0 flex-1 flex-col gap-3 p-4">
           <div className="flex items-center gap-2 rounded-xl border border-line bg-white px-3 py-2.5 text-[12px] text-muted">
@@ -429,7 +429,7 @@ export function InventoryMock() {
   ]
   const labels: Record<Tone, string> = { ok: 'Healthy', warn: 'Watch', risk: 'Act now', neutral: '' }
   return (
-    <Window className="select-none" label="Medverse · Inventory">
+    <Window className="select-none" label="Mediverese · Inventory">
       <div className="bg-ivory p-4" style={{ width: 560, height: 404 }}>
         <div className="flex items-center gap-2 text-[11.5px]">
           {['All batches', 'Low stock', 'Expiring', 'Dead stock'].map((tab, index) => (
@@ -493,7 +493,7 @@ export function PurchaseMock() {
     ['Cetirizine 10 mg', 'CZ2602', '05/28', '150', '18.90', false],
   ]
   return (
-    <Window className="select-none" label="Medverse · Purchases">
+    <Window className="select-none" label="Mediverese · Purchases">
       <div className="flex gap-3 bg-ivory p-4" style={{ width: 560, height: 404 }}>
         <div className="relative w-[148px] shrink-0 overflow-hidden rounded-xl border border-line bg-white p-3 shadow-soft">
           <div className="text-[9px] font-bold tracking-wide text-muted">TAX INVOICE</div>
@@ -562,7 +562,7 @@ export function AnalyticsMock() {
     ['Margin', '16.5%', 'vs 16.9%', 'warn'],
   ]
   return (
-    <Window className="select-none" label="Medverse · Reports">
+    <Window className="select-none" label="Mediverese · Reports">
       <div className="bg-ivory p-4" style={{ width: 560, height: 404 }}>
         <div className="grid grid-cols-3 gap-3">
           {stats.map(([label, value, delta, tone]) => (
@@ -663,7 +663,7 @@ export function AutomationMock() {
     ['Kulkarni Clinic', '₹21,300 due', '61-90 days', 'risk', 'Reminder sent'],
   ]
   return (
-    <Window className="select-none" label="Medverse · Reminders">
+    <Window className="select-none" label="Mediverese · Reminders">
       <div className="bg-ivory p-4" style={{ width: 560, height: 404 }}>
         <div className="flex items-center justify-between">
           <div className="flex gap-2 text-[11.5px]">

@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Mediverese desktop test installation</title>
+<style>body{font:17px/1.65 system-ui,sans-serif;color:#153c31;background:#fafaf8;max-width:760px;margin:60px auto;padding:0 24px}a{color:#14573f}h1{line-height:1.15}code{overflow-wrap:anywhere}</style></head>
+<body>
+<a href="/">Mediverese</a>
+<h1>Desktop 1.0.8 test installation</h1>
+<p>This pilot connects to cloud licensing and stores your billing data on the shop PC. It uses a self-signed publisher certificate for controlled testing.</p>
+<ol>
+<li>Use a 64-bit Windows 10 or Windows 11 test PC. Administrator access is required for installation.</li>
+<li>Download the <a href="Mediverese_Pilot_Publisher.cer" download>pilot publisher certificate</a> and <a href="Trust-Pilot-Publisher.ps1" download>trust script</a> to the same folder. Review the script before running it.</li>
+<li>In Administrator PowerShell, open that download folder and run <code>powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Trust-Pilot-Publisher.ps1</code>. The script verifies fingerprint <code>41D7CE849DCAD02F547D9460FF622D3434141A03</code> and trusts this pilot publisher on this test PC.</li>
+<li>Download and install <a href="https://github.com/Shivkasat/Mediverse-Releases/releases/download/v1.0.8/Medverse_Setup.exe">Mediverese Setup 1.0.8</a>. Choose Single PC for an independent laptop.</li>
+<li>Open Mediverese from the desktop shortcut. Enter the licence key issued for this shop and create its local username and password.</li>
+<li>Create a sample bill and open print preview. Disconnect internet while the app stays open and open another invoice. Close and reopen the app offline, then check History.</li>
+</ol>
+<p>Contact Mediverese support to obtain a licence key for your shop. Your plan determines how many computers can use that licence.</p>
+<p>Online activation, email and update downloads require internet. Local billing works within the valid licence's offline allowance.</p>
+<p>To remove pilot publisher trust after testing, remove certificate fingerprint <code>41D7CE849DCAD02F547D9460FF622D3434141A03</code> from the Local Machine Trusted Root and Trusted Publishers stores. Later pilot updates require that trust again.</p>
+</body></html>

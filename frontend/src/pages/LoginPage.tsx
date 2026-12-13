@@ -1,6 +1,8 @@
 import { useEffect, useState, type FormEvent } from "react";
+import brandLogo from "../../../installer/branding/medivere.svg";
 import { api, ApiError } from "../lib/api";
 import { useAuth } from "../auth/AuthContext";
+import { DEFAULT_SHOP_NAME } from "../lib/nav";
 
 // Port of the legacy login page (templates/client/login.html): same card, title, labels and red error box.
 // Differences (tracker D16): the form posts JSON to /api/auth/login instead of a form POST + redirect, and the
@@ -18,7 +20,7 @@ export default function LoginPage() {
   const localRecovery = __MEDVERSE_DESKTOP__ && ["127.0.0.1", "localhost", "[::1]"].includes(window.location.hostname);
 
   useEffect(() => {
-    document.title = "Sign in — Medivere";
+    document.title = `Sign in — ${DEFAULT_SHOP_NAME}`;
   }, []);
 
   async function onSubmit(e: FormEvent<HTMLFormElement>) {
@@ -47,7 +49,10 @@ export default function LoginPage() {
       <div className="container d-flex align-items-center justify-content-center" style={{ minHeight: "100vh" }}>
         <div className="card shadow-sm" style={{ maxWidth: 380, width: "100%" }}>
           <div className="card-body p-4">
-            <h4 className="mb-3 text-center">Medivere</h4>
+            <h4 className="d-flex align-items-center justify-content-center gap-2 mb-3">
+              <img src={brandLogo} alt="" width={32} height={32} />
+              {DEFAULT_SHOP_NAME}
+            </h4>
 
             {error && <div className="alert alert-danger py-2">{error}</div>}
             {localRecovery && notice && <div role="status" className="alert alert-success py-2">{notice}</div>}

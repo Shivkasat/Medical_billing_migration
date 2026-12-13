@@ -35,6 +35,7 @@ class Server:
 
     def __init__(self):
         self.files, self.log = {}, []
+        self.user_agents = []
         self.cut_after = None          # send only this many bytes of the next body, then drop the connection (once)
         self.ignore_range = False
         self.extra = b""
@@ -45,6 +46,7 @@ class Server:
                 pass
 
             def do_GET(self):
+                outer.user_agents.append(self.headers.get("User-Agent", ""))
                 body = outer.files.get(self.path.lstrip("/"))
                 outer.log.append((self.path, self.headers.get("Range")))
                 if body is None:

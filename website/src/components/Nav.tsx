@@ -9,7 +9,7 @@ const links = [
   { label: 'Home', href: '#home' },
   { label: 'Platform', href: '#platform' },
   { label: 'Features', href: '#features' },
-  { label: 'Why Medverse', href: '#why' },
+  { label: 'Why Mediverese', href: '#why' },
   { label: 'Pricing', href: '#pricing' },
   { label: 'Contact', href: '#contact' },
 ]
@@ -39,16 +39,8 @@ function useActiveSection(ids: string[]): string {
 export function Nav() {
   const { open } = useDialog()
   const reduce = useReducedMotion()
-  const [scrolled, setScrolled] = useState(false)
   const [menuOpen, setMenuOpen] = useState(false)
   const active = useActiveSection(sectionIds)
-
-  useEffect(() => {
-    const onScroll = () => setScrolled(window.scrollY > 24)
-    onScroll()
-    window.addEventListener('scroll', onScroll, { passive: true })
-    return () => window.removeEventListener('scroll', onScroll)
-  }, [])
 
   useEffect(() => {
     if (!menuOpen) return
@@ -71,13 +63,9 @@ export function Nav() {
     <header className="fixed inset-x-0 top-0 z-50 flex flex-col items-center px-3 pt-3 sm:px-5 sm:pt-4">
       <nav
         aria-label="Primary"
-        className={`flex w-full max-w-[1120px] items-center justify-between rounded-full border px-4 py-2.5 transition-all duration-500 ease-premium sm:px-5 ${
-          scrolled || menuOpen
-            ? 'border-line bg-ivory/80 shadow-soft backdrop-blur-xl'
-            : 'border-transparent bg-transparent'
-        }`}
+        className="flex w-full max-w-[1120px] items-center justify-between rounded-full border border-line bg-ivory/95 px-4 py-2.5 shadow-soft backdrop-blur-xl sm:px-5"
       >
-        <a href="#home" aria-label="Medverse home" onClick={() => setMenuOpen(false)}>
+        <a href="#home" aria-label="Mediverese home" onClick={() => setMenuOpen(false)}>
           <Logo />
         </a>
 
@@ -107,12 +95,12 @@ export function Nav() {
         </ul>
 
         <div className="flex items-center gap-1 sm:gap-2">
-          <a
+          {APP_LOGIN_URL && <a
             href={APP_LOGIN_URL}
             className="hidden rounded-full px-3.5 py-2.5 text-[14px] font-medium text-ink/65 transition hover:text-ink sm:inline-flex"
           >
             Log in
-          </a>
+          </a>}
           <button
             type="button"
             onClick={() => open('demo')}
@@ -156,11 +144,11 @@ export function Nav() {
                   </a>
                 </li>
               ))}
-              <li>
+              {APP_LOGIN_URL && <li>
                 <a href={APP_LOGIN_URL} className="block rounded-2xl px-4 py-3.5 text-[17px] font-medium text-ink">
                   Log in
                 </a>
-              </li>
+              </li>}
             </ul>
           </motion.div>
         ) : null}

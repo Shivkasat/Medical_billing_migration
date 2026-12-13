@@ -1,0 +1,31 @@
+{
+  "payload": {
+    "authenticode": "signed",
+    "channel": "beta",
+    "db_schema_revision": "0034",
+    "fake": false,
+    "installer": {
+      "file": "Medverse_Setup.exe",
+      "path": "releases/v1.0.8/Medverse_Setup.exe",
+      "sha256": "fe148eb15dc6a474edfc8745f93d99559f68f27c3ddab36fb10abd661dbdca91",
+      "size": 94692432
+    },
+    "min_supported_version": "1.0",
+    "notes": "Cloudflare licensing pilot. Offline invoice and save fixes. Verified update requests, bundled PostgreSQL backup discovery and backup verification arguments. Single PC and LAN modes.",
+    "product": "medverse-desktop",
+    "production_licensing": false,
+    "released_at": "2026-12-13T07:53:33Z",
+    "typ": "medverse-update/1",
+    "updater": {
+      "included": true,
+      "location": "inside Medverse_Setup.exe, installed to {app}\\updater\\medverse_updater.exe",
+      "version": "1.0.8"
+    },
+    "version": "1.0.8"
+  },
+  "signature": {
+    "alg": "Ed25519",
+    "kid": "upd-cloud-1",
+    "sig": "sw1bRrLR7AVbdZUG1s39aROu4qtuKy6Ooa6FuxJRzQqh6FlASFcWPICr3X35uoFnLE1CPTb4g1aiOBQysI0BDA"
+  }
+}

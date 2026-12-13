@@ -1,5 +1,6 @@
 import { Badge, Loaded, Msg, useLoad } from "../ui";
 import { standingLabel, standingTone } from "../lib/format";
+import { DESKTOP_LAUNCH } from "../config";
 
 interface Summary { customers: number; tenants: number; licences_active: number; licences_expired: number; licences_revoked: number; devices_active: number }
 interface Over { devices_stale: number; stale_days: number; licences_expiring_30d: number; denied_24h: number; sync_pushes_pending: number; sync_pushes_failing: number }
@@ -21,8 +22,8 @@ export default function Overview({ role }: { role: string }) {
             <Stat n={d.devices_stale} label={`computers not seen for ${d.stale_days}+ days`} tone="warn" />
             <Stat n={d.licences_expiring_30d} label="licences ending in 30 days" tone="warn" />
             <Stat n={d.denied_24h} label="refused requests (24 h)" tone="warn" />
-            <Stat n={d.sync_pushes_pending} label="status changes waiting for the sync server" tone="warn" />
-            <Stat n={d.sync_pushes_failing} label="of them failing" tone="bad" />
+            {!DESKTOP_LAUNCH && <Stat n={d.sync_pushes_pending} label="status changes waiting for the sync server" tone="warn" />}
+            {!DESKTOP_LAUNCH && <Stat n={d.sync_pushes_failing} label="of them failing" tone="bad" />}
           </div>
           {d.sync_pushes_failing > 0 && <Msg kind="error">Some revocations could not be delivered to the sync server yet. They are retried automatically; if this stays, check the sync server address and that the deliver-sync-pushes job runs.</Msg>}
         </>

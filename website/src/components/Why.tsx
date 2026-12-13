@@ -1,7 +1,7 @@
 const statements = [
   {
     title: 'Designed around your workflow.',
-    text: 'Medverse follows how a pharmacy really runs: scan, bill, restock, reconcile. Nothing is bolted on, and nothing asks your team to work around the software.',
+    text: 'Mediverese follows how a pharmacy really runs: scan, bill, restock, reconcile. Nothing is bolted on, and nothing asks your team to work around the software.',
   },
   {
     title: 'Clarity in every transaction.',
@@ -17,7 +17,7 @@ export function Why() {
   return (
     <section id="why" className="bg-paper py-24 sm:py-32">
       <div className="wrap">
-        <h2 className="display text-[clamp(2.8rem,6vw,5.2rem)]">Why Medverse.</h2>
+        <h2 className="display text-[clamp(2.8rem,6vw,5.2rem)]">Why Mediverese.</h2>
         <div className="mt-14 sm:mt-20">
           {statements.map((item) => (
             <div key={item.title} className="grid gap-6 border-t border-ink/15 py-10 sm:py-14 lg:grid-cols-12 lg:gap-12">

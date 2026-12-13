@@ -55,8 +55,8 @@ export function Connected() {
             className="lg:col-span-7"
             title="Desktop billing"
             text={WINDOWS_DOWNLOAD_URL
-              ? 'Run Medverse on your Windows counter computer or use the web app in your browser.'
-              : 'The complete Medverse workspace on your counter computer, in the browser today. A dedicated Windows installer is planned.'}
+              ? 'Run Mediverese on your Windows counter computer or use the web app in your browser.'
+              : 'The complete Mediverese workspace on your counter computer, in the browser today. A dedicated Windows installer is planned.'}
             status={
               <>
                 <Status available>Available</Status>
@@ -103,7 +103,7 @@ export function Connected() {
           <Tile
             className="lg:col-span-7"
             title="On every device you use"
-            text="We are extending Medverse beyond the counter. These capabilities are in planning and are not yet released."
+            text="We are extending Mediverese beyond the counter. These capabilities are in planning and are not yet released."
             status={<Status available={false}>Upcoming</Status>}
           >
             <ul className="grid w-full gap-3 sm:grid-cols-2">

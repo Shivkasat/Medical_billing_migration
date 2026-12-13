@@ -136,7 +136,7 @@ const features: Feature[] = [
       'Branded storefront for your pharmacy',
       'Home delivery and store pickup options',
       'Choice of themes and layouts',
-      'Managed from inside Medverse',
+      'Managed from inside Mediverese',
     ],
     panel: 'bg-mist',
     mock: (
@@ -217,7 +217,7 @@ export function Features() {
     <section id="features" className="pb-16 pt-8 sm:pb-24">
       <div className="wrap">
         <div className="max-w-[46rem]">
-          <h2 className="display text-[clamp(2.8rem,6vw,5.2rem)]">Six ways Medverse runs your pharmacy.</h2>
+          <h2 className="display text-[clamp(2.8rem,6vw,5.2rem)]">Six ways Mediverese runs your pharmacy.</h2>
           <p className="mt-6 max-w-[34rem] text-[17px] leading-relaxed text-muted sm:text-[19px]">
             Each part of the platform is designed for one job, and every part shares the same stock, customers and sales.
           </p>

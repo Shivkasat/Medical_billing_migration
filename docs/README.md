@@ -3,6 +3,8 @@
 One place to find things. The code of each project keeps its own README and API documents next to it; this index links to them.
 Full list of every document, its old path and its type: [INVENTORY.md](INVENTORY.md). Link check: `python scripts/check_doc_links.py` (from the repo root).
 
+**Live desktop licensing and marketing deployment (13 December 2026):** [CLOUDFLARE_DESKTOP_PILOT.md](local-first/runbooks/CLOUDFLARE_DESKTOP_PILOT.md) is the current operator handover for Windows 1.0.8, Workers + D1, Pages, release publishing, external backups and migration to another account/provider. Use this before the older local-pilot instructions when working on the live deployment.
+
 For a new AI or developer session, start with this file and name the product and task. For Windows setup, open [WINDOWS_PILOT.md](local-first/runbooks/WINDOWS_PILOT.md) for the local build, clean install and troubleshooting, or [RELEASE_HOWTO.md](local-first/runbooks/RELEASE_HOWTO.md) for a customer release. Use the scripts and configuration in the current checkout to verify commands and requirements. Keep credentials and private keys outside any shared checkout.
 
 ## Which project is which
@@ -10,7 +12,7 @@ For a new AI or developer session, start with this file and name the product and
 |---|---|---|
 | Cloud SaaS (the billing product as hosted) | `backend/`, `frontend/`, `website/`, `Procfile` | FastAPI + React multi-tenant app; marketing site in `website/` |
 | Desktop product (local-first) | `backend/app/desktop/`, `backend/app/licensing/`, `backend/app/sync/`, `installer/` | same backend run with `DEPLOY_MODE` single / lan_server / lan_client / sync |
-| Desktop licence service and operator dashboard | `license-server/`, `admin-dashboard/` | Activation, licence checks and device management for the desktop app |
+| Desktop licence service and operator dashboard | `license-worker/`, `admin-dashboard/`; older Python implementation in `license-server/` | Current live service uses Cloudflare Workers + D1; Python server is a separate implementation |
 | Cloud gateway | `cloud-gateway/` | separate project (D11): OCR, email, WhatsApp for the desktop product |
 | Sync server | `sync-server/` | separate project (D13): cloud sync |
 

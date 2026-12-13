@@ -1,0 +1,12 @@
+{
+  "schema": 1,
+  "purpose": "update",
+  "keys": [
+    {
+      "kid": "upd-cloud-1",
+      "alg": "Ed25519",
+      "public_key_b64": "38FhMAlMun9BvFEpKBW5jJ/PLIakKW9FLYkNutqfDHQ=",
+      "status": "active"
+    }
+  ]
+}

@@ -7,6 +7,8 @@ No environment variable can change it: the number is a fact about the files on d
 from __future__ import annotations
 
 DEV_VERSION = "0.0.0-dev"
+# Public release number shared by the cloud UI and the matching desktop release.
+RELEASE_VERSION = "1.0.8"
 
 
 def app_version() -> str:

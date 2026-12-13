@@ -786,7 +786,7 @@ def test_assign_trial_reactivates_a_suspended_shop(logged, db, sam, seeded, tria
 # ── send credentials ──────────────────────────────────────────────────────────
 
 LOGIN_TEXT = (
-    "Welcome to {shop}'s account on Medivere!\n"
+    "Welcome to {shop}'s account on Mediverese!\n"
     "Login here: {url}\n"
     "Username: {user}\n"
     "(Password was set at signup — use 'Forgot password' or contact support to reset.)"

@@ -12,6 +12,7 @@ from typing import Callable
 MAX_MANIFEST_BYTES = 64 * 1024
 MAX_INSTALLER_BYTES = 2 * 1024 ** 3
 CHUNK = 256 * 1024
+USER_AGENT = "Mediverese-Updater/1.0"
 _LOOPBACK = {"127.0.0.1", "::1", "localhost"}
 
 
@@ -45,7 +46,7 @@ def _open(opener, req, timeout):
 
 def fetch_small(url: str, *, opener=None, timeout: float = 20.0, limit: int = MAX_MANIFEST_BYTES) -> bytes:
     opener = opener or urllib.request.build_opener()
-    with _open(opener, urllib.request.Request(check_url(url), headers={"Cache-Control": "no-cache"}), timeout) as r:
+    with _open(opener, urllib.request.Request(check_url(url), headers={"Cache-Control": "no-cache", "User-Agent": USER_AGENT}), timeout) as r:
         data = r.read(limit + 1)
     if len(data) > limit:
         raise NetError("too_large", "response is larger than allowed")
@@ -66,7 +67,9 @@ def download(url: str, dest: Path, *, expected_size: int, opener=None, timeout: 
     if have > expected_size:
         part.unlink(); have = 0
     if have < expected_size:
-        headers = {"Range": f"bytes={have}-"} if have else {}
+        headers = {"User-Agent": USER_AGENT}
+        if have:
+            headers["Range"] = f"bytes={have}-"
         with _open(opener, urllib.request.Request(check_url(url), headers=headers), timeout) as r:
             status = getattr(r, "status", 200)
             if have and status != 206:               # the server ignored the range: start again, never append a full body to a partial file

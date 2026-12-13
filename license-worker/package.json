@@ -1,0 +1,12 @@
+{
+  "name": "mediverese-licence-worker",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build:wasm": "node scripts/build-wasm.mjs",
+    "test": "node --test tests/licensing.test.mjs"
+  },
+  "dependencies": {
+    "hash-wasm": "4.13.0"
+  }
+}

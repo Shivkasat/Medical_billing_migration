@@ -17,7 +17,7 @@ export function FinalCta() {
         </p>
         <div className="mt-10 flex flex-col items-center justify-center gap-4 sm:flex-row">
           <Btn variant="light" onClick={() => open('demo')} className="w-full sm:w-auto">
-            Experience Medverse
+            Experience Mediverese
           </Btn>
           <a
             href={`mailto:${CONTACT_EMAIL}`}
