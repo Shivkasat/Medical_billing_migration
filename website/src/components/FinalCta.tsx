@@ -27,6 +27,9 @@ export function FinalCta() {
           </a>
         </div>
       </div>
+      <div className="closing-wordmark" aria-hidden="true">
+        <span>Mediverese</span>
+      </div>
     </section>
   )
 }
