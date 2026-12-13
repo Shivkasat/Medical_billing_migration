@@ -6,6 +6,7 @@ import { Nav } from './components/Nav'
 import { Pricing } from './components/Pricing'
 import { ProductHero, ProductScreens, ProductWalkthrough } from './components/ProductTour'
 import { Why } from './components/Why'
+import { Reveal, ScrollProgress } from './components/ScrollStory'
 
 export default function App() {
   return (
@@ -16,14 +17,19 @@ export default function App() {
       >
         Skip to content
       </a>
+      <ScrollProgress />
       <Nav />
       <main>
-        <ProductHero />
-        <ProductWalkthrough />
-        <ProductScreens />
-        <Why />
-        <Pricing />
-        <Faq />
+        <div className="story-opening">
+          <ProductHero />
+          <ProductWalkthrough />
+        </div>
+        <div className="story-paper">
+          <ProductScreens />
+          <Reveal><Why /></Reveal>
+          <Reveal><Pricing /></Reveal>
+          <Reveal><Faq /></Reveal>
+        </div>
         <FinalCta />
       </main>
       <Footer />

@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
+import { motion, useReducedMotion, useScroll, useTransform } from 'framer-motion'
+import { Reveal } from './ScrollStory'
 import { ArrowDown, ArrowRight, Boxes, ChartNoAxesCombined, ClipboardList, Mail, Play, ReceiptText } from 'lucide-react'
 import { DESKTOP_DOWNLOAD_VERSION, WINDOWS_DOWNLOAD_URL } from '../config'
 import { useDialog } from '../dialog'
@@ -28,10 +30,15 @@ const films = [
 
 export function ProductHero() {
   const { open } = useDialog()
+  const hero = useRef<HTMLElement>(null)
+  const reduce = useReducedMotion()
+  const { scrollYProgress } = useScroll({ target: hero, offset: ['start start', 'end start'] })
+  const y = useTransform(scrollYProgress, [0, 1], [0, 55])
   return (
-    <section id="home" className="product-hero on-dark">
+    <section ref={hero} id="home" className="product-hero on-dark">
       <div className="wrap product-hero-grid">
         <div className="product-hero-copy">
+          <p className="story-eyebrow">A calmer day at the counter</p>
           <h1 className="display">Everything your pharmacy <em>runs on.</em></h1>
           <p>Bill quickly, track stock by batch and expiry, and close the day with the numbers in one place.</p>
           <div className="product-hero-actions">
@@ -47,36 +54,63 @@ export function ProductHero() {
             </p>
           )}
         </div>
-        <figure className="product-window hero-window">
+        <motion.figure style={reduce ? undefined : { y }} initial={reduce ? false : { opacity: 0, y: 24 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.9, ease: [0.22, 1, 0.36, 1] }} className="product-window hero-window">
           <figcaption><span>Mediverese</span><span>Sample pharmacy dashboard</span></figcaption>
           <img src="/product/dashboard.png" alt="Mediverese dashboard for the sample Greenleaf Pharmacy" width="1440" height="900" fetchPriority="high" />
-        </figure>
+        </motion.figure>
       </div>
+      <div className="wrap hero-footnote"><span>One connected workspace.</span><a href="#platform">See how it flows <ArrowDown size={14} /></a></div>
     </section>
   )
 }
 
 export function ProductScreens() {
   const [selected, setSelected] = useState<(typeof screens)[number]>(screens[0])
+  const section = useRef<HTMLElement>(null)
+  useEffect(() => {
+    const observer = new IntersectionObserver((entries) => {
+      for (const entry of entries) {
+        if (entry.isIntersecting) {
+          const next = screens.find((screen) => screen.id === entry.target.getAttribute('data-screen'))
+          if (next) setSelected(next)
+        }
+      }
+    }, { rootMargin: '-30% 0px -40% 0px', threshold: 0 })
+    section.current?.querySelectorAll('[data-screen]').forEach((element) => observer.observe(element))
+    return () => observer.disconnect()
+  }, [])
   return (
-    <section id="features" className="product-tour wrap">
-      <h2 className="display">From the first bill<br />to closing time.</h2>
-      <div className="product-screen-buttons" aria-label="Choose an app screen">
-        {screens.map((screen) => {
-          const Icon = screen.icon
-          return (
-            <button key={screen.id} type="button" aria-pressed={selected.id === screen.id} onClick={() => setSelected(screen)}>
-              <Icon size={18} aria-hidden="true" /> {screen.title}
-            </button>
-          )
-        })}
-      </div>
-      <div className="product-screen-content" aria-live="polite">
-        <div className="product-screen-copy">
-          <h3 className="display">{selected.headline}</h3>
-          <p>{selected.description}</p>
+    <section ref={section} id="features" className="product-tour wrap">
+      <Reveal>
+        <p className="story-eyebrow">The whole day. Beautifully connected.</p>
+        <h2 className="display">From the first bill<br />to closing time.</h2>
+        <p className="story-intro">Keep scrolling. See how each part of your pharmacy comes together.</p>
+      </Reveal>
+      <div className="story-workspace">
+        <div className="story-steps">
+          {screens.map((screen, index) => {
+            const Icon = screen.icon
+            return (
+              <article key={screen.id} id={`flow-${screen.id}`} data-screen={screen.id} className={`story-step ${selected.id === screen.id ? 'is-current' : ''}`}>
+                <Reveal>
+                  <div className="story-step-label"><span>0{index + 1}</span><Icon size={17} />{screen.title}</div>
+                  <h3 className="display">{screen.headline}</h3>
+                  <p>{screen.description}</p>
+                  <img className="story-mobile-screen" src={`/product/${screen.id}.png`} alt={`Mediverese ${screen.title} with sample data`} loading="lazy" width="1440" height="900" />
+                </Reveal>
+              </article>
+            )
+          })}
         </div>
-        <img src={`/product/${selected.id}.png`} alt={`Actual Mediverese ${selected.title} screen with sample shop data`} width="1440" height="900" loading="lazy" />
+        <div className="story-sticky-screen">
+          <div className="story-screen-chrome"><span><i /><i /><i /></span><span>Mediverese / {selected.title}</span><span>Live workspace</span></div>
+          <div className="story-screen-stack">
+            {screens.map((screen) => <img key={screen.id} className={selected.id === screen.id ? 'is-current' : ''} src={`/product/${screen.id}.png`} alt={selected.id === screen.id ? `Mediverese ${screen.title} with sample data` : ''} aria-hidden={selected.id !== screen.id} width="1440" height="900" loading="lazy" />)}
+          </div>
+          <nav className="story-screen-nav" aria-label="Jump to a workflow">
+            {screens.map((screen) => <a key={screen.id} href={`#flow-${screen.id}`} aria-current={selected.id === screen.id ? 'step' : undefined}>{screen.title}</a>)}
+          </nav>
+        </div>
       </div>
     </section>
   )
@@ -134,11 +168,12 @@ export function ProductWalkthrough() {
   return (
     <section id="platform" className="product-walkthrough on-dark">
       <div className="wrap">
-        <div className="product-gallery-heading">
+        <Reveal className="product-gallery-heading">
+          <p className="story-eyebrow">A closer look</p>
           <h2 className="display">Inside Mediverese.</h2>
           <p>Watch a sale from start to finish at our sample pharmacy, or choose a workflow.</p>
-        </div>
-        <div className="product-gallery">
+        </Reveal>
+        <Reveal className="product-gallery">
           <label className="product-film-picker">
             Choose a film
             <select value={film.id} onChange={(event) => {
@@ -163,7 +198,7 @@ export function ProductWalkthrough() {
               <p>{film.description}</p>
             </div>
           </div>
-        </div>
+        </Reveal>
       </div>
     </section>
   )
