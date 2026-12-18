@@ -278,10 +278,10 @@ def get_sale(
             raise HTTPException(status_code=404, detail="Invoice not found.")
         payments = t.query(SalePayment).filter_by(sale_id=sid).order_by(SalePayment.id.asc()).all()
         items = [_sitem(item) for item in sale.items]
-        if sale.gst_by_item and sale.invoice_no.startswith("REF-"):
+        if sale.invoice_no.startswith("REF-"):
             for item in items:
                 item["refundable_quantity"] = 0
-        elif sale.gst_by_item and sale.items:
+        elif sale.items:
             returned = refunded_quantities(t, sale.items)
             for item, original in zip(items, sale.items):
                 item["refundable_quantity"] = max(0, original.quantity - returned.get(original.sync_uuid, 0))

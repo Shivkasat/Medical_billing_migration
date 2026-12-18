@@ -39,6 +39,20 @@ def calculate_lines(lines: list[tuple[float, float]], discount: float) -> list[t
     return result
 
 
+def legacy_line_amounts(items, discount: float, gst_amount: float) -> dict:
+    """Allocate saved bill-level totals without recalculating or losing a paisa."""
+    allocated = calculate_lines([(item.total_price, 0) for item in items], discount)
+    taxable_total = sum(_paise(taxable) for taxable, _ in allocated)
+    running = 0
+    result = {}
+    for item, (taxable, _) in zip(items, allocated):
+        weight = _paise(taxable)
+        tax = prorate(gst_amount, weight, taxable_total, running) if taxable_total else 0.0
+        result[item.id] = (taxable, tax)
+        running += weight
+    return result
+
+
 def invoice_tax_rows(sale, items) -> list[tuple[int | float, float]]:
     """Labels and amounts shared by the PDF and the invoice email."""
     if not getattr(sale, "gst_by_item", False):

@@ -1,5 +1,7 @@
 # MIGRATION_TRACKER — Flask → FastAPI + React
 
+> **13-14 December 2026 - Current desktop/cloud release validation:** [Current desktop/cloud release validation](../../local-first/testing/RELEASE_VALIDATION_2026-12-13.md). That record supersedes older current-status claims below. Older dated milestones are historical, not evidence that all current release gates passed. Public pilot remains 1.0.8; 1.0.9 is a validation candidate.
+
 > **Resume rule:** naye session mein sirf yeh file (aur zaroorat ho toh `billing_app_full.zip`) do aur bolo "continue".
 > Claude "Current step" se aage badhega. Har step ke baad yeh file update hoti hai.
 
@@ -7,7 +9,7 @@ Legend: ✅ done · 🔄 in progress · ⬜ todo · ⚠️ needs your attention 
 
 ---
 
-## 0. Current step
+## 0. Historical Flask migration step (November 2026)
 
 **Session (2026-11-03 #25, base = #21 - #24, one commit for modules 1 - 5): Expenses + Net Profit = module 5 of 5. All five requested modules are now written.** NEW TABLE (migration 0023, run `python -m alembic upgrade head` before using the new frontend). Backend `models.Expense`, `core/expenses.py`, `routers/expenses.py`, Net Profit block in `core/profit_report.py`; frontend `ExpensesPage.tsx` + Expenses tab + Net Profit cards in `ProfitPane.tsx`. Tests written, NOT run: `tests/test_client_expenses.py`. Assumptions to confirm (A138-A143): own permissions `expense.*` (nobody but the owner has them until ticked); stock purchases are not expenses; Net Profit shown only in Reports > Profit (not on the Dashboard); one category name per spelling (case-insensitive); amounts > 0 only (a refund of an expense = edit or delete); entries not part of the JSON backup.
 

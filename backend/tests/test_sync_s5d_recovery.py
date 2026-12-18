@@ -14,7 +14,14 @@ from app.models.business import Sale
 from app.models.sync import SyncOutbox
 from app.sync import capture, recovery as RC
 
-TODAY = date.today().strftime("%Y%m%d")
+FROZEN_DAY = date(2026, 11, 1)
+TODAY = FROZEN_DAY.strftime("%Y%m%d")
+
+
+@pytest.fixture(autouse=True)
+def fixed_numbering_day(monkeypatch):
+    # Collection and execution can straddle midnight or a suspended laptop.
+    monkeypatch.setattr("app.core.billing._today", lambda: FROZEN_DAY)
 
 
 def printed(d):

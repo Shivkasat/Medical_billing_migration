@@ -49,6 +49,14 @@ def test_normalize_drops_comments_restrict_tokens_and_blank_lines():
     assert bk.normalize_schema_dump(raw) == "CREATE TABLE a (id int);"
 
 
+def test_literal_varchar_array_cast_survives_postgres_restore_deparsing():
+    original = "CHECK (reason = ANY ((ARRAY['sale'::character varying, 'refund'::character varying])::text[]))"
+    restored = "CHECK (reason = ANY (ARRAY[('sale'::character varying)::text, ('refund'::character varying)::text]))"
+    assert bk.normalize_schema_dump(original) == bk.normalize_schema_dump(restored)
+    assert bk.normalize_schema_dump(original) != bk.normalize_schema_dump(restored.replace("refund", "adjustment"))
+    assert bk.normalize_schema_dump(original) != bk.normalize_schema_dump(original.replace("text[]", "integer[]"))
+
+
 def test_two_dumps_that_differ_only_in_the_restrict_token_compare_equal():
     a = "\\restrict TOKEN1\nCREATE TABLE a (id int);\n\\unrestrict TOKEN1\n"
     b = "\\restrict TOKEN2\nCREATE TABLE a (id int);\n\\unrestrict TOKEN2\n"

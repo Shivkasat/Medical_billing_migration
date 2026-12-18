@@ -37,6 +37,7 @@ from app.core import branch_stock as bs
 from app.core.batches import _batch
 from app.core.branches import Scope, branch_scope
 from app.core.billing import round2
+from app.core.return_settlement import RETURN_CREDIT, recorded_cash_refund
 from app.core.audit import log_tenant_action
 from app.core.branches import active_branch
 from app.core.date_filter import MAX_TZ_OFFSET_MIN, filter_sales_by_bounds, sale_date_bounds
@@ -59,6 +60,7 @@ def _cash_activity(t: TenantScope, scope: Scope, day: date, tz_offset: int) -> d
     receipts = (
         t.query(SalePayment).join(Sale, Sale.id == SalePayment.sale_id)
         .filter(Sale.client_id == t.client_id, SalePayment.paid_at >= start, SalePayment.paid_at < end)
+        .filter(SalePayment.mode != RETURN_CREDIT)
     )
     amounts = {"cash": 0.0, "upi": 0.0, "card": 0.0, "other": 0.0}
     modes = scope.apply(receipts, Sale.branch_id).with_entities(SalePayment.mode, func.sum(SalePayment.amount)).group_by(SalePayment.mode)
@@ -71,8 +73,10 @@ def _cash_activity(t: TenantScope, scope: Scope, day: date, tz_offset: int) -> d
     expenses = scope.apply(t.query(Expense), Expense.branch_id).filter(Expense.expense_date == day)
     cash_expenses = expenses.filter(func.lower(Expense.payment_mode) == "cash").with_entities(func.sum(Expense.amount)).scalar()
     total_refunds = sales.filter(Sale.grand_total < 0).with_entities(func.sum(Sale.grand_total)).scalar()
+    recorded = round2(sum(recorded_cash_refund(sale) for sale in sales.filter(Sale.grand_total < 0).all()))
     return {**{key: round2(value) for key, value in amounts.items()},
-            "cash_expenses": round2(cash_expenses or 0), "total_refunds": round2(-(total_refunds or 0))}
+            "cash_expenses": round2(cash_expenses or 0), "total_refunds": round2(-(total_refunds or 0)),
+            "cash_refunds_recorded": recorded}
 
 
 class CashClosingInput(BaseModel):
@@ -109,6 +113,8 @@ def save_cash_closing(
     t.db.query(Client.id).filter(Client.id == t.client_id).with_for_update().one()
     activity = _cash_activity(t, Scope((branch.id,), scope.default_id), day, tz_offset)
     opening, counted, refunds = round2(data.opening), round2(data.counted), round2(data.cash_refunds)
+    if refunds < activity["cash_refunds_recorded"]:
+        raise HTTPException(status_code=400, detail="Cash refunds cannot be less than the recorded cash payouts.")
     expected = round2(opening + activity["cash"] - activity["cash_expenses"] - refunds)
     closed_at = datetime.now(timezone.utc)
     snapshot = {**activity, "opening": opening, "counted": counted, "cash_refunds": refunds,

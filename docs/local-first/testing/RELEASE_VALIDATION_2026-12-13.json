@@ -1,0 +1,112 @@
+{
+  "validation_dates": [
+    "2026-12-13",
+    "2026-12-14"
+  ],
+  "candidate_version": "1.0.9",
+  "environment": "Windows-11-10.0.26200-SP0",
+  "base_git_commit": "86db4431354e42ee17722925fe72b2fbb692b6af",
+  "working_tree_changes_included": true,
+  "backend": {
+    "collected": 3565,
+    "passed": 3288,
+    "skipped": 277,
+    "failures": 0,
+    "errors": 0,
+    "sync_backlog_events": 1000,
+    "skipped_reasons": {
+      "set MEDVERSE_TEST_PG_BIN to a PostgreSQL 16 bin folder to run the real-server tests": 37,
+      "uses POSIX signals; the Windows equivalent is a manual test": 1,
+      "POSIX permission bits": 1,
+      "set SYNC_TEST_PG_BIN to a PostgreSQL bin folder to run the real-server tests": 210,
+      "set S5D_MIG_ROWS=300000 for the migration volume rehearsal": 1,
+      "set S5D_VOLUME=50000 to run the volume test": 1,
+      "POSIX signals; Windows is drilled by hand (PROGRESS Test 12 / 13)": 12,
+      "fake POSIX toolchain": 5,
+      "needs the POSIX sandbox": 1,
+      "the file-lock variant is the non-Windows one": 1,
+      "POSIX permission bits; Windows ACLs are set by the installer (NOT RUN here)": 1,
+      "POSIX mode bits": 1,
+      "no pwsh (set MEDVERSE_TEST_PWSH to a PowerShell 7 executable)": 4,
+      "uses os.kill with SIGTERM": 1
+    }
+  },
+  "frontend": {
+    "typecheck": true,
+    "cloud_build": true,
+    "desktop_build": true,
+    "unit_tests_passed": 76
+  },
+  "release_tool_tests_passed": 101,
+  "updater_tests": {
+    "passed": 110,
+    "skipped": 2,
+    "run_date": "2026-12-13",
+    "source_unchanged": true
+  },
+  "postgres": {
+    "head": "0034",
+    "fresh_and_populated_migrations_passed": true,
+    "drift_checks_passed": true,
+    "data_hashes_preserved": true
+  },
+  "pharmacy_day_rehearsal_passed": true,
+  "three_https_sessions_passed": true,
+  "due_refund_reconciliation": {
+    "original_balance": 20.0,
+    "refund_amount": 10.0,
+    "expected_credit_adjusted_balance": 10.0,
+    "observed_balance": 10.0,
+    "stock": 9,
+    "ok": true,
+    "scratch_stopped": true
+  },
+  "cloud": {
+    "read_only_checks_passed": true,
+    "owner_mfa_configured": true,
+    "production_key_statement_verified": true,
+    "worker_tests_passed": 6,
+    "clean_machine_candidate_activation_verified": false
+  },
+  "native": {
+    "version": "1.0.9",
+    "production_public_keys_staged": true,
+    "source_hashes_unchanged_during_build": true,
+    "smoke_failed_steps": 0
+  },
+  "installer": {
+    "version": "1.0.9",
+    "path": "backend/build/pilot-1.0.9-20261214-214720/releases/v1.0.9/Medverse_Setup.exe",
+    "sha256": "2620702fb97bdb07353a911aae2e8e097907fa682c805bee26ee432f36f4e1f1",
+    "bytes": 94729592,
+    "signature_status": "Valid",
+    "publisher_thumbprint": "41D7CE849DCAD02F547D9460FF622D3434141A03",
+    "publisher_self_signed": true,
+    "timestamp_present": true
+  },
+  "evidence_sha256": {
+    "backend/build/release-validation-20261214/backend-final/summary.json": "05f00dc32b336641902846603fc6097f229262571f7bff4de8b37692031f16c6",
+    "backend/build/release-validation-20261214/backend-final/manifest.json": "b353ed980274b6a637f4524b316032df2d61753df614c2ab2af60f6a37fec503",
+    "backend/build/release-validation-20261214/native-source.json": "a666ac664434dc3741f5295b8358704ccdb5897993e05894f9b82ff83ebe1c9a",
+    "backend/build/release-validation-20261214/native-smoke.txt": "64f11d73275984eedc1fab4938190e45f0e82c8baab48605184826d7460a5382",
+    "backend/build/release-validation-20261214/installer-verification.json": "78ebcceda19371eb6ece09c94470a5b64c1a13ab67c422f748401c202f55cc22",
+    "backend/build/release-validation-20261214/pharmacy-day/report.json": "ad49b4fac2cb6afc101eb2f26fb225ac5327ed9829a1d1dc7766cf580d59e535",
+    "backend/build/release-validation-20261214/lan-check/report.json": "afdf740de4d14e9f7805fa8a05662686348860cba2e2669ad25b1a67011ed5f0",
+    "backend/build/release-validation-20261214/due-refund/report.json": "55186cefe419f33d1e68588f132740d15b424058c4ed1e3be4c11650f1e54520",
+    "backend/build/release-validation-20261214/cloud-readonly.json": "9f665ff82d202c4e2b925f6dcd655984d14e76dfcebcb0afb76d676f3009ad61",
+    "backend/build/release-validation-20261214/cloud-mfa-readonly.json": "942a01e544650100e21045defe97266a0a76297898d29d81a136703b82090c03",
+    "backend/build/release-validation-20261213/pg-migration-verified/report.json": "815e7ecfbd50a27e09dc89bf323218b1833ed4f224bc065ffc0237b1c9e5bd0b",
+    "backend/build/release-validation-20261214/release.xml": "cb3b5b14c9f4bb865311bcd28f66df41cf7137f43adfbc8a0b108ac95dcfdd0c"
+  },
+  "release_ready": false,
+  "not_verified": [
+    "clean Windows install without developer tools",
+    "candidate activation and hardware-copy test on another PC",
+    "real upgrade and injected failure/rollback on a clean Windows guest",
+    "three physical terminals and physical printers",
+    "one live pharmacy operating day",
+    "commercially trusted publisher certificate",
+    "20000-event sync stress completion"
+  ],
+  "open_observation": "Earlier pre-fix LAN run had 29/30 successes without response capture; current captured runs pass, original cause unclassified."
+}

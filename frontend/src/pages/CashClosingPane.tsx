@@ -11,6 +11,7 @@ interface Activity {
   other: number;
   cash_expenses: number;
   total_refunds: number;
+  cash_refunds_recorded?: number;
 }
 
 interface Closing extends Activity {
@@ -64,7 +65,7 @@ function ClosingForm({ data, onSave, saving, error }: {
 }) {
   const { activity, closing } = data;
   const [opening, setOpening] = useState(String(closing?.opening ?? 0));
-  const [refunds, setRefunds] = useState(closing ? String(closing.cash_refunds) : activity.total_refunds ? "" : "0");
+  const [refunds, setRefunds] = useState(closing ? String(Math.max(closing.cash_refunds, activity.cash_refunds_recorded ?? 0)) : String(activity.cash_refunds_recorded ?? 0));
   const [counted, setCounted] = useState(closing ? String(closing.counted) : "");
   const expected = r2(Number(opening) + activity.cash - activity.cash_expenses - Number(refunds));
   const difference = r2(Number(counted) - expected);
@@ -80,6 +81,7 @@ function ClosingForm({ data, onSave, saving, error }: {
         <dt className="col-8">Cash collected</dt><dd className="col-4 text-end">{fc(activity.cash)}</dd>
         <dt className="col-8">Cash expenses</dt><dd className="col-4 text-end">{fc(activity.cash_expenses)}</dd>
         <dt className="col-8">Recorded refunds, all modes</dt><dd className="col-4 text-end">{fc(activity.total_refunds)}</dd>
+        <dt className="col-8">Recorded cash payouts</dt><dd className="col-4 text-end">{fc(activity.cash_refunds_recorded ?? 0)}</dd>
         <dt className="col-8">UPI / Card / Other</dt><dd className="col-4 text-end">{fc(activity.upi)} / {fc(activity.card)} / {fc(activity.other)}</dd>
       </dl>
       <div className="row g-3 border-top pt-2">

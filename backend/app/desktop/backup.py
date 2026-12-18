@@ -103,6 +103,16 @@ def normalize_schema_dump(text: str) -> str:
         if line.startswith("--") or line.startswith("\\restrict") or line.startswith("\\unrestrict"):
             continue
         line = line.rstrip()
+        # PostgreSQL can distribute a varchar[] -> text[] cast over the array
+        # elements when parsing a restored CHECK constraint. Canonicalize only
+        # literal varchar arrays; preserve every value, order and other SQL.
+        line = re.sub(
+            r"\(ARRAY\[((?:'(?:[^']|'')*'::character varying)(?:, '(?:[^']|'')*'::character varying)*)\]\)::text\[\]",
+            lambda match: "ARRAY[" + re.sub(
+                r"('(?:[^']|'')*'::character varying)", r"(\1)::text", match.group(1)
+            ) + "]",
+            line,
+        )
         if line:
             keep.append(line)
     return "\n".join(keep)

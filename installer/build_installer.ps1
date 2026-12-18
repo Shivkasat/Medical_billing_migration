@@ -95,8 +95,13 @@ if ($env:MEDVERSE_SIGN_PFX -and $env:MEDVERSE_SIGN_PASSWORD) {
         $SignTool = (Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\signtool.exe" -ErrorAction SilentlyContinue | Sort-Object FullName -Descending | Select-Object -First 1).FullName
     }
     if (-not $SignTool) { Fail 'signtool.exe not found (Windows SDK). Pass -SignTool.' }
-    & $SignTool sign /fd SHA256 /f $env:MEDVERSE_SIGN_PFX /p $env:MEDVERSE_SIGN_PASSWORD /tr $TimestampUrl /td SHA256 $exe
-    if ($LASTEXITCODE -ne 0) { Fail 'Signing failed. The unsigned file must not be shipped.' }
+    $signed = $false
+    foreach ($attempt in 1..3) {
+        & $SignTool sign /fd SHA256 /f $env:MEDVERSE_SIGN_PFX /p $env:MEDVERSE_SIGN_PASSWORD /tr $TimestampUrl /td SHA256 $exe
+        if ($LASTEXITCODE -eq 0) { $signed = $true; break }
+        if ($attempt -lt 3) { Write-Host 'Signing/timestamp attempt failed; retrying.'; Start-Sleep -Seconds 2 }
+    }
+    if (-not $signed) { Fail 'Signing failed. The unsigned file must not be shipped.' }
     & $SignTool verify /pa $exe
     if ($LASTEXITCODE -ne 0) { Fail 'The signature does not verify.' }
     Write-Host 'Signed.' -ForegroundColor Green

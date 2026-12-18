@@ -1,8 +1,10 @@
 # OPEN ISSUES - Medverse Local-First
 
+> **13-14 December 2026 - Current release blockers:** [Current release blockers](../testing/RELEASE_VALIDATION_2026-12-13.md). That record supersedes older current-status claims below. Older dated milestones are historical, not evidence that all current release gates passed. Public pilot remains 1.0.8; 1.0.9 is a validation candidate.
+
 > Moved out of the old `PROGRESS.md` (section "Open issues") without changing the text. Technical risks of the sync series are tracked separately in `../risks/SYNC_RISKS.md` (R1 to R26). Decisions are in `../decisions/DECISIONS.md`.
 
-## Open issues
+## Historical issues recorded in November 2026
 
 - **Licence server address in the installer (30 Nov 2026):** the release tool and `build_installer.ps1` now REQUIRE `--license-server-url` / `-LicenseServerUrl` (https; http only for 127.0.0.1 / localhost) and the installer writes it into a NEW `medverse.env` through `tool configure --license-url` (an existing file is never touched, so a customer installed BEFORE this change has no address until their file is edited or the file is removed; a LAN client gets none). Tested on Linux only (`test_installer_license_url.py`, 19 tests, 5 breakages caught); the Inno part and the first real install are Test 23 / Test 21. The embedded licence public key is still the DEV key.
 - **S7 (30 Nov 2026), admin dashboard (D22 proposed):** built and tested on Linux / SQLite only; **never opened in a browser and never run on PostgreSQL** (Test 24).

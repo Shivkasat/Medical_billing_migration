@@ -213,6 +213,7 @@ function RefundModal({ data, onClose, onDone }: { data: InvoiceData; onClose: ()
   const toast = useToast();
   const [qty, setQty] = useState<Record<number, string>>(() => Object.fromEntries(data.items.map((it) => [it.id, String(it.refundable_quantity ?? it.quantity)])));
   const [reason, setReason] = useState("Customer Return");
+  const [refundMode, setRefundMode] = useState("Cash");
   const [busy, setBusy] = useState(false);
 
   async function submit() {
@@ -227,11 +228,12 @@ function RefundModal({ data, onClose, onDone }: { data: InvoiceData; onClose: ()
     }
     setBusy(true);
     try {
-      const d = await api.post<{ refund_sale_id: number; invoice_no: string; refund_amount: number }>(`/api/sales/${data.sale.id}/refund`, {
+      const d = await api.post<{ refund_sale_id: number; invoice_no: string; refund_amount: number; credit_adjustment: number; payout_amount: number; payout_mode: string }>(`/api/sales/${data.sale.id}/refund`, {
         items,
         reason: reason.trim() || "Customer Return",
+        refund_mode: refundMode,
       });
-      toast(`Refund ${d.invoice_no} — ₹${d.refund_amount} processed.`, "success");
+      toast(`${d.invoice_no}: ${fc(d.credit_adjustment)} adjusted against due; ${fc(d.payout_amount)} refunded by ${d.payout_mode}.`, "success");
       onDone(d.refund_sale_id);
     } catch (e) {
       toast(errorMessage(e), "error");
@@ -282,6 +284,11 @@ function RefundModal({ data, onClose, onDone }: { data: InvoiceData; onClose: ()
             Reason
           </label>
           <input id="refundReason" className="form-control" value={reason} onChange={(e) => setReason(e.target.value)} />
+          <label className="form-label mt-3" htmlFor="refundMode">Pay any refund by</label>
+          <select id="refundMode" className="form-select" value={refundMode} onChange={(event) => setRefundMode(event.target.value)}>
+            {["Cash", "UPI", "Card", "Bank"].map((mode) => <option key={mode}>{mode}</option>)}
+          </select>
+          <div className="form-text">Returns first reduce this invoice's outstanding balance. Only the remainder is paid out.</div>
         </div>
       </div>
     </Modal>

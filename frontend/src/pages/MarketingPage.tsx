@@ -107,8 +107,8 @@ export default function MarketingPage() {
 
   const storefrontQ = useQuery({
     queryKey: ["website", "config"],
-    queryFn: () => api.get<StorefrontConfigRes>("/api/storefront/admin/config"),
-    enabled: can("website.view"),
+    queryFn: () => __MEDVERSE_DESKTOP__ ? Promise.resolve(null) : api.get<StorefrontConfigRes>("/api/storefront/admin/config"),
+    enabled: !__MEDVERSE_DESKTOP__ && can("website.view"),
     retry: false,
   });
 
@@ -121,7 +121,7 @@ export default function MarketingPage() {
     }
   }, [templateId, profile]);
 
-  function deriveStoreUrl(cfg: StorefrontConfigRes | undefined): string {
+  function deriveStoreUrl(cfg: StorefrontConfigRes | null | undefined): string {
     if (!cfg) return "";
     const activeCustom = cfg.domains.find((d) => d.kind === "custom" && d.status === "active");
     if (activeCustom?.url) return activeCustom.url;

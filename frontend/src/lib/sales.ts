@@ -21,6 +21,7 @@ export interface SaleRow {
   gst_by_item?: boolean;
   grand_total: number | null;
   payment_mode: string | null;
+  payment_splits?: string | null;
   status: string | null;
   amount_paid: number | null;
   notes: string | null;

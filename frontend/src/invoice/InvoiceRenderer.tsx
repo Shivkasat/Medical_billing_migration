@@ -18,6 +18,12 @@ export function InvoiceRenderer({
   config: InvoiceTemplateConfig;
 }) {
   const { sale: s, items, payments, shop } = data;
+  const returnCredits = payments.filter((payment) => payment.mode === "Return credit").reduce((sum, payment) => sum + payment.amount, 0);
+  let returnParts: { kind: string; mode: string; amount: number }[] = [];
+  try {
+    const parts: unknown = JSON.parse(s.payment_splits || "[]");
+    if (Array.isArray(parts)) returnParts = parts.filter((part) => part && ["return_credit", "refund_payout"].includes(part.kind));
+  } catch { /* Older invoices may have no split record. */ }
   const tpl = config.template_id;
   const isDot = tpl.startsWith("dot-matrix");
   const isThermal = tpl.startsWith("thermal");
@@ -299,6 +305,8 @@ export function InvoiceRenderer({
                 <td className="text-end">{fc(data.balance)}</td>
               </tr>
             )}
+            {returnCredits > 0 && <tr><td>Return credits applied</td><td className="text-end">{fc(returnCredits)}</td></tr>}
+            {returnParts.map((part) => <tr key={part.kind}><td>{part.kind === "return_credit" ? "Due adjusted" : `${part.mode} refunded`}</td><td className="text-end">{fc(part.amount)}</td></tr>)}
           </tbody>
         </table>
       </div>

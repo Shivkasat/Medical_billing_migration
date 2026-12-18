@@ -35,6 +35,7 @@ def _has_col(insp, table, col):
 def upgrade() -> None:
     bind = op.get_bind()
     pg = bind.dialect.name == "postgresql"
+    now_default = NOW if pg else sa.text("CURRENT_TIMESTAMP")
     insp = sa.inspect(bind)
     big = sa.BigInteger().with_variant(sa.Integer(), "sqlite")
     ts = lambda name, **kw: sa.Column(name, sa.DateTime(timezone=True), **kw)
@@ -42,34 +43,34 @@ def upgrade() -> None:
     # ── new tables ──
     op.create_table('device_info',
         sa.Column('id', sa.Integer(), primary_key=True), sa.Column('device_id', sa.Uuid(), nullable=False), sa.Column('device_code', sa.String(8)),
-        sa.Column('label', sa.String(120)), ts('created_at', nullable=False, server_default=NOW), sa.UniqueConstraint('device_id'))
+        sa.Column('label', sa.String(120)), ts('created_at', nullable=False, server_default=now_default), sa.UniqueConstraint('device_id'))
     op.create_table('sync_outbox',
         sa.Column('id', big, primary_key=True, autoincrement=True), sa.Column('client_id', sa.Integer(), sa.ForeignKey('clients.id'), nullable=False),
         sa.Column('event_uuid', sa.Uuid(), nullable=False), sa.Column('device_id', sa.Uuid()), sa.Column('event_type', sa.String(60), nullable=False),
         sa.Column('entity_type', sa.String(40)), sa.Column('entity_uuid', sa.Uuid()), sa.Column('payload', sa.Text(), nullable=False),
-        ts('created_at', nullable=False, server_default=NOW), ts('pushed_at'), sa.Column('attempts', sa.Integer(), nullable=False, server_default='0'),
+        ts('created_at', nullable=False, server_default=now_default), ts('pushed_at'), sa.Column('attempts', sa.Integer(), nullable=False, server_default='0'),
         sa.Column('last_error', sa.String(300)), sa.UniqueConstraint('event_uuid'))
     op.create_index('ix_sync_outbox_client_id', 'sync_outbox', ['client_id'])
     op.create_table('sync_inbox',
         sa.Column('id', big, primary_key=True, autoincrement=True), sa.Column('client_id', sa.Integer(), sa.ForeignKey('clients.id'), nullable=False),
         sa.Column('event_uuid', sa.Uuid(), nullable=False), sa.Column('source_device_id', sa.Uuid()), sa.Column('event_type', sa.String(60), nullable=False),
-        sa.Column('payload', sa.Text(), nullable=False), ts('received_at', nullable=False, server_default=NOW), ts('applied_at'),
+        sa.Column('payload', sa.Text(), nullable=False), ts('received_at', nullable=False, server_default=now_default), ts('applied_at'),
         sa.Column('status', sa.String(12), nullable=False, server_default='received'), sa.Column('error', sa.String(300)), sa.UniqueConstraint('event_uuid'))
     op.create_index('ix_sync_inbox_client_id', 'sync_inbox', ['client_id'])
     op.create_table('sync_conflicts',
         sa.Column('id', big, primary_key=True, autoincrement=True), sa.Column('client_id', sa.Integer(), sa.ForeignKey('clients.id'), nullable=False),
         sa.Column('entity_type', sa.String(40), nullable=False), sa.Column('entity_uuid', sa.Uuid()), sa.Column('field', sa.String(60)),
-        sa.Column('local_value', sa.Text()), sa.Column('remote_value', sa.Text()), ts('detected_at', nullable=False, server_default=NOW), ts('resolved_at'),
+        sa.Column('local_value', sa.Text()), sa.Column('remote_value', sa.Text()), ts('detected_at', nullable=False, server_default=now_default), ts('resolved_at'),
         sa.Column('resolution', sa.String(30)))
     op.create_index('ix_sync_conflicts_client_id', 'sync_conflicts', ['client_id'])
     op.create_table('sync_log',
-        sa.Column('id', big, primary_key=True, autoincrement=True), ts('ts', nullable=False, server_default=NOW),
+        sa.Column('id', big, primary_key=True, autoincrement=True), ts('ts', nullable=False, server_default=now_default),
         sa.Column('level', sa.String(10), nullable=False, server_default='info'), sa.Column('event', sa.String(60), nullable=False), sa.Column('detail', sa.Text()))
     op.create_table('sync_state',
-        sa.Column('key', sa.String(60), primary_key=True), sa.Column('value', sa.Text()), ts('updated_at', nullable=False, server_default=NOW))
+        sa.Column('key', sa.String(60), primary_key=True), sa.Column('value', sa.Text()), ts('updated_at', nullable=False, server_default=now_default))
     op.create_table('tombstones',
         sa.Column('id', big, primary_key=True, autoincrement=True), sa.Column('client_id', sa.Integer(), sa.ForeignKey('clients.id'), nullable=False),
-        sa.Column('entity_type', sa.String(40), nullable=False), sa.Column('entity_uuid', sa.Uuid(), nullable=False), ts('deleted_at', nullable=False, server_default=NOW),
+        sa.Column('entity_type', sa.String(40), nullable=False), sa.Column('entity_uuid', sa.Uuid(), nullable=False), ts('deleted_at', nullable=False, server_default=now_default),
         sa.Column('device_id', sa.Uuid()), sa.Column('reason', sa.String(40)))
     op.create_index('ix_tombstones_client_id', 'tombstones', ['client_id'])
     op.create_table('inventory_movements',
@@ -77,7 +78,7 @@ def upgrade() -> None:
         sa.Column('client_id', sa.Integer(), sa.ForeignKey('clients.id'), nullable=False), sa.Column('product_id', sa.Integer(), nullable=False),
         sa.Column('batch_id', sa.Integer()), sa.Column('branch_id', sa.Integer()), sa.Column('qty_delta', sa.Integer(), nullable=False),
         sa.Column('reason', sa.String(20), nullable=False), sa.Column('source_type', sa.String(30)), sa.Column('source_uuid', sa.Uuid()), sa.Column('device_id', sa.Uuid()),
-        ts('created_at', nullable=False, server_default=NOW), sa.Column('note', sa.String(120)),
+        ts('created_at', nullable=False, server_default=now_default), sa.Column('note', sa.String(120)),
         sa.UniqueConstraint('movement_uuid'),
         sa.CheckConstraint('qty_delta <> 0', name='ck_inventory_movements_nonzero'),
         sa.CheckConstraint("reason IN ('sale','purchase','refund','purchase_return','adjustment','transfer','opening')", name='ck_inventory_movements_reason'))
@@ -93,7 +94,7 @@ def upgrade() -> None:
         op.add_column(t, sa.Column('device_id', sa.Uuid(), nullable=True))
     for t in MASTER:
         if t in NEEDS_UPDATED_AT:
-            op.add_column(t, sa.Column('updated_at', sa.DateTime(timezone=True), nullable=False, server_default=NOW))
+            op.add_column(t, sa.Column('updated_at', sa.DateTime(timezone=True), nullable=False, server_default=now_default))
         op.add_column(t, sa.Column('row_version', sa.Integer(), nullable=False, server_default='1'))
 
     # ── backfill sync_uuid, then NOT NULL + unique per shop ──
@@ -103,8 +104,12 @@ def upgrade() -> None:
         else:
             import uuid
             for (rid,) in bind.execute(sa.text(f'SELECT id FROM "{t}" WHERE sync_uuid IS NULL')).fetchall():
-                bind.execute(sa.text(f'UPDATE "{t}" SET sync_uuid = :u WHERE id = :i'), {"u": uuid.uuid4(), "i": rid})
-        op.alter_column(t, 'sync_uuid', nullable=False, **({"server_default": sa.text("gen_random_uuid()")} if pg else {}))
+                bind.execute(sa.text(f'UPDATE "{t}" SET sync_uuid = :u WHERE id = :i'), {"u": uuid.uuid4().hex, "i": rid})
+        if pg:
+            op.alter_column(t, 'sync_uuid', nullable=False, server_default=sa.text("gen_random_uuid()"))
+        else:
+            with op.batch_alter_table(t) as batch:
+                batch.alter_column('sync_uuid', existing_type=sa.Uuid(), nullable=False)
         op.create_index(f'uq_{t}_sync_uuid', t, ['client_id', 'sync_uuid'], unique=True)
 
     # ── opening balance: the ledger starts equal to the counters ──

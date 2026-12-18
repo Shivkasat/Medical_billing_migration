@@ -78,6 +78,7 @@ Source: "{#RepoRoot}\installer\service_setup.ps1"; DestName: "service_setup_upgr
 ; every install type: the launcher (the program the shop owner double-clicks) and the installer helper files
 Source: "{#LauncherDist}\*"; DestDir: "{app}\launcher"; Flags: recursesubdirs ignoreversion
 Source: "{#RepoRoot}\installer\service_setup.ps1"; DestDir: "{app}\tools"; Flags: ignoreversion
+Source: "{#RepoRoot}\installer\trust_lan_certificate.ps1"; DestDir: "{app}\tools"; Flags: ignoreversion
 Source: "{#RepoRoot}\backend\scripts\service\medverse-service-installed.xml.template"; DestDir: "{app}\tools"; Flags: ignoreversion
 ; S6c: the updater program and the PUBLIC update key. Installed for every type (a LAN client gets the files but no updater.json, no shortcut, no schedule: it is inert there).
 ; It is never started from this folder for an update: `apply` copies itself to <home>\updates\runner first, so this folder can be replaced by the next upgrade (D21 A).
@@ -106,6 +107,7 @@ Filename: "{app}\launcher\medverse_launcher.exe"; Parameters: "{code:LauncherArg
 Filename: "{sys}\schtasks.exe"; Parameters: "/Create /F /TN ""Medverse\Check for updates"" /SC DAILY /ST 13:00 /RU SYSTEM /RL HIGHEST /TR ""\""{app}\updater\medverse_updater.exe\"" check"""; Flags: runhidden waituntilterminated; Tasks: schedcheck; Check: HasBackend; StatusMsg: "Scheduling the daily update check..."
 
 [UninstallRun]
+Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\tools\trust_lan_certificate.ps1"" -Action remove -Home ""{commonappdata}\Medverse"""; Flags: runhidden waituntilterminated; RunOnceId: "RemoveLocalLanTrust"
 Filename: "{sys}\schtasks.exe"; Parameters: "/Delete /F /TN ""Medverse\Check for updates"""; Flags: runhidden waituntilterminated; RunOnceId: "RemoveUpdateCheck"
 Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\tools\service_setup.ps1"" -Action uninstall -Home ""{commonappdata}\Medverse"" -AppDir ""{app}"""; Flags: runhidden waituntilterminated; RunOnceId: "RemoveService"
 
@@ -403,7 +405,12 @@ begin
     end;
     if (not RunHidden('powershell.exe', '-NoProfile -ExecutionPolicy Bypass -File "' + Dir + '\tools\service_setup.ps1" -Action start -Home "' + DataRoot + '" -Mode ' + Mode, Code)) or (Code <> 0) then
       SuppressibleMsgBox('Medverse files were installed, but the service did not become ready (exit code ' + IntToStr(Code) +
-        '). Check the Medverse service log in ' + DataRoot + '\logs\service.log.', mbError, MB_OK, IDOK);
+        '). Check the Medverse service log in ' + DataRoot + '\logs\service.log.', mbError, MB_OK, IDOK)
+    else if Mode = 'lan_server' then
+    begin
+      if (not RunHidden('powershell.exe', '-NoProfile -ExecutionPolicy Bypass -File "' + Dir + '\tools\trust_lan_certificate.ps1" -Action trust -Home "' + DataRoot + '"', Code)) or (Code <> 0) then
+        SuppressibleMsgBox('Medverse is installed, but Windows could not trust this PC''s local LAN certificate. Run setup again as Administrator before opening the LAN server app.', mbError, MB_OK, IDOK);
+    end;
   end;
 end;
 

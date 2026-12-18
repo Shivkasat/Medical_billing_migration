@@ -30,6 +30,24 @@ def test_refund_and_payments_require_login(client):
     assert all(r.status_code == 403 and r.json() == DENIED for r in rs)
 
 
+def test_legacy_partial_refunds_preserve_paise_total(client, db, make_tenant):
+    tenant, _ = make_tenant()
+    pid = _product(db, tenant.id, stock=10, sell=0.01, cost=0.0)
+    _login(client)
+    response = _bill(client, pid, 3, discount_value=0.01, gst_percent=18)
+    assert response.status_code == 200, response.text
+    sid = response.json()["sale_id"]
+    item = db.query(SaleItem).filter_by(sale_id=sid).one()
+    total = db.get(Sale, sid).grand_total
+    refunds = []
+    for _ in range(3):
+        result = _refund(client, sid, items=[{"sale_item_id": item.id, "quantity": 1}])
+        assert result.status_code == 200, result.text
+        refunds.append(result.json()["refund_amount"])
+    assert round(sum(refunds), 2) == total
+    assert _stock(db, pid) == 10
+
+
 def test_refund_needs_billing_delete(client, db, make_tenant):
     tenant, _ = make_tenant()
     pid = _product(db, tenant.id)
@@ -91,6 +109,65 @@ def test_quantity_is_capped_at_the_original_line(client, db, make_tenant):
     item_id = db.query(SaleItem).filter_by(sale_id=sid).one().id
     assert _refund(client, sid, items=[{"sale_item_id": item_id, "quantity": 99}]).status_code == 200
     assert _stock(db, pid) == 10
+
+
+def test_bill_level_full_refund_cannot_be_repeated_or_refund_its_credit_note(client, db, make_tenant):
+    tenant, _ = make_tenant()
+    pid = _product(db, tenant.id, stock=10)
+    _login(client)
+    sid = _two(client, pid)
+    first = _refund(client, sid)
+    assert first.status_code == 200
+    credit_id = first.json()['refund_sale_id']
+    assert _refund(client, sid).status_code == 400
+    assert _refund(client, credit_id).status_code == 400
+    assert _stock(db, pid) == 10
+    assert db.query(Sale).count() == 2
+    assert client.get(f'/api/sales/{sid}').json()['items'][0]['refundable_quantity'] == 0
+
+
+def test_bill_level_partial_then_default_refund_only_returns_the_remainder(client, db, make_tenant):
+    tenant, _ = make_tenant()
+    pid = _product(db, tenant.id, stock=10, sell=100.0)
+    _login(client)
+    sid = _two(client, pid, gst_percent=12, discount_value=20)
+    item = db.query(SaleItem).filter_by(sale_id=sid).one()
+    first = _refund(client, sid, items=[{'sale_item_id': item.id, 'quantity': 1}])
+    assert first.status_code == 200
+    assert client.get(f'/api/sales/{sid}').json()['items'][0]['refundable_quantity'] == 1
+    final = _refund(client, sid)
+    assert final.status_code == 200
+    assert first.json()['refund_amount'] + final.json()['refund_amount'] == 201.6
+    assert _stock(db, pid) == 10
+    assert _refund(client, sid).status_code == 400
+
+
+def test_bill_level_duplicate_request_lines_do_not_return_more_than_was_sold(client, db, make_tenant):
+    tenant, _ = make_tenant()
+    pid = _product(db, tenant.id, stock=10)
+    _login(client)
+    sid = _two(client, pid)
+    item_id = db.query(SaleItem).filter_by(sale_id=sid).one().id
+    response = _refund(client, sid, items=[{'sale_item_id': item_id, 'quantity': 2}, {'sale_item_id': item_id, 'quantity': 2}])
+    assert response.status_code == 200
+    assert _stock(db, pid) == 10
+    assert db.query(SaleItem).filter_by(sale_id=response.json()['refund_sale_id']).one().quantity == 2
+
+
+def test_older_unlinked_credit_note_requires_review_before_another_refund(client, db, make_tenant):
+    tenant, _ = make_tenant()
+    pid = _product(db, tenant.id, stock=10)
+    _login(client)
+    sid = _two(client, pid)
+    item_id = db.query(SaleItem).filter_by(sale_id=sid).one().id
+    first = _refund(client, sid, items=[{'sale_item_id': item_id, 'quantity': 1}])
+    credit_item = db.query(SaleItem).filter_by(sale_id=first.json()['refund_sale_id']).one()
+    credit_item.refund_of_item_uuid = None
+    db.commit()
+    response = _refund(client, sid)
+    assert response.status_code == 400
+    assert 'older unlinked return' in response.json()['error']
+    assert _stock(db, pid) == 9
 
 
 def test_unknown_or_other_shops_sale_is_404(client, db, make_tenant):
@@ -157,8 +234,9 @@ def test_ref_number_follows_inv_sequence_and_next_bill_reuses_the_inv_number(cli
     _login(client)
     sid = _two(client, pid)                                   # INV-...-0001
     assert _refund(client, sid).json()["invoice_no"] == "REF-20261012-0002"
-    assert _bill(client, pid).json()["invoice_no"] == "INV-20261012-0002"   # refunds never feed the INV sequence
-    assert _refund(client, sid).json()["invoice_no"] == "REF-20261012-0003"
+    second_sid = _bill(client, pid).json()["sale_id"]          # refunds never feed the INV sequence
+    assert db.get(Sale, second_sid).invoice_no == "INV-20261012-0002"
+    assert _refund(client, second_sid).json()["invoice_no"] == "REF-20261012-0003"
 
 
 def test_k29_two_refunds_with_no_bill_between_get_distinct_ref_numbers(client, db, make_tenant):
@@ -173,8 +251,8 @@ def test_k29_two_refunds_with_no_bill_between_get_distinct_ref_numbers(client, d
     assert r2.status_code == 200, r2.text                     # was a generic 500 before the fix
     assert r2.json()["invoice_no"] == "REF-20261012-0003"
     r3 = _refund(client, sid, items=[{"sale_item_id": db.query(SaleItem).filter_by(sale_id=sid).one().id, "quantity": 1}])
-    assert r3.status_code == 200 and r3.json()["invoice_no"] == "REF-20261012-0004"
-    assert _stock(db, pid) == 11                              # 8 + 1 + 1 + 1: every refund restocked
+    assert r3.status_code == 400                             # already returned all two sold units
+    assert _stock(db, pid) == 10
     assert _bill(client, pid).json()["invoice_no"] == "INV-20261012-0002"   # refunds still never feed the INV sequence
 
 

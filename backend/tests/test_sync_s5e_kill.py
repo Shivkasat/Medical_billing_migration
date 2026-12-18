@@ -6,6 +6,7 @@ from __future__ import annotations
 import os
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 import pytest
@@ -26,7 +27,26 @@ CASES = [
 
 def run(args, cwd=BACKEND, timeout=600):
     env = {**os.environ, "PYTHONPATH": str(BACKEND)}
-    return subprocess.run([sys.executable, "-m", "tests.crash_child", *args], cwd=cwd, capture_output=True, text=True, timeout=timeout, env=env)
+    command = [sys.executable, "-m", "tests.crash_child", *args]
+    # File-backed capture avoids waiting forever for inherited pipe handles
+    # after a Windows venv launcher/child is killed. Bound the whole child tree.
+    with tempfile.TemporaryFile() as stdout, tempfile.TemporaryFile() as stderr:
+        process = subprocess.Popen(command, cwd=cwd, stdout=stdout, stderr=stderr, env=env)
+        try:
+            process.wait(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            if os.name == "nt":
+                subprocess.run(["taskkill.exe", "/PID", str(process.pid), "/T", "/F"],
+                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=30)
+            else:
+                process.kill()
+            process.wait(timeout=30)
+            raise
+        stdout.seek(0)
+        stderr.seek(0)
+        return subprocess.CompletedProcess(command, process.returncode,
+                                           stdout.read().decode("utf-8", errors="replace"),
+                                           stderr.read().decode("utf-8", errors="replace"))
 
 
 @pytest.mark.parametrize("scenario,point", CASES, ids=[c[1] for c in CASES])

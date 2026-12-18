@@ -17,6 +17,12 @@ def files_section() -> list[str]:
     return [ln for ln in body.splitlines() if ln.strip().startswith("Source:")]
 
 
+def test_destructive_vm_drill_stops_before_install_if_any_shop_data_exists():
+    gate = VMTEST.split("# 1 fresh install", 1)[0]
+    assert "Test-Path $home_" in gate and "Test-Path $app" in gate
+    assert "if (-not $cleanMachine)" in gate and "exit 98" in gate
+
+
 def test_backend_pieces_are_only_installed_when_the_mode_has_a_backend():
     for ln in files_section():
         if any(x in ln for x in ("ServiceDist", "PgDist", "WinSwExe")):
@@ -43,7 +49,7 @@ def test_lan_server_mode_reaches_readiness_probe_and_all_launcher_entries():
     assert "'\" -Mode ' + Mode" in start
     launcher_args = ISS.split("function LauncherArgs", 1)[1].split("function CmdLineValue", 1)[0]
     assert "Mode = 'lan_server' then Result := '--url https://127.0.0.1:8443'" in launcher_args
-    for entry in ("{group}\\Medverse", "{autodesktop}\\Medverse", 'Description: "Open Medverse now"'):
+    for entry in ("{group}\\{#AppName}", "{autodesktop}\\{#AppName}", 'Description: "Open {#AppName} now"'):
         line = next(line for line in ISS.splitlines() if entry in line)
         assert 'Parameters: "{code:LauncherArgs}"' in line
 

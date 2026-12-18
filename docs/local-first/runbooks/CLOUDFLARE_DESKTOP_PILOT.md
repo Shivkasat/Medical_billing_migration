@@ -1,5 +1,7 @@
 # Mediverese Desktop cloud licensing pilot
 
+> **14 December QA continuation:** local 1.0.9 candidate and the approved due-first return settlement are documented in the [release validation record](../testing/RELEASE_VALIDATION_2026-12-13.md). The public pilot remains 1.0.8; this note does not promote the candidate.
+
 Updated 13 December 2026. This runbook covers Windows 1.0.8 and the independent Cloudflare licence service.
 
 ## Live services

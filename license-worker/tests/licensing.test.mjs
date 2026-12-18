@@ -67,6 +67,52 @@ test("activation enforces capacity and refresh tracks the installed version", as
   }
 });
 
+test("simultaneous activations cannot exceed the one-computer limit", async () => {
+  const { database, environment, body, request } = await fixture();
+  try {
+    const responses = await Promise.all([activate(request(body), environment), activate(request({
+      ...body, fingerprint_hash: "b".repeat(64), nonce: crypto.randomUUID(),
+    }), environment)]);
+    assert.deepEqual(responses.map((response) => response.status).sort(), [200, 409]);
+    assert.equal(database.prepare("SELECT count(*) AS total FROM devices WHERE deactivated_at IS NULL").get().total, 1);
+  } finally { database.close(); }
+});
+
+test("copied credentials reject different hardware, wrong secrets and wrong shops", async () => {
+  const { database, environment, body, request } = await fixture();
+  try {
+    const device = await (await activate(request(body), environment)).json();
+    const refresh = { device_id: device.device_id, device_secret: device.device_secret,
+      fingerprint_hash: body.fingerprint_hash, nonce: crypto.randomUUID() };
+    for (const [change, status, code] of [
+      [{ device_secret: "x".repeat(40) }, 401, "device_auth_failed"],
+      [{ fingerprint_hash: "b".repeat(64) }, 403, "fingerprint_mismatch"],
+      [{ tenant_id: "OTHER-SHOP" }, 403, "wrong_tenant"],
+    ]) {
+      const response = await handleDevice(request({ ...refresh, ...change, nonce: crypto.randomUUID() }), environment, false);
+      assert.equal(response.status, status);
+      const result = await response.json();
+      assert.equal(result.token, undefined);
+      assert.equal(JSON.stringify(result).includes(code), true);
+    }
+    assert.equal((await handleDevice(request(refresh), environment, false)).status, 200);
+    assert.equal((await handleDevice(request(refresh), environment, true)).status, 200);
+    assert.equal((await handleDevice(request({ ...refresh, nonce: crypto.randomUUID() }), environment, false)).status, 403);
+  } finally { database.close(); }
+});
+
+test("expired and not-yet-valid licences cannot refresh", async () => {
+  const { database, environment, body, request } = await fixture();
+  try {
+    const device = await (await activate(request(body), environment)).json();
+    const refresh = { device_id: device.device_id, device_secret: device.device_secret, fingerprint_hash: body.fingerprint_hash };
+    database.exec("UPDATE licenses SET expires_at='2020-01-02T00:00:00Z'");
+    assert.equal((await handleDevice(request({ ...refresh, nonce: crypto.randomUUID() }), environment, false)).status, 403);
+    database.exec("UPDATE licenses SET starts_at='2098-01-01T00:00:00Z',expires_at='2099-01-01T00:00:00Z'");
+    assert.equal((await handleDevice(request({ ...refresh, nonce: crypto.randomUUID() }), environment, false)).status, 403);
+  } finally { database.close(); }
+});
+
 test("revocation between the licence read and activation write prevents issuing a token", async () => {
   const { database, environment, body, request } = await fixture();
   try {

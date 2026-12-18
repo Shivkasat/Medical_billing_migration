@@ -29,7 +29,7 @@ def test_cash_closing_counts_receipts_on_collection_day_and_stores_snapshot(clie
     response = client.get(url, headers=headers)
     assert response.status_code == 200, response.text
     assert response.json() == {
-        "activity": {"cash": 130, "upi": 40, "card": 0, "other": 0, "cash_expenses": 10, "total_refunds": 25},
+        "activity": {"cash": 130, "upi": 40, "card": 0, "other": 0, "cash_expenses": 10, "total_refunds": 25, "cash_refunds_recorded": 0},
         "closing": None,
     }
     response = client.put(url, json={"opening": 50, "counted": 149, "cash_refunds": 20}, headers=headers)

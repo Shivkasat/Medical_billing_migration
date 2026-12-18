@@ -115,9 +115,16 @@ def test_prompt_copy_in_sync_between_desktop_and_gateway():
 
 @needs_servers
 def test_gateway_verify_py_is_the_same_file_as_the_desktop_copy():
+    import ast
+
     gw = (h.Path(__file__).resolve().parents[2] / "cloud-gateway" / "cloud_gateway" / "verify.py").read_bytes()
     desk = (APP / "licensing" / "verify.py").read_bytes()
-    assert gw.replace(b"\r\n", b"\n") == desk.replace(b"\r\n", b"\n")
+    desktop_tree = ast.parse(desk)
+    # Owner recovery is intentionally desktop-only; the shared token/keyset
+    # verifier must still match the gateway in full, including domain checks.
+    desktop_tree.body = [node for node in desktop_tree.body
+                         if not (isinstance(node, ast.FunctionDef) and node.name == "verify_owner_recovery")]
+    assert ast.dump(ast.parse(gw)) == ast.dump(desktop_tree)
 
 
 # ═══════════════════════════ fixtures ═══════════════════════════

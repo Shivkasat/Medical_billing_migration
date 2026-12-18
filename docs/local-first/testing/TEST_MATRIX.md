@@ -1,5 +1,9 @@
 # TEST_MATRIX - every test in PLAN.md section 10 and S8b
 
+> **Final routine result (14 December 2026): 3,288 passed, 277 explicitly skipped, zero failures/errors.** Local 1.0.9 QA installer is timestamp-signed and verified; clean-machine/physical/commercial-signing gates remain open. Full commands, evidence hashes and limits are in the validation record linked below.
+
+> **13-14 December 2026 - Current execution evidence:** [Current execution evidence](RELEASE_VALIDATION_2026-12-13.md). That record supersedes older current-status claims below. Older dated milestones are historical, not evidence that all current release gates passed. Public pilot remains 1.0.8; 1.0.9 is a validation candidate.
+
 Written in step S1 (documentation only, 10 Nov 2026). This is the plan for what gets tested, by whom, where, and what counts as a pass. **Nothing in this file was executed in S1.** The Status column is the truth as of the end of S1; later steps update it and `PROGRESS.md` mirrors it. Rule (PLAN.md section 10 and master rule 4): a result is **Verified** only with a command and the output seen in that session; otherwise **NOT RUN**. "Should work" is never a status.
 
 ## 0. How to read it

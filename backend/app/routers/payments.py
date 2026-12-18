@@ -20,8 +20,10 @@ from app.core.billing import _now, _spay, round2, sale_paid
 from app.core.body import lenient_json
 from app.core.deps import ClientContext, get_tenant, require_client, require_permission
 from app.core.tenancy import TenantScope
+from app.core.return_settlement import RETURN_CREDIT, credit_total, preserve_payment_rows
 from app.database import get_db
 from app.models.business import Sale, SalePayment
+from app.models.platform import Client
 
 router = APIRouter(prefix="/api", tags=["payments"])
 
@@ -62,14 +64,26 @@ def add_sale_payment(
         if amount <= 0:
             raise HTTPException(status_code=400, detail="Amount must be > 0.")
 
+        db.query(Client).filter_by(id=t.client_id).with_for_update().first()
         sale = t.query(Sale).filter_by(id=sid).with_for_update().first()
         if not sale or not can_access_branch(db, ctx, sale.branch_id):
             raise HTTPException(status_code=404, detail="Sale not found.")
 
+        if sale.invoice_no.startswith("REF-"):
+            raise HTTPException(status_code=400, detail="A credit note cannot receive a payment.")
+        mode = (data.get("mode") or "Cash").strip()
+        if mode.lower() == RETURN_CREDIT.lower():
+            raise HTTPException(status_code=400, detail="Return credits are created only by returning goods.")
+        payments = t.query(SalePayment).filter_by(sale_id=sid).all()
+        settled = sale_paid(sale, sum(payment.amount for payment in payments))
+        if credit_total(payments) > 0 and amount > round2(max(0, (sale.grand_total or 0) - settled)):
+            raise HTTPException(status_code=400, detail="Payment exceeds the remaining balance after return credits.")
+        preserve_payment_rows(t, sale, payments)
+
         t.create(
             SalePayment,
             sale_id=sid, amount=amount,
-            mode=(data.get("mode") or "Cash").strip(),
+            mode=mode,
             note=(data.get("note") or "").strip(),
             paid_at=_now(),
         )

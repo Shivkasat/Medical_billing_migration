@@ -27,7 +27,12 @@ function WaitHealth { $end = (Get-Date).AddSeconds(150); while ((Get-Date) -lt $
 function Marker { Get-Content -Raw (Join-Path $home_ 'config\install.json') | ConvertFrom-Json }
 
 if (-not ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) { Write-Host 'Run as administrator.'; exit 99 }
-Check 'clean machine: no earlier install' (-not (Test-Path (Join-Path $home_ 'config\install.json')) -and -not (Get-Service Medverse -ErrorAction SilentlyContinue))
+$cleanMachine = -not (Test-Path $home_) -and -not (Test-Path $app) -and -not (Get-Service Medverse -ErrorAction SilentlyContinue)
+Check 'clean machine: no earlier install or retained shop data' $cleanMachine
+if (-not $cleanMachine) {
+    Write-Host 'STOP: this drill ends with permanent test-data removal. Use a clean disposable VM; existing shop data was not touched.'
+    exit 98
+}
 $sig = Get-AuthenticodeSignature $Setup
 Write-Host "Signature of the installer: $($sig.Status)"
 

@@ -16,6 +16,15 @@ from typing import Any
 from app.core.billing import display_quantity
 from app.core.invoice_templates import DEFAULT_INVOICE_CONFIG, amount_in_words
 from app.core.sale_tax import invoice_tax_rows
+from app.core.return_settlement import credit_total, refund_breakdown
+
+
+def _paid_label(sale):
+    return "Paid / adjusted" if credit_total(getattr(sale, "payments", []) or []) > 0 else "Paid"
+
+
+def _settlement_summary(sale, paid_total):
+    return refund_breakdown(sale) or [(_paid_label(sale), paid_total)]
 
 _DATA_URL_BODY = re.compile(r"^data:image/(?:png|jpeg|jpg|webp);base64,([A-Za-z0-9+/=]+)$")
 
@@ -223,7 +232,7 @@ def render_invoice_email_rich(shop: dict, sale: Any, items: list[Any], paid_tota
         + _tline("Discount", "-₹" + _money(sale.discount))
         + "".join(_tline(f"GST ({rate:g}%)", "₹" + _money(amount)) for rate, amount in invoice_tax_rows(sale, items))
         + _tline("Grand Total", "₹" + _money(sale.grand_total), bold=True, color=primary)
-        + _tline("Paid", "₹" + _money(paid_total))
+        + "".join(_tline(label, "₹" + _money(amount)) for label, amount in _settlement_summary(sale, paid_total))
         + (_tline("Balance Due", "₹" + _money(balance), bold=True, color="#dc2626") if balance > 0.005 else "")
     )
 
@@ -270,7 +279,8 @@ def render_invoice_email_rich(shop: dict, sale: Any, items: list[Any], paid_tota
     ]
     text_lines += [f"{it.product_name} x{display_quantity(it)} = Rs.{_money(it.total_price)}" for it in items]
     text_lines += [f"GST ({rate:g}%): Rs.{_money(amount)}" for rate, amount in invoice_tax_rows(sale, items)]
-    text_lines += ["", f"Grand Total: Rs.{_money(sale.grand_total)}", f"Paid: Rs.{_money(paid_total)}"]
+    text_lines += ["", f"Grand Total: Rs.{_money(sale.grand_total)}"]
+    text_lines += [f"{label}: Rs.{_money(amount)}" for label, amount in _settlement_summary(sale, paid_total)]
     if balance > 0.005:
         text_lines.append(f"Balance Due: Rs.{_money(balance)}")
     if cfg.get("upi_id"):
@@ -590,7 +600,7 @@ def build_invoice_pdf_rich(shop: dict, sale: Any, items: list[Any], paid_total: 
 
     grand_idx = len(t_rows)
     t_rows.append(["Grand Total", f"Rs.{_money(sale.grand_total)}"])
-    t_rows.append(["Paid", f"Rs.{_money(paid_total)}"])
+    t_rows.extend([[label, f"Rs.{_money(amount)}"] for label, amount in _settlement_summary(sale, paid_total)])
     if balance > 0.005:
         t_rows.append(["Balance Due", f"Rs.{_money(balance)}"])
 

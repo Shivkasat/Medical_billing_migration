@@ -5,14 +5,15 @@ from __future__ import annotations
 
 import json
 import os
-from datetime import date
+from datetime import date, datetime, timezone
 from pathlib import Path
 
 import pytest
 from alembic import command
 from alembic.autogenerate import compare_metadata
 from alembic.migration import MigrationContext
-from sqlalchemy import create_engine, insert, text
+from sqlalchemy import MetaData, Table, create_engine, insert, text
+from uuid import uuid4
 
 import app.models  # noqa: F401
 from app.database import Base
@@ -47,8 +48,16 @@ def seed_0025(engine, extra_sales: int = 0):
                                               "subscription_expiry": date(2030, 1, 1)}])
         cid = c.execute(text("SELECT id FROM clients")).scalar()
         c.execute(insert(Product.__table__), [{"client_id": cid, "name": "P", "selling_price": 10, "purchase_price": 5, "stock_qty": 5}])
-        c.execute(insert(Sale.__table__), [{"client_id": cid, "invoice_no": no, "grand_total": 10.0} for no in PRINTED] +
-                  [{"client_id": cid, "invoice_no": f"INV-20261110-{i:04d}", "grand_total": 1.0} for i in range(extra_sales)])
+        # Seed the historical schema, not today's Sale defaults (which include
+        # gst_by_item from 0032). Reflection keeps this an actual 0025 fixture.
+        old_sales = Table("sales", MetaData(), autoload_with=c)
+        def row(no, total):
+            identity = uuid4()
+            return {"client_id": cid, "invoice_no": no, "grand_total": total,
+                    "sale_date": datetime.now(timezone.utc),
+                    "sync_uuid": identity if c.dialect.name == "postgresql" else identity.hex}
+        c.execute(insert(old_sales), [row(no, 10.0) for no in PRINTED] +
+                  [row(f"INV-20261110-{i:04d}", 1.0) for i in range(extra_sales)])
     return cid
 
 

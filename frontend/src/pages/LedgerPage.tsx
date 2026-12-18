@@ -178,7 +178,7 @@ function LedgerModal({
                 </div>
                 <div className="text-end">
                   <div className="fw-bold">{fc(s.grand_total)}</div>
-                  {s.balance > 0 ? <div className="balance-due small">Due: {fc(s.balance)}</div> : <div className="balance-clear small">Paid ✓</div>}
+                  {s.balance > 0 ? <div className="balance-due small">Due: {fc(s.balance)}</div> : <div className="balance-clear small">Settled ✓</div>}
                 </div>
               </div>
               {s.payments.length > 0 && (

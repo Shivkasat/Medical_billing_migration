@@ -295,6 +295,7 @@ GET /api/superadmin/broadcasts -> app.routers.superadmin.broadcast_list
 POST /api/superadmin/broadcasts -> app.routers.superadmin.create_broadcast
 GET /api/superadmin/logs -> app.routers.superadmin.audit_logs
 GET /healthz -> app.main.create_app.<locals>.healthz
+GET /api/app-version -> app.main.create_app.<locals>.version_info
 # MIDDLEWARE (outermost first)
 MarketingSiteGateway
 CustomSiteGateway
