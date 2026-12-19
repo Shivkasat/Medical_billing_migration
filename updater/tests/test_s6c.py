@@ -7,6 +7,7 @@ import stat
 import subprocess
 import sys
 import time
+from contextlib import nullcontext
 from pathlib import Path
 
 import pytest
@@ -18,6 +19,16 @@ from medverse_updater import flow, installcfg, selfcopy, state
 from .conftest import EXE, World, make, pub_raw
 
 THUMB = "AB" * 20
+
+
+@pytest.fixture(autouse=True)
+def fake_pc_security(monkeypatch):
+    # These fixtures model an installed PC without touching real Windows ACLs.
+    # Native boundary refusal/ACL cases live in test_windows_security.py.
+    monkeypatch.setattr(cli, 'execution_boundary', lambda *a: nullcontext())
+    monkeypatch.setattr(cli, 'trusted_file', lambda *a: nullcontext())
+    monkeypatch.setattr(cli, 'check_tree', lambda *a: None)
+    monkeypatch.setattr(cli, 'protect_policy_files', lambda *a: None)
 
 
 # ── a fake PC with an installed updater folder ───────────────────────────────

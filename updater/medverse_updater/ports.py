@@ -89,6 +89,18 @@ class ServiceExeBackup:
             raise PortError("the backup command did not say where the backup is")
         return m.group(1).strip()
 
+    def capacity_plan(self) -> dict:
+        try:
+            result = json.loads(self._db("space-plan", timeout=120).strip().splitlines()[-1])
+            size = result["data_bytes"]
+            if isinstance(size, bool) or not isinstance(size, int) or size < 0:
+                raise ValueError("invalid size")
+            if not Path(result["data_dir"]).is_absolute() or not Path(result["backup_dir"]).is_absolute():
+                raise ValueError("invalid storage paths")
+            return result
+        except (KeyError, ValueError, IndexError, TypeError):
+            raise PortError("The database capacity plan was not valid. Use the full installer or ask support.") from None
+
     def verify(self, path: str) -> None:
         self._db("verify", path)
 

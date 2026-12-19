@@ -22,6 +22,7 @@ from app.core.batches import consume_batches_fefo
 from app.core.billing import _now, _sale, _sitem, _spay, generate_invoice_no, round2, sale_paid
 from app.core.sale_tax import calculate_lines, refunded_quantities
 from app.core.body import lenient_json
+from app.core.edit_tokens import token as edit_token
 from app.core.financial_input import finite_totals, sale_inputs
 from app.core.date_filter import filter_sales_by_bounds, sale_date_bounds
 from app.core.deps import ClientContext, get_tenant, require_client, require_permission
@@ -295,7 +296,7 @@ def get_sale(
         balance = round2((sale.grand_total or 0) - paid_total) if (sale.grand_total or 0) > 0 else 0
         return {
             "success": True,
-            "sale": _sale(sale),
+            "sale": {**_sale(sale), "edit_token": edit_token(sale, [*sale.items, *payments])},
             "items": items,
             "shop": get_shop_info(t),
             "payments": [_spay(p) for p in payments],

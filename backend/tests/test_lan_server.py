@@ -484,10 +484,49 @@ def test_only_the_owner_manages_sessions_and_shops_are_separate(lan, db, make_te
     assert _client(lan).get("/api/lan/sessions").status_code == 403                                                # not signed in
 
 
-def test_cloud_and_single_sessions_have_no_sid_and_still_work(client, db, make_tenant):
+def test_cloud_sessions_are_registered_and_still_work(client, db, make_tenant):
     make_tenant()
     _login(client)
-    assert client.get("/api/auth/me").status_code == 200 and db.query(DeviceSession).count() == 0
+    assert client.get("/api/auth/me").status_code == 200 and db.query(DeviceSession).count() == 1
+
+
+def test_cloud_logout_revokes_a_previously_copied_cookie(client, db, make_tenant):
+    from app.core.session import COOKIE_CLIENT
+    make_tenant()
+    _login(client)
+    copied = client.cookies.get(COOKIE_CLIENT)
+    assert client.get("/api/auth/logout").status_code == 200
+    client.cookies.set(COOKIE_CLIENT, copied)
+    assert client.get("/api/auth/me").status_code == 403
+
+
+def test_cloud_reservation_in_another_worker_is_busy_not_reexecuted(client, db, make_tenant):
+    from app.core.branches import allowed_branches
+    c, user = make_tenant()
+    _login(client)
+    body = {"items": [], "is_due": True}
+    fp = idempotency.scoped_fingerprint("POST", "/api/sales", client.build_request("POST", "/api/sales", json=body).content,
+        user_id=user.id, branch_id=None, branches=[(b.id, b.status) for b in allowed_branches(db, user, include_inactive=True)])
+    db.add(IdempotencyKey(client_id=c.id, key="other-worker-key", fingerprint=fp, state="pending"))
+    db.commit()
+    assert (c.id, "other-worker-key") not in idempotency._inflight
+    reply = client.post("/api/sales", json=body, headers={"Idempotency-Key": "other-worker-key"})
+    assert reply.status_code == 409 and reply.json()["code"] == "busy"
+    assert db.query(Sale).count() == 0
+
+
+def test_live_session_check_does_not_commit_callers_transaction(client, db, make_tenant, monkeypatch):
+    from fastapi import BackgroundTasks
+    make_tenant()
+    _login(client)
+    row = db.query(DeviceSession).one()
+    row.last_seen_at = device_sessions._now() - timedelta(minutes=2)
+    db.commit()
+    commits = []
+    monkeypatch.setattr(db, "commit", lambda: commits.append(True))
+    tasks = BackgroundTasks()
+    assert device_sessions.is_live(db, {"sid": row.id}, row.client_id, row.tenant_user_id, tasks=tasks)
+    assert not commits and len(tasks.tasks) == 1
 
 
 # ── Idempotency-Key ──
@@ -548,11 +587,12 @@ def test_a_failed_request_releases_its_key_for_the_corrected_retry(lan, db, make
 
 
 def test_a_request_still_in_progress_and_an_unfinished_one(lan, db, make_tenant):
-    c, _ = make_tenant()
+    c, user = make_tenant()
     pc = _client(lan); _login(pc)
     p = _stock(pc, db, c)
     body = {"items": [{"product_id": p.id, "quantity": 1}], "customer_name": "Asha", "customer_phone": "9000000001", "is_due": True}
-    fp = idempotency.fingerprint("POST", "/api/sales", pc.build_request("POST", "/api/sales", json=body).content)
+    from app.core.branches import allowed_branches
+    fp = idempotency.scoped_fingerprint("POST", "/api/sales", pc.build_request("POST", "/api/sales", json=body).content, user_id=user.id, branch_id=None, branches=[(b.id, b.status) for b in allowed_branches(db, user, include_inactive=True)])
     db.add(IdempotencyKey(client_id=c.id, key="sale-key-0004", fingerprint=fp, state="pending")); db.commit()
     # a row left by a process that is gone (restart, kill -9, database crash): unknown AT ONCE, never a silent second sale
     r = pc.post("/api/sales", json=body, headers={"Idempotency-Key": "sale-key-0004"})
@@ -625,9 +665,9 @@ def test_every_covered_pattern_matches_a_real_route(lan):
         assert template, f"{pat.pattern} matches no real POST route"
 
 
-def test_idempotency_middleware_is_not_installed_in_cloud():
+def test_idempotency_middleware_is_installed_in_cloud():
     cloud = create_app()
-    assert "idempotency_middleware" not in " ".join(str(m) for m in cloud.user_middleware)
+    assert "idempotency_middleware" in " ".join(str(m) for m in cloud.user_middleware)
     assert "idempotency_middleware" in " ".join(str(m) for m in create_app(deploy_mode="lan_server").user_middleware)
 
 

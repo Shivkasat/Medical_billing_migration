@@ -1,6 +1,6 @@
-"""Idempotency-Key for money-writing endpoints (S4a, item 6). Registered ONLY in desktop modes (cloud never sees this middleware).
+"""Idempotency-Key for covered money-writing endpoints in cloud and desktop modes.
 
-A client that sends `Idempotency-Key: <8..128 chars>` with a POST to a covered endpoint gets exactly-once behaviour per shop:
+A client that sends `Idempotency-Key: <8..128 chars>` with a covered POST/PUT reserves one attempt per shop:
   * first request with a key  -> runs normally; its 2xx answer is stored with a fingerprint (sha256 of method + path + body);
   * same key + same request   -> the ORIGINAL answer is returned again (header `Idempotent-Replay: true`), nothing runs, no second row is created;
   * same key + another request -> 422, the key is not reused for something else;
@@ -16,11 +16,13 @@ Keys are kept 7 days. A request WITHOUT a key behaves exactly as before.
 from __future__ import annotations
 
 import hashlib
+import json
 import logging
 import re
 from datetime import datetime, timedelta, timezone
 
 from fastapi.responses import JSONResponse
+from fastapi import HTTPException
 from sqlalchemy.exc import IntegrityError
 from starlette.requests import Request
 from starlette.responses import Response
@@ -34,7 +36,9 @@ log = logging.getLogger("medverse.idempotency")
 COVERED = tuple(re.compile(p) for p in (
     r"^/api/sales$", r"^/api/sales/\d+/refund$", r"^/api/sales/\d+/payments$",
     r"^/api/purchases$", r"^/api/purchases/bulk$", r"^/api/purchase-returns$", r"^/api/expenses$",
+    r"^/api/stock-transfers$",
 ))
+PUT_COVERED = tuple(re.compile(p) for p in (r"^/api/sales/\d+$", r"^/api/purchases/bill$"))
 KEY_RE = re.compile(r"^[A-Za-z0-9._:\-]{8,128}$")
 MAX_STORED_BYTES = 1_000_000
 KEEP_DAYS = 7
@@ -47,7 +51,22 @@ _inflight: set[tuple[int, str]] = set()
 
 
 def covered(method: str, path: str) -> bool:
-    return method == "POST" and any(p.match(path) for p in COVERED)
+    patterns = COVERED if method == "POST" else PUT_COVERED if method == "PUT" else ()
+    return any(p.match(path) for p in patterns)
+
+
+def permission_for(method: str, path: str) -> str:
+    if path.startswith("/api/sales/"):
+        return "billing.delete" if path.endswith("/refund") else "billing.edit"
+    if path == "/api/sales":
+        return "billing.create"
+    if path == "/api/purchase-returns":
+        return "purchase.return"
+    if path == "/api/expenses":
+        return "expense.create"
+    if path == "/api/stock-transfers":
+        return "inventory.edit"
+    return "purchase.create"
 
 
 UNKNOWN_TEXT = "An earlier attempt with this key failed and its result is unknown. Check the bill list; if the bill is not there, press Save again as a new bill."
@@ -64,9 +83,14 @@ def fingerprint(method: str, path: str, body: bytes) -> str:
     return hashlib.sha256(method.encode() + b"\0" + path.encode() + b"\0" + body).hexdigest()
 
 
+def scoped_fingerprint(method, path, body, *, user_id, branch_id, branches):
+    scope = json.dumps([user_id, branch_id or "", sorted(branches)], separators=(",", ":"))
+    return fingerprint(method, path, scope.encode() + b"\0" + body)
+
+
 async def idempotency_middleware(request: Request, call_next):
     key = request.headers.get("idempotency-key")
-    if key is None or not settings.is_desktop or not covered(request.method, request.url.path):
+    if key is None or not covered(request.method, request.url.path):
         return await call_next(request)
     if not KEY_RE.match(key):
         return _err(400, "Idempotency-Key must be 8 to 128 letters, digits or . _ : -")
@@ -75,10 +99,20 @@ async def idempotency_middleware(request: Request, call_next):
     if not isinstance(client_id, int):
         return await call_next(request)                         # not signed in: the endpoint refuses it, nothing is stored
     body = await request.body()
-    fp = fingerprint(request.method, request.url.path, body)
-
     db = SessionLocal()
     try:
+        # Replay bypasses the endpoint body, so recheck live authentication,
+        # permissions and branch membership before returning any stored answer.
+        from app.core.deps import require_client, require_permission
+        from app.core.branches import allowed_branches
+        try:
+            ctx = require_client(request, session=session, db=db)
+            require_permission(permission_for(request.method, request.url.path))(ctx)
+        except HTTPException as exc:
+            return _err(exc.status_code, str(exc.detail))
+        fp = scoped_fingerprint(request.method, request.url.path, body, user_id=ctx.user.id,
+                                branch_id=request.headers.get("X-Branch-Id"),
+                                branches=[(b.id, b.status) for b in allowed_branches(db, ctx.user, include_inactive=True)])
         cutoff = datetime.now(timezone.utc) - timedelta(days=KEEP_DAYS)
         db.query(IdempotencyKey).filter(IdempotencyKey.client_id == client_id, IdempotencyKey.created_at < cutoff).delete(synchronize_session=False)
         db.add(IdempotencyKey(client_id=client_id, key=key, fingerprint=fp, state="pending"))
@@ -90,7 +124,7 @@ async def idempotency_middleware(request: Request, call_next):
             if row is None:                                     # deleted between the two statements: let the client retry
                 return _err(409, "Please retry the request.")
             if row.fingerprint != fp:
-                return _err(422, "This Idempotency-Key was already used for a different request.")
+                return _err(422, "This request key belongs to a different request or access scope. Check History before creating a new bill.", code="key_mismatch")
             if row.state == "unknown":
                 return _err(409, UNKNOWN_TEXT, code="unknown_outcome")
             if row.state == "done":
@@ -98,7 +132,7 @@ async def idempotency_middleware(request: Request, call_next):
                                 headers={"Idempotent-Replay": "true"})
             created = row.created_at if row.created_at.tzinfo else row.created_at.replace(tzinfo=timezone.utc)
             stale = (datetime.now(timezone.utc) - created).total_seconds() > PENDING_STALE_SECONDS
-            if row.state == "pending" and (client_id, key) in _inflight and not stale:
+            if row.state == "pending" and not stale and (not settings.is_desktop or (client_id, key) in _inflight):
                 return _err(409, "The same request is still being processed. Wait a moment, then retry.", {"Retry-After": "2"}, code="busy")
             db.refresh(row)                                     # it may have finished while we were looking
             if row.state == "done":
@@ -123,8 +157,6 @@ async def idempotency_middleware(request: Request, call_next):
             log.warning("could not update the idempotency key (database down?); it stays pending, which also answers 409 to a retry")
         finally:
             s.close()
-
-    release = lambda: finish_key(None)  # noqa: E731
 
     _inflight.add((client_id, key))
     try:

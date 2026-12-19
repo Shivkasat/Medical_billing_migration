@@ -3,7 +3,7 @@
 Rules this module keeps (D15, D16):
 * nothing here deletes or rewrites business data or stock; the integrity check REPORTS, it never fixes money or stock (the existing ledger repair stays an explicit
   owner action in consistency.py);
-* acknowledging a conflict only records that the owner has seen it (`resolved_at`); the shop already follows the newer edit, both values stay on record;
+* acknowledging only records that the owner has seen a notice (`resolved_at`); document corrections remain held and need reconciliation;
 * every action writes a line in sync_log.
 """
 from __future__ import annotations
@@ -61,6 +61,28 @@ def acknowledge_conflict(db: Session, conflict_id: int, who: str) -> dict:
     c.resolved_at = datetime.now(timezone.utc)
     capture.log_event(db, "info", "conflict_acknowledged", json.dumps({"id": c.id, "by": who, "entity_type": c.entity_type, "field": c.field}))
     return {"id": c.id, "already": False, "resolved_at": _iso(c.resolved_at)}
+
+
+def review_document(db: Session, conflict_id: int, client_id: int) -> dict:
+    from app.sync.documents import snapshot
+    record = db.execute(select(SyncConflict).where(SyncConflict.id == conflict_id, SyncConflict.client_id == client_id)).scalar_one_or_none()
+    if record is None or record.field != 'document' or record.entity_type not in ('sales', 'purchase_bills', 'purchases'):
+        raise OpsError('No such bill correction conflict.')
+    event_id = capture.get_state(db, f'doc_review:{client_id}:{record.id}')
+    incoming = db.execute(select(SyncInbox).where(SyncInbox.client_id == client_id, SyncInbox.event_uuid == uuid.UUID(event_id))).scalar_one_or_none() if event_id else None
+    if incoming is None:
+        raise OpsError('The retained correction could not be found. Ask support to inspect this conflict.')
+    event = json.loads(incoming.payload)
+    table = record.entity_type
+    def summary(body):
+        header = body.get('sale') or body.get('bill') or body.get('line') or {}
+        rows = body.get('items') or body.get('lines') or ([body['line']] if body.get('line') else [])
+        return {'invoice': header.get('display_invoice_no') or header.get('invoice_no'),
+                'customer': header.get('customer_name'), 'total': header.get('grand_total', header.get('total')),
+                'lines': [{'name': row.get('product_name') or 'Item', 'quantity': row.get('quantity'), 'free': row.get('free_qty', 0)} for row in rows]}
+    current = snapshot(db, table, record.entity_uuid, client_id)
+    return {'id': record.id, 'current': summary(current or {}), 'incoming': summary(event.get('payload') or {}),
+            'device': event.get('device_code') or 'Other computer', 'not_applied': True}
 
 
 # ───────────────────────── failed events ─────────────────────────

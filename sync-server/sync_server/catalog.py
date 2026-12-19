@@ -9,7 +9,7 @@ import re
 
 LEDGER, MASTER = "synced-ledger", "synced-master"
 # S5d: 2 adds OPTIONAL fields to master upserts / deletes (base_version, base, changed). Versions are only ever ADDED; a version listed here stays accepted for ever.
-EVENT_SCHEMA_VERSIONS = (1, 2)
+EVENT_SCHEMA_VERSIONS = (1, 2, 3)
 
 # entity group -> (category, event types, DATA_CATEGORIES.md tables it carries)
 _GROUPS: dict[str, tuple[str, tuple[str, ...], str]] = {

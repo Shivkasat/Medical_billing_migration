@@ -36,10 +36,11 @@ def _canon(record: dict) -> bytes:
 
 
 class LicenceStore:
-    def __init__(self, directory: Path, mac_key: bytes):
+    def __init__(self, directory: Path, mac_key: bytes, guard=None):
         self.dir = Path(directory)
         self.path = self.dir / FILE_NAME
         self._mac_key = mac_key
+        self.guard = guard
 
     def _mac(self, record: dict) -> str:
         return hmac.new(self._mac_key, _canon(record), hashlib.sha256).hexdigest()
@@ -64,10 +65,14 @@ class LicenceStore:
             raise StoreProblem("integrity check failed")
         if record.get("schema") != SCHEMA or not isinstance(record.get("licence"), dict) or not isinstance(record.get("state"), dict):
             raise StoreProblem("unsupported content")
+        if self.guard is not None:
+            self.guard.check(record)
         return record
 
     def save(self, record: dict) -> None:
         record = dict(record, schema=SCHEMA)
+        if self.guard is not None:
+            self.guard.reserve(record)
         self.dir.mkdir(parents=True, exist_ok=True)
         payload = json.dumps({"record": record, "mac": self._mac(record)}, indent=1, sort_keys=True)
         fd, tmp = tempfile.mkstemp(prefix=".licence-", suffix=".tmp", dir=str(self.dir))
@@ -89,6 +94,8 @@ class LicenceStore:
             raise
 
     def delete(self) -> None:
+        if self.guard is not None:
+            self.guard.invalidate()
         try:
             self.path.unlink()
         except FileNotFoundError:

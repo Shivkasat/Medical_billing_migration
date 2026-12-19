@@ -138,7 +138,8 @@ def test_sale_edit_uses_the_bills_branch(client, db, make_tenant):
     client.post("/api/purchases", json={"product_id": p.id, "quantity": 5, "purchase_cost": 4, "batch_no": "CB"}, headers=H(civil))
     client.post("/api/purchases", json={"product_id": p.id, "quantity": 5, "purchase_cost": 4, "batch_no": "MB"}, headers=H(main))
     sid = client.post("/api/sales", json={"items": [{"product_id": p.id, "quantity": 2}]}, headers=H(civil)).json()["sale_id"]
-    r = client.put(f"/api/sales/{sid}", json={"items": [{"product_id": p.id, "quantity": 4}]}, headers=H(main))
+    edit_token = client.get(f"/api/sales/{sid}").json()['sale']['edit_token']
+    r = client.put(f"/api/sales/{sid}", json={"edit_token": edit_token, "items": [{"product_id": p.id, "quantity": 4}]}, headers=H(main))
     assert r.status_code == 200, r.text
     assert _rows(db, p.id) == {civil: 1, main: 5}
     assert _balanced(client)
@@ -162,7 +163,9 @@ def test_purchase_bill_edit_rebooks_in_the_same_branch(client, db, make_tenant):
     assert r.status_code == 200
     pid = db.query(Product).filter_by(client_id=c.id, name="Cetzine").one().id
     ids = [x.id for x in db.query(Purchase).filter_by(product_id=pid).all()]
-    r = client.put("/api/purchases/bill", json={"ids": ids, "items": [{"name": "Cetzine", "quantity": 5, "purchase_cost": 10, "batch_no": "CZ1"}]}, headers=H(main))
+    from app.core.edit_tokens import token
+    tokens = {str(row.id): token(row) for row in db.query(Purchase).filter(Purchase.id.in_(ids))}
+    r = client.put("/api/purchases/bill", json={"ids": ids, "edit_tokens": tokens, "items": [{"name": "Cetzine", "quantity": 5, "purchase_cost": 10, "batch_no": "CZ1"}]}, headers=H(main))
     assert r.status_code == 200, r.text
     assert _rows(db, pid) == {civil: 5}   # edited from Main's screen, still booked in Civil
     assert _balanced(client)

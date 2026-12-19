@@ -227,10 +227,9 @@ def create_app(frontend_dist: Optional[Path] = None, deploy_mode: Optional[str] 
     # so even rejected requests (429 / CSRF 400) still get the security headers.
     app.state.limiter = limiter
     app.add_exception_handler(RateLimitExceeded, rate_limit_handler)
-    if desktop:   # S4a: Idempotency-Key for money writes. Added FIRST = innermost, so it runs after the session middleware has loaded the session. Never in cloud.
-        from app.core.idempotency import idempotency_middleware
-
-        app.middleware("http")(idempotency_middleware)
+    # Innermost: authentication cookies are loaded before idempotency checks.
+    from app.core.idempotency import idempotency_middleware
+    app.middleware("http")(idempotency_middleware)
     app.middleware("http")(session_middleware)
     app.middleware("http")(csrf_middleware)
     app.add_middleware(SlowAPIMiddleware)

@@ -40,6 +40,33 @@ def _now() -> datetime:
     return datetime.now(timezone.utc)
 
 
+@event.listens_for(Session, "before_flush")
+def remember_document_base(session, flush_context, instances):
+    if not enabled() or session.info.get("sync_applying"):
+        return
+    from app.sync.documents import snapshot, digest
+    st = session.info.setdefault("_sync", {"new": {}, "dirty": {}, "deleted": {}})
+    bases = st.setdefault("doc_base", {})
+    for obj in list(session.new) + list(session.dirty) + list(session.deleted):
+        if not _mine(obj):
+            continue
+        table, parent = S.table_of(obj), obj
+        if table in ("sale_items", "purchases"):
+            parent_table, fk = S.CHILD_TABLES[table]
+            parent_id = getattr(obj, fk)
+            if parent_id is None and table != 'purchases':
+                continue
+            if parent_id is not None:
+                parent = session.get(S.model_for(parent_table), parent_id)
+                table = parent_table
+        if table not in (*S.DOCS, 'purchases') or parent is None or parent.sync_uuid is None:
+            continue
+        key = (table, parent.sync_uuid)
+        if key not in bases:
+            body = snapshot(session, table, parent.sync_uuid, parent.client_id)
+            bases[key] = {"hash": digest(body, table), "body": body} if body else None
+
+
 # ───────────────────────── small state helpers (also used by the agent) ─────────────────────────
 def get_state(db: Session, key: str, default=None):
     row = db.get(SyncState, key)
@@ -303,6 +330,12 @@ def build_events(session: Session, st: dict) -> list[dict]:
         return by_source.pop(u, [])
 
     def finish(ev_type, entity_type, entity_uuid, payload, client_id, moves=None):
+        if ev_type in ("sale.corrected", "purchase.corrected") and not payload.get("deleted"):
+            from app.sync.documents import digest
+            table = "sales" if ev_type == "sale.corrected" else ('purchases' if 'line' in payload else "purchase_bills")
+            base = st.get("doc_base", {}).get((table, entity_uuid))
+            if base is not None:
+                payload.update(v=3, base_document_hash=base["hash"], base_document=base["body"], document_hash=digest(payload, table))
         if moves:
             payload["movements"] = moves
         payload.setdefault("v", S.EVENT_SCHEMA_VERSION)

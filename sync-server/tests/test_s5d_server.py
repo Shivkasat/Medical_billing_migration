@@ -148,10 +148,10 @@ def test_archive_hook_reports_old_events_and_never_deletes(env):
         assert s.execute(select(func.count()).select_from(Event)).scalar_one() == before
 
 
-def test_schema_versions_1_and_2_are_accepted_and_3_is_refused_for_good(env):
+def test_schema_versions_1_2_3_are_accepted_and_future_4_is_refused(env):
     a = env.device()
-    r = a.push([a.event(schema_version=1), a.event(schema_version=2), a.event(schema_version=3)]).json()
-    assert [x.get("code") or x["status"] for x in r["results"]] == ["accepted", "accepted", "unsupported_schema_version"]
+    r = a.push([a.event(schema_version=1), a.event(schema_version=2), a.event(schema_version=3), a.event(schema_version=4)]).json()
+    assert [x.get("code") or x["status"] for x in r["results"]] == ["accepted", "accepted", "accepted", "unsupported_schema_version"]
 
 
 def test_migration_0002_backfills_events_pushed_and_downgrades(tmp_path):

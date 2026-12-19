@@ -19,7 +19,7 @@ import secrets
 from datetime import datetime, timezone
 from typing import Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.responses import RedirectResponse
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
@@ -101,12 +101,13 @@ def consume_support_token(
         details=f"Entered via support handoff by super admin id={handoff.acting_super_admin_id}",
         ip_address=get_client_ip(request),
     ))
-    db.commit()
-
     core_auth.start_client_session(session, handoff.tenant_user_id, handoff.client_id)
+    user = db.get(TenantUser, handoff.tenant_user_id)
+    device_sessions.register(db, request, session, user)
     session["support_mode"] = True
     session["acting_super_admin_id"] = handoff.acting_super_admin_id
     session["acting_super_admin_username"] = handoff.acting_super_admin_username
+    db.commit()
     return RedirectResponse("/", status_code=302)   # Flask: redirect(url_for("client.index"))
 
 
@@ -146,13 +147,16 @@ def logout(
 
 
 @router.get("/me")
-def me(ctx: ClientContext = Depends(require_client)):
+def me(response: Response, ctx: ClientContext = Depends(require_client)):
     """
     D24 — "who am I" for the SPA. Same four values Flask `index()` (routes.py L351) rendered into index.html:
     permission_codes (sorted; owners get the single wildcard "*"), is_owner, name, role name.
     Not logged in / inactive / force-logged-out -> 403 `Access Denied` via require_client (like every client route).
     """
     user = ctx.user
+    # A cache namespace, not an authentication credential. Stable across this
+    # user's re-login so uncertain writes can be retried with their original key.
+    response.headers["X-Medverse-Write-Scope"] = f"{ctx.client.id}:{user.id}"
     return {
         "success": True,
         "user": {

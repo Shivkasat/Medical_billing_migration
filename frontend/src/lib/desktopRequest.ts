@@ -2,14 +2,9 @@
 // answer, and on a LAN Server session writes are paused while the server is not confirmed and retried safely with an Idempotency-Key.
 import { ApiError } from "./apiError";
 import { isGatewayPageStatus, networkErrorMessage } from "./connection.ts";
-import { KeyStore, LanWriteError, runWrite } from "./lanWrites.ts";
+import { LanWriteError, runWrite } from "./lanWrites.ts";
+import { getWriteKeys, keyedRequest } from "./writeKeys.ts";
 import { getLanMonitor } from "./lanMonitor.ts";
-
-const keys = new KeyStore(() => {
-  if (typeof crypto === "undefined" || !crypto.getRandomValues) throw new Error("Secure request IDs are unavailable.");
-  if (typeof crypto.randomUUID === "function") return crypto.randomUUID();
-  return Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, "0")).join("");
-});
 
 export async function desktopRequest<T>(method: string, path: string, bodyText: string, send: (extra: Record<string, string>) => Promise<T>, branchId: number | "all" | null = null): Promise<T> {
   const monitor = getLanMonitor();
@@ -24,12 +19,12 @@ export async function desktopRequest<T>(method: string, path: string, bodyText: 
         codeOf: (e) => (e instanceof ApiError ? e.code ?? null : null),
         conn: monitor.getConn,
         reportFailure: () => monitor.reportFailure(),
-        store: keys,
+        store: getWriteKeys(),
         now: () => Date.now(),
         sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
       });
     }
-    return await send({});
+    return await keyedRequest(method, path, bodyText, send, branchId);
   } catch (e) {
     if (e instanceof LanWriteError) throw new ApiError(e.message, 0);
     if (e instanceof TypeError) {

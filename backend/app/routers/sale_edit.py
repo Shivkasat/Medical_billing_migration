@@ -26,6 +26,7 @@ from app.core.billing import round2
 from app.core.sale_tax import calculate_lines
 from app.core.body import lenient_json
 from app.core.financial_input import finite_totals, sale_inputs
+from app.core.edit_tokens import require_match, token
 from app.core.deps import ClientContext, get_tenant, require_permission
 from app.core.tenancy import TenantScope
 from app.database import get_db
@@ -83,6 +84,8 @@ def edit_sale(
         if "Refunded" in (sale.notes or ""):
             raise HTTPException(status_code=409, detail="This bill already has a refund, so it cannot be edited.")
         assert_branch_access(db, ctx, sale.branch_id)
+        existing_payments = t.query(SalePayment).filter_by(sale_id=sid).order_by(SalePayment.id).all()
+        require_match(data.get("edit_token"), token(sale, [*sale.items, *existing_payments]))
         sb = sale.branch_id or ensure_default_branch(db, t.client_id).id   # D38: stock moves in the branch that made the bill
         old_grand = sale.grand_total or 0
 

@@ -141,26 +141,26 @@ export default function MobileScannerPage() {
     function connectWs() {
       if (cancelled) return;
       const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
-      const url = `${proto}//${window.location.host}/ws/scanner/${encodeURIComponent(session_id)}?role=mobile&token=${encodeURIComponent(scanner_token)}`;
+      const url = `${proto}//${window.location.host}/ws/scanner/${encodeURIComponent(session_id)}?role=mobile`;
       const ws = new WebSocket(url);
       wsRef.current = ws;
 
       ws.onopen = () => {
         if (cancelled) return;
-        setWsConnected(true);
-        setBannerError(null);
-        heartbeatRef.current = window.setInterval(() => {
-          if (ws.readyState === WebSocket.OPEN) {
-            ws.send(JSON.stringify({ type: "ping", ts: Date.now() }));
-          }
-        }, 25000);
+        ws.send(JSON.stringify({ type: "authenticate", token: scanner_token }));
       };
 
       ws.onmessage = (ev) => {
         try {
           const msg = JSON.parse(ev.data as string) as Record<string, unknown>;
           const type = msg.type as string;
-          if (type === "session.disconnected" || type === "device.revoked") {
+          if (type === "ws.ready") {
+            setWsConnected(true);
+            setBannerError(null);
+            heartbeatRef.current = window.setInterval(() => {
+              if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: "ping", ts: Date.now() }));
+            }, 25000);
+          } else if (type === "session.disconnected" || type === "device.revoked") {
             setBannerError(
               type === "device.revoked"
                 ? "This scanner was revoked by the billing counter."

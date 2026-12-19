@@ -30,19 +30,23 @@ function deps(over = {}) {
 
 test("covered paths match the backend list exactly (drift test)", () => {
   const py = readFileSync(new URL("../../backend/app/core/idempotency.py", import.meta.url), "utf8");
-  const block = py.slice(py.indexOf("COVERED = tuple("), py.indexOf("KEY_RE"));
+  const block = py.slice(py.indexOf("COVERED = tuple("), py.indexOf("PUT_COVERED"));
   const backend = [...block.matchAll(/r"(\^[^"]+\$)"/g)].map((m) => m[1]);
   const frontend = W.COVERED_PATTERNS.map((r) => r.source.replace(/\\\//g, "/"));
   assert.deepEqual(frontend, backend);
-  assert.equal(backend.length, 7);
+  assert.equal(backend.length, 8);
+  const puts = py.slice(py.indexOf("PUT_COVERED"), py.indexOf("KEY_RE"));
+  assert.deepEqual(W.COVERED_PUT_PATTERNS.map((r) => r.source.replace(/\\\//g, "/")), [...puts.matchAll(/r"(\^[^"]+\$)"/g)].map((m) => m[1]));
 });
 
-test("only POSTs to money endpoints are covered", () => {
+test("money writes and edits are covered", () => {
   assert.equal(W.isCovered("POST", "/api/sales"), true);
   assert.equal(W.isCovered("POST", "/api/sales/12/refund"), true);
   assert.equal(W.isCovered("POST", "/api/sales?x=1"), true);
   assert.equal(W.isCovered("GET", "/api/sales"), false);
   assert.equal(W.isCovered("PUT", "/api/sales"), false);
+  assert.equal(W.isCovered("PUT", "/api/sales/12"), true);
+  assert.equal(W.isCovered("POST", "/api/stock-transfers"), true);
   assert.equal(W.isCovered("POST", "/api/products"), false);
   assert.equal(W.isCovered("POST", "/api/sales/abc/refund"), false);
 });
@@ -109,11 +113,25 @@ test("a different bill (other body) never reuses the unknown key", async () => {
   assert.notEqual(sent[0], [...store["pending"].values()][0]?.key);
 });
 
-test("an unknown key expires after ten minutes", () => {
+test("an expired unknown key blocks a fresh write instead of silently duplicating it", () => {
   const s = new W.KeyStore(() => `k${++n}`, 600000);
   const k1 = s.begin("fp", 0);
   assert.equal(s.begin("fp", 599999), k1);
-  assert.notEqual(s.begin("fp", 600001), k1);
+  assert.throws(() => s.begin("fp", 600001), /too old to retry safely/);
+});
+
+test("pending keys survive reload without persisting bill data", () => {
+  const values = new Map();
+  const storage = { getItem: (k) => values.get(k) ?? null, setItem: (k, v) => values.set(k, v) };
+  const fp = W.fingerprint("POST", "/api/sales", '{"customer_name":"Private Name"}', 1);
+  const first = new W.KeyStore(() => "random-key-0001", 600000, storage, "shop1-user1");
+  assert.equal(first.begin(fp, 1), "random-key-0001");
+  assert.ok(!values.get("shop1-user1").includes("Private Name"));
+  const reload = new W.KeyStore(() => "different-key-0002", 600000, storage, "shop1-user1");
+  assert.equal(reload.begin(fp, 2), "random-key-0001");
+  reload.settle(fp);
+  assert.equal(new W.KeyStore(() => "new-key-00003", 600000, storage, "shop1-user1").begin(fp, 3), "new-key-00003");
+  assert.equal(new W.KeyStore(() => "other-user-key", 600000, storage, "shop1-user2").begin(fp, 3), "other-user-key");
 });
 
 test("a normal refusal (HTTP 4xx) spends the key; the corrected retry gets a new one", async () => {
@@ -164,7 +182,7 @@ test("non-money writes: no key, no automatic retry, still blocked while disconne
   await assert.rejects(W.runWrite(b), (e) => e.kind === "blocked");
 });
 
-test("nothing is ever queued: the module has no storage, no timers of its own, no localStorage", () => {
+test("no background bill delivery or localStorage: only pending-key metadata may persist", () => {
   const src = readFileSync(new URL("../src/lib/lanWrites.ts", import.meta.url), "utf8");
   assert.equal(/localStorage|sessionStorage|indexedDB|setTimeout|setInterval/.test(src), false);
 });

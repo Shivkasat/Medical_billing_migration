@@ -12,6 +12,7 @@ import { NO_BRANCH_HEADER, getActiveBranchId } from "./branch";
 export { ApiError } from "./apiError";
 import { ApiError } from "./apiError";
 import { desktopRequest } from "./desktopRequest";
+import { keyedRequest, setWriteScope } from "./writeKeys.ts";
 
 type JsonBody = Record<string, unknown> | unknown[];
 
@@ -67,11 +68,13 @@ async function request<T>(method: string, path: string, body?: JsonBody): Promis
     if (!res.ok || data?.success === false) {
       throw new ApiError(data?.error ?? `Request failed (${res.status})`, res.status, data?.code);
     }
+    if (path === "/api/auth/me") setWriteScope(res.headers.get("X-Medverse-Write-Scope"));
+    if (path === "/api/auth/logout" || path === "/api/auth/login") setWriteScope(null);
     return data as T;
   };
   // Cloud bundle: exactly the request above. Desktop bundle (compile-time flag, dead code in the cloud build): friendly errors + safe LAN writes (S4b).
   if (__MEDVERSE_DESKTOP__) return desktopRequest<T>(method, path, body === undefined ? "" : JSON.stringify(body), send, branchId);
-  return send({});
+  return keyedRequest(method, path, body === undefined ? "" : JSON.stringify(body), send, branchId);
 }
 
 export const api = {

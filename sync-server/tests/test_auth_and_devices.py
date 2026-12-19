@@ -147,7 +147,7 @@ def test_register_assigns_codes_and_is_idempotent(env):
     r = a.register()                                                      # same licence device + same device id: the same answer
     assert r.status_code == 200 and r.json()["device_code"] == "A" and r.json()["device_id"] == str(a.device_id)
     assert {"limits", "policy", "last_seq", "policy_version"} <= r.json().keys() and r.json()["policy"]["sales"] is True
-    assert r.json()["limits"] == {"max_event_bytes": 262144, "max_batch_events": 500, "max_batch_bytes": 5242880, "max_pull_page": 500, "schema_versions": [1, 2],
+    assert r.json()["limits"] == {"max_event_bytes": 262144, "max_batch_events": 500, "max_batch_bytes": 5242880, "max_pull_page": 500, "schema_versions": [1, 2, 3],
                                        "rate": {"device_events_per_minute": 6000, "tenant_events_per_minute": 20000}}      # S5d added schema_versions and rate (additive)
 
 

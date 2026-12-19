@@ -29,6 +29,7 @@ from .authenticode import PowerShellVerifier
 from .flow import Config, Ports, Updater
 from .ports import LoopbackJson, ScService, ServiceExeBackup, SilentInstaller
 from .state import LAST_RESULT, now_iso, write_result
+from .windows_security import execution_boundary, trusted_file, check_tree, protect_policy_files, UnsafePath
 
 EXIT = {"up_to_date": 0, "update_available": 0, "success": 0, "deferred": 10, "failed_no_change": 1, "needs_manual": 1, "rolled_back": 2, "rollback_failed": 3}
 KEYS_NAME = "update_public_keys.json"
@@ -53,14 +54,19 @@ def _number(doc: dict, key: str, default: float, bounds: tuple[float, float]) ->
 
 
 def build(home: Path, channel_override: str | None = None):
-    cfgd = json.loads((home / "config" / "updater.json").read_text(encoding="utf-8"))
+    with trusted_file(home / "config" / "updater.json"):
+        cfgd = json.loads((home / "config" / "updater.json").read_text(encoding="utf-8"))
     app_dir = Path(cfgd["app_dir"])
     keys_path = Path(cfgd["public_keys"]) if cfgd.get("public_keys") else selfcopy.own_exe().parent / KEYS_NAME
-    keys = V.load_public_keys(json.loads(keys_path.read_text(encoding="utf-8")))
+    with trusted_file(keys_path):
+        keys = V.load_public_keys(json.loads(keys_path.read_text(encoding="utf-8")))
+    if os.name == "nt":
+        check_tree(app_dir)
     cfg = Config(home=home, app_dir=app_dir, base_url=cfgd["base_url"], keys=keys, channel=channel_override or cfgd.get("channel", "stable"),
                  health_timeout=_number(cfgd, "health_timeout_seconds", Config.health_timeout, HEALTH_TIMEOUT_RANGE),
                  health_interval=_number(cfgd, "health_interval_seconds", Config.health_interval, HEALTH_INTERVAL_RANGE))
-    marker = json.loads((home / "config" / "install.json").read_text(encoding="utf-8"))
+    with trusted_file(home / "config" / "install.json"):
+        marker = json.loads((home / "config" / "install.json").read_text(encoding="utf-8"))
     lan = marker.get("mode") == "lan_server"
     local_url = cfgd.get("local_url", "https://127.0.0.1:8443" if lan else "http://127.0.0.1:8470")
     ports = Ports(health=LoopbackJson(local_url, ca_file=home / "config" / "tls" / "ca.pem" if lan else None), service=ScService(cfgd.get("service_name", "Medverse")),
@@ -122,6 +128,7 @@ def main(argv=None, *, popen=None, pid=None) -> int:
     for name in ("base-url", "app-dir", "service-name", "thumbprints"):
         ap.add_argument("--" + name, help="write-config only")
     ap.add_argument("--config-channel", default="stable", choices=["stable", "beta"], help="write-config only: channel written into updater.json")
+    ap.add_argument("--reset-policy", action="store_true", help="installer only: replace legacy update policy with this release's trusted settings")
     a = ap.parse_args(argv)
     home = Path(a.home) if a.home else default_home()
 
@@ -132,13 +139,25 @@ def main(argv=None, *, popen=None, pid=None) -> int:
     if a.command == "write-config":
         try:
             what, path = installcfg.write_config(home, base_url=a.base_url or "", channel=a.config_channel, app_dir=a.app_dir or "",
-                                                 service_name=a.service_name or "Medverse", thumbprints=a.thumbprints or "")
+                                                 service_name=a.service_name or "Medverse", thumbprints=a.thumbprints or "", reset_policy=a.reset_policy)
         except installcfg.ConfigError as exc:
             print(f"REFUSED: {exc}", file=sys.stderr)
             return 1
         print(f"updater.json {what}: {path}")
         return 0
 
+    try:
+        with execution_boundary(home):
+            result = execute(a, home, popen=popen, pid=pid)
+            protect_policy_files(home)
+            return result
+    except (UnsafePath, OSError) as exc:
+        # Do not write a result/log into an untrusted path while elevated.
+        print(f"REFUSED: Execution-directory security check failed: {exc}", file=sys.stderr)
+        return 1
+
+
+def execute(a, home, *, popen=None, pid=None):
     cfg, ports = build(home, a.channel)
     cfg.safe_wait_seconds = a.wait_seconds
     if a.command == "apply" and selfcopy.should_relaunch(selfcopy.own_exe(), cfg.app_dir, from_runner=a.from_runner):
@@ -160,7 +179,8 @@ def main(argv=None, *, popen=None, pid=None) -> int:
         args = _apply_args(a, home)
         if selfcopy.should_relaunch(selfcopy.own_exe(), cfg.app_dir, from_runner=a.from_runner):
             return relaunch(cfg, args, popen=popen, pid=pid)
-        a = ap.parse_args([*args, "--from-runner"])
+        a.from_runner = True
+        a.command = "apply"
 
     confirm = None if a.yes or a.command == "check" else (lambda: input("Is all work in Medverse saved (no bill open)? Type yes: ").strip().lower() == "yes")
     up = Updater(cfg, ports, notes_cb=lambda n: print("Release notes:\n" + n), progress_cb=None, confirm_cb=confirm)

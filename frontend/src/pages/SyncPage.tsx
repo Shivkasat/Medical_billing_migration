@@ -16,6 +16,8 @@ const KEY = ["sync"] as const;
 const LEVEL_CLASS: Record<Level, string> = { success: "alert-success", warning: "alert-warning", danger: "alert-danger", info: "alert-info" };
 
 interface Conflict { id: number; entity_type: string; entity_uuid: string | null; field: string; local_value: string | null; remote_value: string | null; detected_at: string | null; resolved_at: string | null; resolution: string | null }
+interface DocumentSummary { invoice: string | null; customer: string | null; total: number | string | null; lines: { name: string; quantity: number; free: number }[] }
+interface DocumentReview { current: DocumentSummary; incoming: DocumentSummary; device: string; not_applied: boolean }
 interface Failed {
   outgoing_count: number; incoming_count: number;
   outgoing: { id: number; event_type: string; attempts: number; reason: string | null; waits_for_server_upgrade: boolean }[];
@@ -45,12 +47,14 @@ export default function SyncPage() {
   const [allConflicts, setAllConflicts] = useState(false);
   const [identity, setIdentity] = useState("");
   const [result, setResult] = useState<{ title: string; data: Record<string, unknown> } | null>(null);
+  const [review, setReview] = useState<DocumentReview | null>(null);
   const [integrity, setIntegrity] = useState<IntegrityReport | null>(null);
   const owner = !!user?.is_owner;
   const now = new Date();
 
   const refresh = () => void qc.invalidateQueries({ queryKey: KEY });
   const fail = (err: unknown) => toast(err instanceof ApiError ? err.message : "The request failed.", "error");
+  const reviewBill = useMutation({ mutationFn: (id: number) => api.get<DocumentReview>(`/api/sync/conflicts/${id}/document`), onSuccess: setReview, onError: fail });
   const status = useQuery<SyncStatus, Error>({ queryKey: [...KEY, "status"], queryFn: () => api.get<SyncStatus>("/api/sync/status"), enabled: owner, refetchInterval: 10000, retry: false });
   const onboarding = useQuery<OnboardingInfo, Error>({ queryKey: [...KEY, "onboarding"], queryFn: () => api.get<OnboardingInfo>("/api/sync/onboarding"), enabled: owner && status.isSuccess, retry: false });
   const merge = useQuery<MergeReport, Error>({ queryKey: [...KEY, "merge"], queryFn: () => api.get<MergeReport>("/api/sync/merge"), enabled: owner && status.isSuccess && !!status.data?.merge, retry: false });
@@ -110,6 +114,7 @@ export default function SyncPage() {
         </div>
       </div>
       <div className={`alert ${LEVEL_CLASS[sum.level]} py-2`}><strong>{sum.headline}.</strong> {sum.detail}</div>
+      {!!s.document_conflicts_pending && <div className="alert alert-warning py-2">{s.document_conflicts_pending} bill correction(s) need reconciliation. Review the current and incoming bills below. Marking a notice as Seen does not settle the correction or its stock.</div>}
       <Rows rows={[
         ["This computer", s.device_code ? `Computer ${s.device_code}` : "—"],
         ["Last sent", ago(s.last_push_at, now)], ["Last received", ago(s.last_pull_at, now)],
@@ -174,12 +179,12 @@ export default function SyncPage() {
         right={<div className="form-check form-switch mb-0"><input className="form-check-input" type="checkbox" id="allc" checked={allConflicts} onChange={(e) => setAllConflicts(e.target.checked)} /><label className="form-check-label small" htmlFor="allc">Show seen ones</label></div>}>
         {conflicts.isError ? <span className="text-danger small">{conflicts.error.message}</span> : !conflicts.data?.items.length ? <span className="text-muted">None.</span> : (
           <>
-            <p className="small text-muted mb-2">The newer edit is the one in use everywhere. Both values stay on record. "Seen" only marks that you looked; it changes no data. To use the other value, edit the item normally.</p>
+              <p className="small text-muted mb-2">Master-data edits keep both values on record. Conflicting bill corrections keep the current local bill and retain the incoming correction for reconciliation; their stock changes are not applied. Check both counters before correcting a bill. "Seen" only acknowledges this notice; it does not reconcile bills or stock.</p>
             <div className="table-responsive"><table className="table table-sm align-middle mb-0">
               <thead><tr><th>What</th><th>Field</th><th>This computer</th><th>Other computer</th><th>When</th><th /></tr></thead>
               <tbody>{conflicts.data.items.map((c) => (
-                <tr key={c.id}><td>{ENTITY_LABEL[c.entity_type] ?? c.entity_type}</td><td>{c.field}</td><td>{c.local_value ?? "—"}</td><td>{c.remote_value ?? "—"}</td><td>{ago(c.detected_at, now)}</td>
-                  <td className="text-end">{c.resolved_at ? <span className="text-muted small">seen</span> : <button type="button" className="btn btn-sm btn-outline-secondary" disabled={ack.isPending} onClick={() => ack.mutate(c.id)}>Seen</button>}</td></tr>
+                  <tr key={c.id}><td>{ENTITY_LABEL[c.entity_type] ?? c.entity_type}</td><td>{c.field === "document" ? "Bill correction" : c.field}</td><td>{c.field === "document" ? "Current bill kept" : c.local_value ?? "—"}</td><td>{c.field === "document" ? "Incoming correction held" : c.remote_value ?? "—"}</td><td>{ago(c.detected_at, now)}</td>
+                    <td className="text-end">{c.field === "document" && <button type="button" className="btn btn-sm btn-outline-primary me-2" disabled={reviewBill.isPending} onClick={() => reviewBill.mutate(c.id)}>Review</button>}{c.resolved_at ? <span className="text-muted small">seen</span> : <button type="button" className="btn btn-sm btn-outline-secondary" disabled={ack.isPending} onClick={() => ack.mutate(c.id)}>Seen</button>}</td></tr>
               ))}</tbody></table></div>
           </>
         )}
@@ -230,6 +235,15 @@ export default function SyncPage() {
         })()}
       </Card>
 
+      {review && (
+        <Modal title="Review bill correction" onClose={() => setReview(null)} footer={<button type="button" className="btn btn-secondary" onClick={() => setReview(null)}>Close</button>}>
+          <p className="alert alert-warning py-2">The incoming correction was not applied. Reconcile this bill and its stock on both computers before making further corrections. This screen does not change either bill.</p>
+          <div className="row g-3">{([["This computer", review.current], [review.device, review.incoming]] as const).map(([title, bill]) => <div className="col-md-6" key={title}>
+            <h6>{title}</h6><p className="small mb-2">{bill.invoice || "Bill"}{bill.customer ? ` · ${bill.customer}` : ""}<br />Total: {bill.total == null ? "—" : `₹${Number(bill.total).toFixed(2)}`}</p>
+            <table className="table table-sm"><thead><tr><th>Product</th><th className="text-end">Quantity</th></tr></thead><tbody>{bill.lines.map((line, i) => <tr key={i}><td>{line.name}</td><td className="text-end">{line.quantity}{line.free ? ` + ${line.free} free` : ""}</td></tr>)}</tbody></table>
+          </div>)}</div>
+        </Modal>
+      )}
       {result && (
         <Modal title={result.title} onClose={() => setResult(null)} footer={<button type="button" className="btn btn-secondary" onClick={() => setResult(null)}>Close</button>}>
           <Rows rows={resultRows(result.data)} />

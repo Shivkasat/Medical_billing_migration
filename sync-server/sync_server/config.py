@@ -36,7 +36,7 @@ class Limits:
     max_pull_page: int = 500
     max_conflicts_per_request: int = 200
     max_conflict_value_chars: int = 4000
-    schema_versions: tuple = (1, 2)                # S5d (D15.10): the event schema versions this server accepts; devices never push a version that is not listed
+    schema_versions: tuple = (1, 2, 3)             # v3 adds explicit whole-document correction baselines
     clock_skew_flag_seconds: int = 24 * 3600       # S5d: an event whose occurred_at differs from the server time by more than this is ACCEPTED but flagged in its push result
     rate_device_per_min: int = 6000                # S5d D16 F: events per minute one device may push (0 = unlimited); burst = 2 minutes' worth
     rate_tenant_per_min: int = 20000               # S5d D16 F: events per minute one store may push, all its devices together (0 = unlimited)

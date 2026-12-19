@@ -350,6 +350,17 @@ begin
   Tool := Dir + '\service\medverse_service.exe';
   if IsClient then Tool := '';
 
+  // Protect executable destinations before configuration or service-wrapper copies.
+  if HasBackend then
+  begin
+    if (not Exec(Tool, 'tool secure-execution --home "' + DataRoot + '"', '', SW_HIDE, ewWaitUntilTerminated, Code)) or (Code <> 0) then
+    begin
+      SuppressibleMsgBox('Execution-directory security checks failed. Shop data was preserved. See the setup log; do not disable these checks.', mbError, MB_OK, IDOK);
+      SetupFailureCode := 13;
+      Exit;
+    end;
+  end;
+
   // 1) marker + env + folders (the authoritative validation of the answers happens here, in tested Python)
   if IsClient then
   begin
@@ -384,12 +395,12 @@ begin
   end;
   if (not WizardSilent) and (PairFile <> '') then DeleteFile(PairFile);
 
-  // 1b) S6c: <home>\config\updater.json, written by the (tested) updater program ONLY when there is none: an upgrade never overwrites the owner's file.
+  // 1b) Reset legacy update policy from this installer's trusted build settings.
   //     Not fatal: without it the updater says "not configured" and nothing else is affected. A PC without a database gets none.
   if HasBackend then
   begin
     if (not Exec(Dir + '\updater\medverse_updater.exe', 'write-config --home "' + DataRoot + '" --base-url "{#UpdateBaseUrl}" --app-dir "' + Dir +
-        '" --service-name Medverse --thumbprints "{#TrustedThumbprints}" --config-channel {#UpdateChannel}', '', SW_HIDE, ewWaitUntilTerminated, Code)) or (Code <> 0) then
+        '" --service-name Medverse --thumbprints "{#TrustedThumbprints}" --config-channel {#UpdateChannel} --reset-policy', '', SW_HIDE, ewWaitUntilTerminated, Code)) or (Code <> 0) then
       SuppressibleMsgBox('Medverse is installed, but the update settings could not be written (exit code ' + IntToStr(Code) +
         '). Updating from inside Medverse will not work until this is fixed. See the setup log, then run Medverse_Setup again.', mbInformation, MB_OK, IDOK);
   end;
@@ -397,6 +408,11 @@ begin
   // 2) service + permissions + start (not for a client)
   if HasBackend then
   begin
+    if (not Exec(Tool, 'tool secure-execution --policy-only --home "' + DataRoot + '"', '', SW_HIDE, ewWaitUntilTerminated, Code)) or (Code <> 0) then
+    begin
+      SetupFailureCode := 13;
+      Exit;
+    end;
     if (not RunHidden(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'), '-NoProfile -ExecutionPolicy Bypass -File "' + Dir + '\tools\service_setup.ps1" -Action install -AppDir "' + Dir +
         '" -Home "' + DataRoot + '" -Mode ' + Mode, Code)) or (Code <> 0) then
     begin

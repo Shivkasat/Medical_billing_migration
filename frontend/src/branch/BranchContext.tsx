@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../lib/api";
 import { getActiveBranchId, setActiveBranchId, type ActiveBranch } from "../lib/branch";
@@ -42,11 +42,11 @@ export function BranchProvider({ children }: { children: ReactNode }) {
   const stored = getActiveBranchId();
   const isAll = q.isSuccess && isOwner && usable.length > 1 && stored === "all";
   const active = isAll ? null : usable.find((b) => b.id === stored) ?? usable.find((b) => b.id === q.data?.default_branch_id) ?? usable[0] ?? null;
-  // Keep storage = the validated choice BEFORE children render (idempotent; the server re-checks anyway).
-  if (q.isSuccess) {
-    const want: ActiveBranch | null = isAll ? "all" : active?.id ?? null;
-    if (want !== stored) setActiveBranchId(want);
-  }
+  const want: ActiveBranch | null = isAll ? "all" : active?.id ?? null;
+  const selectionReady = q.isSuccess && want === stored;
+  useEffect(() => {
+    if (q.isSuccess && want !== stored) { setActiveBranchId(want); bump((n) => n + 1); }
+  }, [q.isSuccess, want, stored]);
 
   const setActive = useCallback(
     (id: ActiveBranch) => {
@@ -58,7 +58,7 @@ export function BranchProvider({ children }: { children: ReactNode }) {
     [qc],
   );
 
-  const value: BranchValue = { ready: q.isSuccess || q.isError, branches: usable, active, isAll, isOwner, setActive };
+  const value: BranchValue = { ready: selectionReady || q.isError, branches: usable, active, isAll, isOwner, setActive };
   return <BranchContext.Provider value={value}>{children}</BranchContext.Provider>;
 }
 

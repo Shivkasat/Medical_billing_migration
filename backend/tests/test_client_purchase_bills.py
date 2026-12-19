@@ -145,7 +145,25 @@ def _edit(oc, sup, ids, qty, **kw):
     body = {"ids": ids, "supplier_id": sup.id, "invoice_no": "H1", "date": date.today().isoformat(),
             "items": [{"name": "Dolo 650", "quantity": qty, "purchase_cost": 100.0, "gst_percent": 12, "batch_no": "B1"}]}
     body.update(kw)
+    body['edit_tokens'] = {str(row['id']): row['edit_token'] for row in oc.get('/api/purchases').json()['purchases'] if row['id'] in ids}
     return oc.put("/api/purchases/bill", json=body)
+
+
+def test_purchase_edit_requires_current_snapshot_before_reversing_stock(db, shop):
+    _, oc, sup = shop
+    assert _bill(oc, sup, 'Due').status_code == 200
+    original = oc.get('/api/purchases').json()['purchases'][0]
+    body = {'ids': [original['id']], 'supplier_id': sup.id, 'invoice_no': 'H1',
+            'items': [{'name': 'Dolo 650', 'quantity': 20, 'purchase_cost': 100, 'batch_no': 'B1'}]}
+    assert oc.put('/api/purchases/bill', json=body).status_code == 428
+    row = db.get(Purchase, original['id'])
+    row.purchase_cost = 101  # another committed correction while the old form stays open
+    db.commit()
+    body['edit_tokens'] = {str(original['id']): original['edit_token']}
+    assert oc.put('/api/purchases/bill', json=body).status_code == 409
+    db.expire_all()
+    assert db.query(Purchase).one().purchase_cost == 101
+    assert db.query(Product).one().stock_qty == 10
 
 
 def test_edit_keeps_header_and_payments(db, shop):

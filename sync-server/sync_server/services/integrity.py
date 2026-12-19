@@ -1,4 +1,4 @@
-"""Integrity data of a store, computed from the event log (S5e). READ-ONLY: this module reports, it never changes events or business data.
+"""Integrity data of a store, computed from the event log (S5e). Updates a rebuildable integrity index; never changes events or business records.
 
 What a device compares against (`GET /v1/integrity/summary`):
 * entities: per entity type, the number and a digest (sha256 over the sorted uuids, one per line) of the entities that EXIST according to the log.
@@ -7,7 +7,8 @@ What a device compares against (`GET /v1/integrity/summary`):
 * ledger: the stock movements carried by the events, de-duplicated by `movement_uuid` (a movement is applied once whatever the number of events that carry it):
   count, total quantity, digest of the uuids, and per product the sum of `qty_delta` (digest over the non-zero sums). This is the CLOUD ledger a device's
   local counters are checked against; there is no separate cloud counter.
-Cost: the summary reads the store's events (it is an owner / maintenance action, not a per-sync call; the route is rate-limited like push).
+Cost: first use backfills a rebuildable index; subsequent requests catch up only new events. Pages use indexed SQL limits.
+Summary digests still read the indexed entity/movement set; these maintenance endpoints remain rate-limited.
 """
 from __future__ import annotations
 
@@ -17,7 +18,10 @@ from collections import defaultdict
 from sqlalchemy import and_, func, select
 from sqlalchemy.orm import Session
 
-from ..models import Event
+from ..models import Event, IntegrityEntity, IntegrityMovement
+from .integrity_projection import ensure as ensure_projection
+from .. import errors as E
+import uuid
 
 MASTER_TYPES = ("branch", "manufacturer", "supplier", "product_category", "product", "product_batch", "customer", "customer_contact", "doctor")
 DOC_TYPES = ("sale", "purchase_bill", "purchase", "purchase_return", "stock_transfer", "expense")
@@ -31,30 +35,25 @@ def digest(items) -> str:
     return h.hexdigest()
 
 
+def _ensure(s, tenant_id):
+    ensure_projection(s, tenant_id, MASTER_TYPES, DOC_TYPES)
+
+
 def entity_uuids(s: Session, tenant_id: str, entity_type: str) -> list[str]:
-    """Sorted uuids (lower case) of the entities of this type that exist according to the log."""
     if entity_type not in ENTITY_TYPES:
         return []
-    base = and_(Event.tenant_id == tenant_id, Event.entity_type == entity_type, Event.entity_uuid.isnot(None))
-    if entity_type in DOC_TYPES:
-        rows = s.execute(select(Event.entity_uuid).where(base).distinct()).scalars().all()
-    else:
-        last = select(Event.entity_uuid.label("u"), func.max(Event.seq).label("m")).where(base).group_by(Event.entity_uuid).subquery()
-        rows = s.execute(select(Event.entity_uuid).join(last, and_(Event.entity_uuid == last.c.u, Event.seq == last.c.m))
-                         .where(Event.tenant_id == tenant_id, Event.event_type.notlike("%.deleted"))).scalars().all()
-    return sorted(str(u).lower() for u in rows)
+    _ensure(s, tenant_id)
+    rows = s.execute(select(IntegrityEntity.entity_uuid).where(
+        IntegrityEntity.tenant_id == tenant_id, IntegrityEntity.entity_type == entity_type,
+        IntegrityEntity.active.is_(True))).scalars()
+    return sorted(str(value).lower() for value in rows)
 
 
 def movements(s: Session, tenant_id: str) -> dict[str, tuple[str | None, int]]:
-    """movement_uuid -> (product_uuid, qty_delta), de-duplicated, from every event that carries `payload.movements`."""
-    out: dict[str, tuple[str | None, int]] = {}
-    q = select(Event.payload).where(Event.tenant_id == tenant_id, Event.category == "synced-ledger").order_by(Event.seq).execution_options(yield_per=1000)
-    for (payload,) in s.execute(q):
-        for m in (payload or {}).get("movements") or []:
-            mu = str(m.get("movement_uuid") or "").lower()
-            if mu and mu not in out:
-                out[mu] = (str(m["product_uuid"]).lower() if m.get("product_uuid") else None, int(m.get("qty_delta") or 0))
-    return out
+    _ensure(s, tenant_id)
+    rows = s.execute(select(IntegrityMovement.movement_uuid, IntegrityMovement.product_uuid, IntegrityMovement.qty)
+                     .where(IntegrityMovement.tenant_id == tenant_id))
+    return {uid: (product, qty) for uid, product, qty in rows}
 
 
 def product_sums(mv: dict[str, tuple[str | None, int]]) -> dict[str, int]:
@@ -81,16 +80,29 @@ def summary(s: Session, tenant_id: str, last_seq: int) -> dict:
 
 def uuid_page(s: Session, tenant_id: str, entity_type: str, after: str | None, limit: int) -> dict:
     limit = max(1, min(int(limit), MAX_PAGE))
-    allu = entity_uuids(s, tenant_id, entity_type)
+    _ensure(s, tenant_id)
+    q = select(IntegrityEntity.entity_uuid).where(IntegrityEntity.tenant_id == tenant_id,
+        IntegrityEntity.entity_type == entity_type, IntegrityEntity.active.is_(True))
     if after:
-        allu = [u for u in allu if u > after.lower()]
-    page = allu[:limit]
-    return {"entity_type": entity_type, "uuids": page, "next_after": page[-1] if len(allu) > limit else None}
+        try:
+            q = q.where(IntegrityEntity.entity_uuid > uuid.UUID(after))
+        except ValueError:
+            raise E.InvalidRequest("Invalid entity cursor.") from None
+    values = [str(value).lower() for value in s.execute(q.order_by(IntegrityEntity.entity_uuid).limit(limit + 1)).scalars()]
+    page = values[:limit]
+    return {"entity_type": entity_type, "uuids": page, "next_after": page[-1] if len(values) > limit else None}
 
 
 def product_page(s: Session, tenant_id: str, after: str | None, limit: int) -> dict:
     limit = max(1, min(int(limit), MAX_PAGE))
-    sums = product_sums(movements(s, tenant_id))
-    keys = sorted(k for k in sums if not after or k > after.lower())
-    page = keys[:limit]
-    return {"products": [{"product_uuid": k, "qty": sums[k]} for k in page], "next_after": page[-1] if len(keys) > limit else None}
+    _ensure(s, tenant_id)
+    qty = func.sum(IntegrityMovement.qty)
+    q = select(IntegrityMovement.product_uuid, qty).where(IntegrityMovement.tenant_id == tenant_id,
+        IntegrityMovement.product_uuid.isnot(None))
+    if after:
+        q = q.where(IntegrityMovement.product_uuid > after.lower())
+    rows = s.execute(q.group_by(IntegrityMovement.product_uuid).having(qty != 0)
+                     .order_by(IntegrityMovement.product_uuid).limit(limit + 1)).all()
+    page = rows[:limit]
+    return {"products": [{"product_uuid": key, "qty": int(total)} for key, total in page],
+            "next_after": page[-1][0] if len(rows) > limit else None}

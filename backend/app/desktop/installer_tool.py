@@ -290,6 +290,11 @@ def _parser() -> argparse.ArgumentParser:
     k.add_argument("action", choices=["ensure", "rotate", "show"])
     k.add_argument("--home", required=True)
     k.add_argument("--hostname")
+    ca = sub.add_parser("validate-lan-ca")
+    ca.add_argument("--file", required=True)
+    security = sub.add_parser("secure-execution")
+    security.add_argument("--home", required=True)
+    security.add_argument("--policy-only", action="store_true")
     return p
 
 
@@ -299,7 +304,24 @@ def main(argv: list[str] | None = None) -> int:
     except SystemExit as exc:
         return 2 if exc.code else 0
     try:
-        if args.command == "detect":
+        if args.command == "secure-execution":
+            from app.desktop.windows_security import prepare_execution_dirs, protect_policy_files, UnsafePath
+            try:
+                quarantined = [] if args.policy_only else prepare_execution_dirs(args.home)
+                if args.policy_only:
+                    protect_policy_files(args.home)
+                print(json.dumps({"quarantined": quarantined, "protected": True}))
+            except (UnsafePath, OSError) as exc:
+                raise Refused(str(exc)) from None
+        elif args.command == "validate-lan-ca":
+            from cryptography import x509
+            from app.desktop.lan_cert import validate_local_ca, LanCertError
+            try:
+                cert = x509.load_pem_x509_certificate(Path(args.file).read_bytes())
+                print(json.dumps({"sha256": validate_local_ca(cert)}))
+            except (OSError, ValueError, LanCertError) as exc:
+                raise Refused(str(exc)) from None
+        elif args.command == "detect":
             print(json.dumps(detect(args.home)))
         elif args.command == "configure":
             code = None

@@ -23,6 +23,7 @@ from app.core.deps import ClientContext, get_tenant, require_permission
 from app.core.purchase_bills import lines_total, pick_total, refresh_bill, require_supplier
 from app.core.tenancy import TenantScope
 from app.database import get_db
+from app.core.edit_tokens import require_match, token
 from app.models.business import Product, ProductBatch, Purchase, PurchaseBill, PurchaseReturn
 from app.models.platform import Client
 from app.core import branch_stock as bs
@@ -56,6 +57,11 @@ def edit_purchase_bill(
             raise HTTPException(status_code=404, detail="Purchase bill not found.")
         for row in rows:
             assert_branch_access(db, ctx, row.branch_id)
+        expected = data.get("edit_tokens") or {}
+        if not isinstance(expected, dict):
+            raise HTTPException(428, "Reload this purchase bill before editing.")
+        for row in rows:
+            require_match(expected.get(str(row.id)), token(row))
         default_branch = ensure_default_branch(db, t.client_id).id
         if len({row.branch_id or default_branch for row in rows}) != 1:
             raise HTTPException(400, "Purchase lines must belong to the same branch.")

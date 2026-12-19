@@ -224,6 +224,15 @@ def conflicts_ack(conflict_id: int, user=Depends(require_owner), db: Session = D
     return out
 
 
+@router.get('/conflicts/{conflict_id}/document')
+def conflict_document(conflict_id: int, user=Depends(require_owner), db: Session = Depends(get_db)):
+    from app.sync import ops
+    try:
+        return ops.review_document(db, conflict_id, user.client_id)
+    except ops.OpsError as exc:
+        _err(exc, 404)
+
+
 @router.get("/failed")
 def failed_list(user=Depends(require_owner), db: Session = Depends(get_db)):
     from app.sync import ops

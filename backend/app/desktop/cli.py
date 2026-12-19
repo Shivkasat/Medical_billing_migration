@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import argparse
 import getpass
+import json
 import logging
 import os
 import sys
@@ -54,7 +55,7 @@ def _build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="python -m app.desktop", description="Medverse desktop database lifecycle")
     p.add_argument("--pg-bin", help="folder with the PostgreSQL 16 programs (default: env MEDVERSE_PG_BIN)")
     sub = p.add_subparsers(dest="command", required=True)
-    for name in ("up", "init", "start", "stop", "restart", "status", "migrate", "list-backups", "retention", "dbs", "db-url", "acl-show"):
+    for name in ("up", "init", "start", "stop", "restart", "status", "migrate", "list-backups", "retention", "dbs", "db-url", "acl-show", "space-plan"):
         sub.add_parser(name)
     b = sub.add_parser("backup")
     b.add_argument("--reason", default="manual", choices=["manual", "scheduled"])
@@ -88,6 +89,20 @@ def _current_user() -> str:
 def run(args) -> int:
     m, paths = _bootstrap(args)
     cmd = args.command
+    if cmd == "space-plan":
+        physical = 0
+        def unreadable(error):
+            raise BackupError('Managed storage could not be fully inspected; update capacity is unknown.') from error
+        for directory, names, files in os.walk(m.s.paths.data, followlinks=False, onerror=unreadable):
+            for name in (*names, *files):
+                path = Path(directory) / name
+                info = path.lstat()
+                if path.is_symlink() or getattr(info, "st_file_attributes", 0) & 0x400:
+                    raise BackupError("Custom linked/tablespace storage requires a manual capacity review before updating.")
+                if path.is_file():
+                    physical += info.st_size
+        _say(json.dumps({"data_dir": str(m.s.paths.data), "backup_dir": str(paths.backups), "data_bytes": physical}))
+        return 0
     backups = BackupService(m)
 
     if cmd == "up":

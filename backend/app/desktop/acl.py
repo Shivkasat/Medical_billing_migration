@@ -2,16 +2,17 @@
 Folder permissions for a desktop install (local-first step S2b, TEST_MATRIX X-5).
 
 The config folder holds secret.key, db.key and pg_admin.key; the backups folder holds a full copy of the shop's data.
-On Windows only SYSTEM, Administrators and the service account may read them. Python cannot set a Windows ACL portably,
-so this calls icacls.exe with fixed arguments (no shell, no user text in the command).
+On Windows only SYSTEM, Administrators and the service account may read them. Native handle-based ACL replacement removes
+explicit unsafe entries as well as inheritance, and rejects reparse points/untrusted owners. Injected command runners
+retain the icacls argument contract for unit tests; production uses windows_security.
 
     SYSTEM          S-1-5-18        full control
     Administrators  S-1-5-32-544    full control
     service account (optional)      modify, e.g. "NT SERVICE\\Medverse" -- a virtual account only resolves AFTER the service
                                     exists, so the installer calls this again after installing the service.
 Inheritance from the parent folder is switched off, so "Users" and "Authenticated Users" lose access.
-WINDOWS: written but NOT RUN in the assistant's sandbox (see PROGRESS.md, PENDING MANUAL TESTS). On Linux/macOS it only
-sets mode 0700 (so the same CLI works in development).
+Native handle/ACL/junction behavior is tested on disposable Windows fixtures. A clean elevated installer drill remains
+a release check. On Linux/macOS this sets mode 0700.
 """
 from __future__ import annotations
 
@@ -50,6 +51,13 @@ def restrict_dir(path: Path, *, service_account: str | None = None, extra_accoun
         os.chmod(path, 0o700)
         return ["chmod 0700", str(path)]
     argv = icacls_arguments(path, service_account, extra_accounts)
+    if run is None:
+        from app.desktop.windows_security import protect_private_tree, UnsafePath
+        try:
+            protect_private_tree(path, ([service_account] if service_account else []) + list(extra_accounts))
+        except (UnsafePath, OSError) as exc:
+            raise AclError(str(exc)) from None
+        return ["Windows ACL replaced", str(path)]
     proc = (run or subprocess.run)(argv, capture_output=True, text=True, timeout=60,
                                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     if proc.returncode != 0:

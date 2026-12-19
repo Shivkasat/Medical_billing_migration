@@ -33,6 +33,7 @@ def _hours(raw: str | None) -> float:
 
 
 def build_manager(*, settings, session_factory, environ=None) -> LicenceManager:
+    from app.licensing.state_guard import DatabaseStateGuard
     env = os.environ if environ is None else environ
     paths = runtime.resolve_paths(env)
     keys = resolve_keys(env, debug=settings.debug)
@@ -43,7 +44,7 @@ def build_manager(*, settings, session_factory, environ=None) -> LicenceManager:
             localshop.apply_licence(db, payload)
 
     return LicenceManager(
-        store=LicenceStore(paths.license, mac_key_from_secret(settings.secret_key)),
+        store=LicenceStore(paths.license, mac_key_from_secret(settings.secret_key), guard=DatabaseStateGuard(session_factory)),
         keys=keys,
         transport_factory=lambda: HttpTransport(url, user_agent=f"Medverse-Desktop/{app_version()}"),
         clock=lambda: datetime.now(timezone.utc),

@@ -5,6 +5,7 @@ import { r2 } from "./format";
 // ["sales"], ["customers"], ["drafts"], ["billing", "invoice-no"].
 
 export interface SaleRow {
+  edit_token?: string;
   id: number;
   invoice_no: string;
   sale_date: string | null;

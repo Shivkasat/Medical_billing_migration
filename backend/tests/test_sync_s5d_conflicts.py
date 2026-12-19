@@ -339,7 +339,7 @@ def test_an_old_server_that_only_lists_version_1_still_gets_working_events_from_
 def test_an_unknown_newer_version_is_parked_visibly_not_dropped_and_applies_after_an_upgrade(tmp_path, pgx):
     from sync_server.config import Limits
     from app.sync import apply as apply_mod
-    r = ServerRig(tmp_path, pg=pgx, limits=Limits(schema_versions=(1, 2, 3)))
+    r = ServerRig(tmp_path, pg=pgx, limits=Limits(schema_versions=(1, 2, 3, 4)))
     try:
         a, b = Desk(r, "A", tmp_path, pg=pgx), Desk(r, "B", tmp_path, pg=pgx)
         sync_both(a, b)
@@ -348,12 +348,12 @@ def test_an_unknown_newer_version_is_parked_visibly_not_dropped_and_applies_afte
             from app.sync import capture
             from app.models.branch import Branch
         row = {"sync_uuid": str(u), "name": "FromTheFuture", "selling_price": "5.00", "purchase_price": "2.00"}
-        craft(a, "product.upserted", "product", u, {"row": row, "v": 3, "new_future_field": {"x": 1}}, version=3)
+        craft(a, "product.upserted", "product", u, {"row": row, "v": 4, "new_future_field": {"x": 1}}, version=4)
         sync_both(b)
         assert b.product("FromTheFuture") is None                                  # not applied
         with b.sf() as db:
             inbox = db.query(SyncInbox).filter(SyncInbox.event_type == "product.upserted").all()
-            assert [i.status for i in inbox][-1] == "wait_upgrade" and "version 3" in (inbox[-1].error or "")
+            assert [i.status for i in inbox][-1] == "wait_upgrade" and "version 4" in (inbox[-1].error or "")
             from app.sync.status import status
             st = status(db)
             assert st["inbox_waiting_upgrade"] == 1
@@ -361,7 +361,7 @@ def test_an_unknown_newer_version_is_parked_visibly_not_dropped_and_applies_afte
         with b.sf() as db:
             assert db.query(SyncInbox).filter_by(status="wait_upgrade").count() == 1
         monkey = apply_mod.KNOWN_VERSIONS
-        apply_mod.KNOWN_VERSIONS = {1, 2, 3}                                       # "the app was upgraded"
+        apply_mod.KNOWN_VERSIONS = {1, 2, 3, 4}                                    # "the app was upgraded"
         try:
             with b.sf() as db:
                 cid = b.cid
@@ -381,7 +381,7 @@ def test_the_server_announces_the_supported_versions_and_the_agent_stores_them(r
     from app.sync import capture
     with a.sf() as db:
         lim = json.loads(capture.get_state(db, "server_limits"))
-    assert lim["schema_versions"] == [1, 2]
+    assert lim["schema_versions"] == [1, 2, 3]
 
 
 def test_a_shop_setting_change_travels_and_the_older_timestamp_loses_with_a_record(rig):

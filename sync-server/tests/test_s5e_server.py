@@ -191,6 +191,40 @@ def test_integrity_routes_never_write(env):
     assert before == after
 
 
+def test_integrity_projection_catches_up_once_without_rescanning_pages(env):
+    from sqlalchemy import event as sql_event
+    from sync_server.models import IntegrityCursor
+
+    a = env.device(T)
+    events = [master(a, "product")[0] for _ in range(5)]
+    assert a.push(events).status_code == 200
+    scans = []
+
+    def observe(conn, cursor, statement, parameters, context, executemany):
+        text = statement.lower()
+        if "from events" in text and "order by" in text:
+            scans.append(statement)
+
+    sql_event.listen(env.engine, "before_cursor_execute", observe)
+    try:
+        path = "/v1/integrity/entities"
+        first = env.client.get(path, params={"entity_type": "product", "limit": 2}, headers=a.headers)
+        assert first.status_code == 200, first.text
+        assert len(scans) == 1
+        second = env.client.get(path, params={"entity_type": "product", "limit": 2, "after": first.json()["next_after"]}, headers=a.headers)
+        assert second.status_code == 200, second.text
+        assert len(scans) == 1, "subsequent pages read the index, not the event history"
+        assert a.push([master(a, "product")[0]]).status_code == 200
+        last = env.client.get(path, params={"entity_type": "product"}, headers=a.headers)
+        assert len(last.json()["uuids"]) == 6
+        assert len(scans) == 2
+        with env.engine.connect() as conn:
+            assert conn.execute(select(IntegrityCursor.seq).where(IntegrityCursor.tenant_id == T)).scalar_one() == 6
+            assert conn.execute(select(func.count()).select_from(Event).where(Event.tenant_id == T)).scalar_one() == 6
+    finally:
+        sql_event.remove(env.engine, "before_cursor_execute", observe)
+
+
 def test_integrity_is_rate_limited_like_a_push(make_env):
     from sync_server.config import Limits
     env = make_env(Limits(rate_device_per_min=100, rate_tenant_per_min=0))

@@ -15,6 +15,7 @@ export interface SyncStatus {
   inbox_waiting_upgrade: number;
   inbox_failed: number;
   conflicts_open: number;
+  document_conflicts_pending?: number;
   onboarding_state: string | null;
   onboarding_role: string | null;
   merge: { id: number; state: string; approved_by: string | null; held_events: number } | null;

@@ -12,11 +12,12 @@ import json
 import re
 import shutil
 import time
+import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
 
-from . import net, state
+from . import net, state, disk_budget
 from . import verify as V
 from .authenticode import AuthenticodeError
 
@@ -222,8 +223,25 @@ class Updater:
         if not app.is_dir():
             raise UpdateAbort("failed_no_change", "no_app_dir", "The program folder was not found. Nothing was changed.")
         size = _tree_size(app)
-        if self.p.disk_free(self.cfg.updates) < size * self.cfg.min_free_factor:
-            raise UpdateAbort("failed_no_change", "disk_full", "Not enough free disk space to keep the old program for a roll back.")
+        try:
+            plan = self.p.backup.capacity_plan()
+            # The manifest describes compressed installer bytes, not expanded
+            # program bytes. Reserve conservative expansion/recovery headroom.
+            # These are estimates; runtime backup verification/rollback remain mandatory.
+            installer_size = int((self.found or {}).get("installer", {}).get("size") or 0)
+            expanded = max(size * 2, installer_size * 8)
+            data = max(int(plan["data_bytes"]), disk_budget.MIN_RESERVE)
+            disk_budget.check([
+                (self.cfg.updates, size * self.cfg.min_free_factor),
+                (app.parent, expanded * 2),
+                (Path(tempfile.gettempdir()), expanded * 2 + installer_size),
+                (Path(plan["data_dir"]), data * 2),
+                (Path(plan["backup_dir"]), data * 2),
+            ], self.p.disk_free)
+        except (OSError, ValueError) as exc:
+            raise UpdateAbort("failed_no_change", "disk_full", str(exc)) from None
+        except Exception:
+            raise UpdateAbort("failed_no_change", "capacity_unknown", "Storage capacity could not be verified. Nothing was stopped or changed. Use the full installer or ask support.") from None
         try:
             self.p.service.stop()
             backup = self.p.backup.create()

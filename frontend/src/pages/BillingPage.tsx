@@ -120,6 +120,7 @@ export default function BillingPage() {
   const [draftsOpen, setDraftsOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [editId, setEditId] = useState<number | null>(null);   // History -> Sales -> Edit: this same screen, filled with the saved bill
+  const [editToken, setEditToken] = useState<string | null>(null);
   const [editInvoice, setEditInvoice] = useState("");
   const [draftToken, setDraftToken] = useState<string>(() => generateEventId());
   const [scannerModalOpen, setScannerModalOpen] = useState(false);
@@ -384,6 +385,7 @@ export default function BillingPage() {
       resetBill();
       setEditId(id);
       setEditInvoice(d.sale.invoice_no);
+      setEditToken(d.sale.edit_token ?? null);
       setItems(
         d.items.filter((it) => it.product_id).map((it): BillItem => ({
           product_id: it.product_id as number, name: it.product_name, imei: it.imei || "", barcode: it.barcode || "",
@@ -427,6 +429,7 @@ export default function BillingPage() {
     setBusy(true);
     try {
       const d = await api.put<{ invoice_no: string }>(`/api/sales/${editId}`, {
+        edit_token: editToken,
         customer_name: custName.trim(), customer_phone: custPhone.trim(), doctor_name: docName.trim(), doctor_reg_no: docReg.trim(),
         discount_type: discountType, discount_value: dv, gst_percent: gstPct, payment_mode: payMode, payment_splits, is_due: payMode === "Due",
         items: items.map((i) => ({ product_id: i.product_id, quantity: i.qty })),

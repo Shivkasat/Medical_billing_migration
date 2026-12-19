@@ -1,4 +1,4 @@
-"""Active sessions / devices of a LAN Server (S4a, item 5). Only in DEPLOY_MODE=lan_server; every function is a no-op elsewhere.
+"""Revocable client sessions in cloud and LAN-server modes; single-PC mode remains unchanged.
 
 The signed cookie stays exactly as before (portal, user, last_active, login_at) and gets ONE extra key, `sid`: a random 128-bit id that points at a
 row in `device_sessions`. A session whose row is missing or revoked is dead even though its cookie signature is valid, so the owner can end one
@@ -24,7 +24,7 @@ KEEP_REVOKED_DAYS = 7
 
 
 def enabled() -> bool:
-    return settings.deploy_mode == runtime.LAN_SERVER
+    return settings.deploy_mode in (runtime.LAN_SERVER, runtime.CLOUD)
 
 
 def _now() -> datetime:
@@ -58,7 +58,7 @@ def _prune(db: Session, client_id: int) -> None:
         synchronize_session=False)
 
 
-def is_live(db: Session, session, client_id: int, user_id: int) -> bool:
+def is_live(db: Session, session, client_id: int, user_id: int, tasks=None) -> bool:
     """False when this request's session was revoked or never registered. Refreshes last_seen at most once a minute."""
     if not enabled():
         return True
@@ -69,9 +69,27 @@ def is_live(db: Session, session, client_id: int, user_id: int) -> bool:
     now = _now()
     last = row.last_seen_at if row.last_seen_at.tzinfo else row.last_seen_at.replace(tzinfo=timezone.utc)
     if (now - last).total_seconds() >= TOUCH_EVERY_SECONDS:
-        row.last_seen_at = now
-        db.commit()
+        if tasks is not None:
+            tasks.add_task(touch, row.id)
     return True
+
+
+def touch(sid: str) -> None:
+    """Refresh presence after the request; never commit its business transaction."""
+    from app.database import SessionLocal
+    try:
+        with SessionLocal() as db:
+            now = _now()
+            db.query(DeviceSession).filter(
+                DeviceSession.id == sid, DeviceSession.revoked_at.is_(None),
+                DeviceSession.last_seen_at < now - timedelta(seconds=TOUCH_EVERY_SECONDS),
+            ).update({"last_seen_at": now}, synchronize_session=False)
+            db.commit()
+    except Exception:
+        # Presence is advisory; a failed refresh must not change authentication
+        # state or turn an already committed bill into an apparent failure.
+        import logging
+        logging.getLogger(__name__).warning("Could not refresh device-session presence")
 
 
 def end_current(db: Session, session, reason: str = "logout") -> None:

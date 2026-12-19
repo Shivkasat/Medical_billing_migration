@@ -32,6 +32,7 @@ def status(db: Session, *, mode: str = "sync", agent_running: bool = False) -> d
         "onboarding_state": capture.get_state(db, "onboarding_state"), "onboarding_role": capture.get_state(db, "onboarding_role"),
         "merge": _merge_block(db), "recovery": {"needed": capture.get_state(db, "recovery_needed"), "server_own_events": capture.get_state(db, "server_own_events")},
         "conflicts_open": db.execute(select(func.count()).select_from(SyncConflict).where(SyncConflict.resolved_at.is_(None))).scalar_one(),
+        "document_conflicts_pending": db.execute(select(func.count()).select_from(SyncInbox).where(SyncInbox.status == 'conflict', SyncInbox.event_type.in_(('sale.corrected', 'purchase.corrected')))).scalar_one(),
         "conflicts_by_resolution": {r or "none": n for r, n in db.execute(select(SyncConflict.resolution, func.count()).group_by(SyncConflict.resolution)).all()},
         "inbox_stuck": [{"event_type": r[0], "event_uuid": str(r[1]), "status": r[2], "reason": r[3]} for r in db.execute(
             select(SyncInbox.event_type, SyncInbox.event_uuid, SyncInbox.status, SyncInbox.error).where(SyncInbox.status.in_(("failed", "wait_upgrade", "merge_hold"))).order_by(SyncInbox.id).limit(10)).all()],

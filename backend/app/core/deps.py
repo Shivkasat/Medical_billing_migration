@@ -16,7 +16,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import datetime, timezone
 
-from fastapi import Depends, HTTPException, Request
+from fastapi import BackgroundTasks, Depends, HTTPException, Request
 from sqlalchemy.orm import Session
 
 from app.config import settings
@@ -68,7 +68,7 @@ class ClientContext:
 
 
 def require_client(
-    request: Request, session: SessionData = Depends(get_session), db: Session = Depends(get_db)
+    request: Request, session: SessionData = Depends(get_session), db: Session = Depends(get_db), background_tasks: BackgroundTasks = None
 ) -> ClientContext:
     """
     Protects every Client Portal endpoint (Owner/Manager/Cashier/Worker). Same order of checks as the
@@ -99,8 +99,8 @@ def require_client(
             auth.end_session(session)
             raise HTTPException(status_code=403, detail=DENIED)
 
-    # LAN Server (S4a): a session the owner ended (or that was never registered) is dead even with a valid signature. No-op in cloud / single.
-    if not device_sessions.is_live(db, session, client.id, user.id):
+    # Cloud/LAN client sessions require a live server-side row, even with a valid cookie signature.
+    if not device_sessions.is_live(db, session, client.id, user.id, tasks=background_tasks):
         auth.end_session(session)
         raise HTTPException(status_code=403, detail=DENIED)
 

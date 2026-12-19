@@ -217,6 +217,13 @@ def trust_ca(url: str, typed_fingerprint: str, base: Path, *, fetch=fetch_ca, ru
     if not fingerprint_matches(full, typed_fingerprint):
         return Probe(False, "fingerprint_mismatch", f"The characters you typed do not match this server's certificate (it starts {full[:4]}...). "
                                                       "Do not continue unless you are sure this is your own server PC.")
+    from app.desktop.lan_cert import validate_local_ca, LanCertError
+    try:
+        actual = validate_local_ca(x509.load_pem_x509_certificate(pem))
+        if actual.lower() != full.lower():
+            raise LanCertError("CA fingerprint changed")
+    except (ValueError, LanCertError):
+        return Probe(False, "invalid_ca", "This CA does not have the required local-network constraints. Nothing was trusted.")
     p = ca_path(base)
     p.parent.mkdir(parents=True, exist_ok=True)
     p.write_bytes(pem)

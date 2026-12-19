@@ -7,10 +7,13 @@ import { networkErrorMessage, writeBlockedMessage, blocksWrites, type Conn } fro
 export const COVERED_PATTERNS: RegExp[] = [
   /^\/api\/sales$/, /^\/api\/sales\/\d+\/refund$/, /^\/api\/sales\/\d+\/payments$/,
   /^\/api\/purchases$/, /^\/api\/purchases\/bulk$/, /^\/api\/purchase-returns$/, /^\/api\/expenses$/,
+  /^\/api\/stock-transfers$/,
 ];
+export const COVERED_PUT_PATTERNS: RegExp[] = [/^\/api\/sales\/\d+$/, /^\/api\/purchases\/bill$/];
 
 export function isCovered(method: string, path: string): boolean {
-  return method === "POST" && COVERED_PATTERNS.some((p) => p.test(path.split("?")[0]));
+  const patterns = method === "POST" ? COVERED_PATTERNS : method === "PUT" ? COVERED_PUT_PATTERNS : [];
+  return patterns.some((p) => p.test(path.split("?")[0]));
 }
 
 /** 53-bit string hash (cyrb53): a stable name for "this exact request", not a security feature. */
@@ -31,23 +34,58 @@ export class KeyStore {
   private pending = new Map<string, { key: string; at: number }>();
   private gen: () => string;
   private ttlMs: number;
-  constructor(gen: () => string, ttlMs = 10 * 60 * 1000) {
+  private storage?: Pick<Storage, "getItem" | "setItem">;
+  private storageKey: string;
+  private reviewExpired?: () => boolean;
+  constructor(gen: () => string, ttlMs = 10 * 60 * 1000, storage?: Pick<Storage, "getItem" | "setItem">, storageKey = "medverse.pending-writes", reviewExpired?: () => boolean) {
     this.gen = gen;
     this.ttlMs = ttlMs;
+    this.storage = storage;
+    this.storageKey = storageKey;
+    this.reviewExpired = reviewExpired;
+    const raw = storage?.getItem(storageKey);
+    if (raw) {
+      try {
+        if (raw.length > 100000) throw new Error("too large");
+        const rows: unknown = JSON.parse(raw);
+        if (!Array.isArray(rows) || rows.length > 200) throw new Error("invalid list");
+        for (const row of rows) {
+          if (!Array.isArray(row) || typeof row[0] !== "string" || !/^[a-f0-9]+$/.test(row[0]) || !row[1]
+              || typeof row[1].key !== "string" || !/^[A-Za-z0-9._:-]{8,128}$/.test(row[1].key) || !Number.isFinite(row[1].at)) throw new Error("invalid entry");
+          this.pending.set(row[0], row[1]);
+        }
+      } catch { throw new LanWriteError("unknown_outcome", "Pending request history could not be read. Check History before starting a new bill."); }
+    }
+  }
+
+  private persist(): void {
+    this.storage?.setItem(this.storageKey, JSON.stringify([...this.pending]));
   }
 
   /** The key for this request: the key of an earlier try whose outcome is still unknown, else a fresh one. */
   begin(fp: string, now: number): string {
     const p = this.pending.get(fp);
-    if (p && now - p.at < this.ttlMs) return p.key;
+    if (p) {
+      if (now - p.at >= this.ttlMs) {
+        if (this.reviewExpired?.()) {
+          this.settle(fp);
+          throw new LanWriteError("unknown_outcome", "Previous save reviewed. Press Save again to start a new bill.");
+        }
+        throw new LanWriteError("unknown_outcome", "An earlier request is too old to retry safely. Check History before starting a new bill.");
+      }
+      return p.key;
+    }
+    if (this.pending.size >= 200) throw new LanWriteError("unknown_outcome", "Too many requests have uncertain results. Check History before continuing.");
     const key = this.gen();
     this.pending.set(fp, { key, at: now });
+    this.persist();
     return key;
   }
 
   /** A definitive answer arrived (success or a normal refusal): the key is spent. */
   settle(fp: string): void {
     this.pending.delete(fp);
+    try { this.persist(); } catch { /* Never turn a confirmed save into an apparent failure. */ }
   }
 
   has(fp: string): boolean {
@@ -115,7 +153,7 @@ export async function runWrite<T>(d: WriteDeps<T>): Promise<T> {
           attempt--; // waiting for a busy server is not a lost connection: it does not use up the drop retries
           continue;
         }
-        if (covered && status !== 409) d.store.settle(fp);
+        if (covered && status !== 409 && status !== 401 && status !== 403 && code !== "key_mismatch") d.store.settle(fp);
         throw e;
       }
       d.reportFailure();

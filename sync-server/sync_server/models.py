@@ -22,6 +22,29 @@ class Base(DeclarativeBase):
     pass
 
 
+class IntegrityCursor(Base):
+    __tablename__ = "integrity_cursors"
+    tenant_id: Mapped[str] = mapped_column(String(20), ForeignKey("tenants.tenant_id", ondelete="CASCADE"), primary_key=True)
+    seq: Mapped[int] = mapped_column(BigInteger, nullable=False)
+
+
+class IntegrityEntity(Base):
+    __tablename__ = "integrity_entities"
+    tenant_id: Mapped[str] = mapped_column(String(20), ForeignKey("tenants.tenant_id", ondelete="CASCADE"), primary_key=True)
+    entity_type: Mapped[str] = mapped_column(String(40), primary_key=True)
+    entity_uuid: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True)
+    active: Mapped[bool] = mapped_column(Boolean, nullable=False)
+
+
+class IntegrityMovement(Base):
+    __tablename__ = "integrity_movements"
+    __table_args__ = (Index("ix_integrity_product", "tenant_id", "product_uuid"),)
+    tenant_id: Mapped[str] = mapped_column(String(20), ForeignKey("tenants.tenant_id", ondelete="CASCADE"), primary_key=True)
+    movement_uuid: Mapped[str] = mapped_column(String(64), primary_key=True)
+    product_uuid: Mapped[str | None] = mapped_column(String(64))
+    qty: Mapped[int] = mapped_column(BigInteger, nullable=False)
+
+
 class Tenant(Base):
     __tablename__ = "tenants"
     __table_args__ = (CheckConstraint("status in ('active','suspended')", name="ck_tenants_status"),)

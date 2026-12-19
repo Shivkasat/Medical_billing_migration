@@ -57,6 +57,7 @@ from app.core.branches import Scope, active_branch, branch_scope, ensure_default
 from app.core import branch_stock as bs
 from app.models.branch import Branch
 from app.core.body import lenient_json
+from app.core.edit_tokens import token as edit_token
 from app.core.financial_input import nonnegative
 from app.core.deps import ClientContext, get_tenant, require_client, require_permission
 from app.core.purchase_bills import create_bill, lines_total, parse_payment, pick_total, require_supplier
@@ -100,6 +101,7 @@ def _purch(r: Purchase) -> dict:
         "mrp": r.mrp,
         "supplier_invoice_no": r.supplier_invoice_no,
         "bill_id": r.bill_id,
+        "edit_token": edit_token(r),
     }
 
 

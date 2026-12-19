@@ -137,7 +137,8 @@ def test_purchase_return_sale_edit_purchase_edit_and_product_edit(client, db, ma
     sale = _sell(client, p, 4)
     sid = sale["sale_id"]
     item = db.query(Sale).filter_by(id=sid).one().items[0]
-    r = client.put(f"/api/sales/{sid}", json={"items": [{"id": item.id, "product_id": p.id, "quantity": 6}]})
+    edit_token = client.get(f"/api/sales/{sid}").json()['sale']['edit_token']
+    r = client.put(f"/api/sales/{sid}", json={"edit_token": edit_token, "items": [{"id": item.id, "product_id": p.id, "quantity": 6}]})
     assert r.status_code == 200, r.text
     _check(db, c, "sale edit")
     assert any(m.source_type == "sale_edit" for m in db.query(M).all())

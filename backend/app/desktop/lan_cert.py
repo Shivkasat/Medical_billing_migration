@@ -40,6 +40,41 @@ class LanCertError(RuntimeError):
     pass
 
 
+def validate_local_ca(cert: x509.Certificate) -> str:
+    """Validate the generated CA contract before adding it to a trust store."""
+    try:
+        cn = cert.subject.get_attributes_for_oid(NameOID.COMMON_NAME)
+        org = cert.subject.get_attributes_for_oid(NameOID.ORGANIZATION_NAME)
+        if (len(cn) != 1 or not cn[0].value.startswith("Medverse LAN CA ")
+                or len(org) != 1 or org[0].value != "Medverse" or cert.issuer != cert.subject):
+            raise ValueError("Unexpected LAN CA identity")
+        basic = cert.extensions.get_extension_for_class(x509.BasicConstraints)
+        if not basic.critical or not basic.value.ca or basic.value.path_length != 0:
+            raise ValueError("LAN CA must have a critical path length of zero")
+        usage = cert.extensions.get_extension_for_class(x509.KeyUsage)
+        if not usage.critical or not usage.value.key_cert_sign or not usage.value.crl_sign:
+            raise ValueError("Unexpected LAN CA key usage")
+        constraints = cert.extensions.get_extension_for_class(x509.NameConstraints)
+        if not constraints.critical or constraints.value.excluded_subtrees:
+            raise ValueError("Unexpected LAN CA name constraints")
+        names = constraints.value.permitted_subtrees or []
+        dns = [n.value.lower() for n in names if isinstance(n, x509.DNSName)]
+        ips = [str(n.value) for n in names if isinstance(n, x509.IPAddress)]
+        hosts = [n for n in dns if n != "localhost" and "." not in n]
+        if (len(hosts) != 1 or not hosts[0] or any(c not in "abcdefghijklmnopqrstuvwxyz0123456789-" for c in hosts[0])
+                or len(dns) != 3 or set(dns) != {hosts[0], hosts[0] + ".local", "localhost"}
+                or len(ips) != len(PRIVATE_NETS) or set(ips) != set(PRIVATE_NETS)
+                or len(names) != len(dns) + len(ips)):
+            raise ValueError("LAN CA permitted names or IP ranges do not match the installation contract")
+        now = datetime.now(timezone.utc)
+        if not cert.not_valid_before_utc <= now < cert.not_valid_after_utc:
+            raise ValueError("LAN CA is not currently valid")
+        cert.verify_directly_issued_by(cert)
+        return cert.fingerprint(hashes.SHA256()).hex()
+    except Exception as exc:
+        raise LanCertError(f"LAN CA validation failed: {exc}") from None
+
+
 @dataclass
 class TlsPaths:
     dir: Path

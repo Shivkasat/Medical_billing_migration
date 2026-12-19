@@ -141,6 +141,8 @@ class FakeService:
 
 class FakeBackup:
     def __init__(self, w): self.w = w
+    def capacity_plan(self):
+        return {"data_dir": str(self.w.home / "data"), "backup_dir": str(self.w.home / "backups"), "data_bytes": 1024}
     def create(self):
         self.w.calls.append("backup.create")
         if self.w.backup_fails:

@@ -62,6 +62,7 @@ switch ($Action) {
         $tmpl = Join-Path $AppDir 'tools\medverse-service-installed.xml.template'
         $pg   = Join-Path $AppDir 'pgsql\bin'
         foreach ($f in @($exe, $wsw, $tmpl, (Join-Path $pg 'initdb.exe'))) { if (-not (Test-Path $f)) { Fail "Missing file: $f" } }
+        Run $exe @('tool', 'secure-execution', '--home', $ServiceHome)
         $svcDir = Join-Path $ServiceHome 'service'
         New-Item -ItemType Directory -Force -Path $svcDir, (Join-Path $ServiceHome 'logs\winsw') | Out-Null
         $wrapper = Join-Path $svcDir ($ServiceName + '.exe')

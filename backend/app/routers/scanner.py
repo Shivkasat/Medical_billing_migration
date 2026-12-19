@@ -1,6 +1,7 @@
 """Mobile QR & Barcode Scanner API router + WebSocket endpoint."""
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 from datetime import datetime, timezone
@@ -786,13 +787,36 @@ def _origin_allowed(ws: WebSocket) -> bool:
 
 
 @router.websocket("/ws/scanner/{session_id}")
-async def scanner_websocket(ws: WebSocket, session_id: str, role: str = "desktop", token: str = ""):
+async def scanner_websocket(ws: WebSocket, session_id: str, role: str = "desktop"):
     if not _origin_allowed(ws):
         await ws.close(code=1008)
         return
     if role not in ("desktop", "mobile"):
         await ws.close(code=1008)
         return
+
+    accepted = False
+    token = ""
+    if role == "mobile":
+        # Credentials travel in the encrypted first frame, never in access-log URLs.
+        if "token" in ws.query_params:
+            await ws.close(code=4401)
+            return
+        await ws.accept()
+        accepted = True
+        try:
+            frame = await asyncio.wait_for(ws.receive_text(), timeout=5)
+            if len(frame) > 4096:
+                raise ValueError("oversized authentication frame")
+            message = json.loads(frame)
+            if not isinstance(message, dict) or message.get("type") != "authenticate":
+                raise ValueError("authentication required")
+            token = message.get("token")
+            if not isinstance(token, str) or not token or len(token) > 2048:
+                raise ValueError("authentication required")
+        except (asyncio.TimeoutError, ValueError, WebSocketDisconnect):
+            await ws.close(code=4401)
+            return
 
     db = SessionLocal()
     try:
@@ -830,7 +854,8 @@ async def scanner_websocket(ws: WebSocket, session_id: str, role: str = "desktop
     finally:
         db.close()
 
-    await ws.accept()
+    if not accepted:
+        await ws.accept()
     await broker.register(session_id, role, ws)
     try:
         await ws.send_text(json.dumps({"type": "ws.ready", "session_id": session_id, "role": role}))

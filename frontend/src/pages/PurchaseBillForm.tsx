@@ -61,6 +61,7 @@ interface Line {
 
 /** A saved purchase row as GET /api/purchases returns it (History -> Purchases -> Edit refills the grid from these). */
 export interface PurchaseRow {
+  edit_token?: string;
   id: number;
   product_id: number | null;
   product_name: string | null;
@@ -376,7 +377,7 @@ export default function PurchaseBillForm({
     setSaving(true);
     try {
       const res = await send<{ message?: string; new_products?: number }>(edit ? "/api/purchases/bill" : "/api/purchases/bulk", {
-        ...(edit ? { ids: edit.ids } : {}),
+        ...(edit ? { ids: edit.ids, edit_tokens: Object.fromEntries(edit.rows.map((row) => [String(row.id), row.edit_token])) } : {}),
         supplier_id: supplierId || null,
         date: date || todayStr(),
         invoice_no: inv,

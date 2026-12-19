@@ -29,7 +29,7 @@ from app.models.sync import InventoryMovement as M, SYNC_TABLES, SyncConflict, S
 from app.sync import capture
 from app.sync import schema as S
 
-KNOWN_VERSIONS = {1, 2}              # event schema versions this build understands (D15.10); a newer one is parked as `wait_upgrade`, never dropped
+KNOWN_VERSIONS = {1, 2, 3}           # newer unknown events remain parked, never dropped
 CLOCK_LIMIT_SECONDS = 24 * 3600      # |occurred_at - server received_at| beyond this = the sending clock is suspect (R3): flagged, and time alone never decides
 DOC_VOID_REASON = "deleted on another device"
 
@@ -116,8 +116,12 @@ class Applier:
         return row
 
     def conflict(self, entity_type: str, entity_uuid, field: str | None, local, remote, resolution: str) -> None:
-        self.db.add(SyncConflict(client_id=self.cid, entity_type=entity_type, entity_uuid=_u(entity_uuid), field=field, local_value=None if local is None else str(local)[:500],
-                                 remote_value=None if remote is None else str(remote)[:500], resolution=resolution))
+        record = SyncConflict(client_id=self.cid, entity_type=entity_type, entity_uuid=_u(entity_uuid), field=field, local_value=None if local is None else str(local)[:500],
+                              remote_value=None if remote is None else str(remote)[:500], resolution=resolution)
+        self.db.add(record)
+        if field == 'document' and getattr(self, 'current_event_uuid', None):
+            self.db.flush()
+            capture.set_state(self.db, f'doc_review:{self.cid}:{record.id}', str(self.current_event_uuid))
 
     # ───────────────────────── rows ─────────────────────────
     def values(self, table: str, d: dict, *, skip_fk: str | None = None) -> dict:
@@ -397,10 +401,44 @@ class Applier:
         gt = float(sale.grand_total or 0)
         sale.status = "paid" if (sale.amount_paid >= gt - 0.005) else ("partial" if sale.amount_paid > 0 else "due")
 
+    def document_matches(self, table, row, payload):
+        from app.sync.documents import digest, snapshot
+        current = digest(snapshot(self.db, table, row.sync_uuid, self.cid), table)
+        base = payload.get("base_document_hash")
+        incoming = payload.get("document_hash")
+        baseline = payload.get("base_document")
+        if not isinstance(base, str) or len(base) != 64 or not isinstance(baseline, dict) or base != digest(baseline, table) or incoming != digest(payload, table):
+            self.conflict(table, row.sync_uuid, "document", current, incoming, "document_baseline_required")
+            return False
+        # Resolve aliases into THIS database's UUID namespace. Independent shops'
+        # default branch/product identities may have been merged by business key.
+        def translated_row(table, data, skip_fk=None):
+            result = dict(data)
+            for col in S.columns_for(table, skip_fk=skip_fk):
+                target = S.fk_target(col)
+                key = S.uuid_key(col.name)
+                if target and result.get(key) is not None:
+                    related = self.need(target, result[key])
+                    result[key] = str(related.sync_uuid)
+            return result
+        if table == 'purchases':
+            translated = {'line': translated_row(table, baseline['line'])}
+        else:
+            header, children, ctable, fk = ("sale", "items", "sale_items", "sale_id") if table == "sales" else ("bill", "lines", "purchases", "bill_id")
+            translated = {header: translated_row(table, baseline[header]), children: [translated_row(ctable, child, fk) for child in baseline.get(children, [])]}
+        if digest(translated, table) != current:
+            self.conflict(table, row.sync_uuid, "document", current, incoming, "document_edit_conflict")
+            return False
+        return True
+
     def apply_sale(self, p: dict, occurred_at: datetime, created: bool) -> str:
         from app.models.business import Sale, SaleItem, SalePayment
         d = p["sale"]
         existing = self.get("sales", d["sync_uuid"])
+        if existing is None and not created:
+            raise Missing('sales', d['sync_uuid'])  # a correction cannot recreate a deleted/missing invoice
+        if existing is not None and not created and not self.document_matches("sales", existing, p):
+            return "conflict"
         if existing is not None and created:
             if p.get("snapshot"):
                 return "applied"                                         # a snapshot overlapping live history: the same document twice is expected
@@ -441,7 +479,12 @@ class Applier:
                 u = _u(d["sync_uuid"])
                 keep.add(u)
                 if u in have:
-                    for k, v in self.values(table, d, skip_fk=fk).items():
+                    values = self.values(table, d, skip_fk=fk)
+                    if table in ('sale_payments', 'purchase_payments') and not (table == 'sale_payments' and (have[u].note or '') == 'Split payment'):
+                        if any(not _same(getattr(have[u], k), v) for k, v in values.items()):
+                            self.conflict(table, u, None, 'Existing collection kept', 'Correction carried different payment data', 'payment_preserved')
+                        continue
+                    for k, v in values.items():
                         setattr(have[u], k, v)
                 else:
                     self._insert_row(table, d, skip_fk=fk, **{fk: parent.id})
@@ -491,6 +534,10 @@ class Applier:
         from app.models.business import PurchaseBill
         d = p["bill"]
         existing = self.get("purchase_bills", d["sync_uuid"])
+        if existing is None and not created:
+            raise Missing('purchase_bills', d['sync_uuid'])
+        if existing is not None and not created and not self.document_matches("purchase_bills", existing, p):
+            return "conflict"
         if existing is not None and created:
             if p.get("snapshot"):
                 return "applied"
@@ -569,6 +616,7 @@ class Applier:
     def apply(self, ev: dict) -> str:
         """-> applied | conflict (applied, with a conflict recorded). Raises Missing (retry later) or Bad (never)."""
         t, p = ev["event_type"], ev.get("payload") or {}
+        self.current_event_uuid = ev.get('event_uuid')
         occurred = datetime.fromisoformat(str(ev["occurred_at"]).replace("Z", "+00:00"))
         ver = max(int(ev.get("schema_version") or 1), int(p.get("v") or 1))
         if ver > max(KNOWN_VERSIONS):
@@ -598,6 +646,11 @@ class Applier:
             return self.apply_bill(p, occurred, True)
         if t == "purchase.corrected":
             if "line" in p:
+                existing = self.get('purchases', p['line']['sync_uuid'])
+                if existing is None:
+                    raise Missing('purchases', p['line']['sync_uuid'])
+                if existing is not None and not self.document_matches('purchases', existing, p):
+                    return 'conflict'
                 return self.apply_simple("purchases", p["line"], occurred, p.get("movements"), upsert=True)
             if p.get("deleted"):
                 return self.delete_doc("purchase_bills", p["sync_uuid"], occurred, p)
