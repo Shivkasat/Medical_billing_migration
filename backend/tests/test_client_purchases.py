@@ -363,12 +363,13 @@ def test_float_quantity_is_truncated_1to1(client, db, make_tenant):
     assert _purchases(db)[0].quantity == 2 and _prod(db, pid).stock_qty == 2
 
 
-def test_single_has_no_upper_bound_on_quantity_and_accepts_negative_cost_1to1(client, db, make_tenant):
+def test_single_rejects_negative_cost_without_stock_changes(client, db, make_tenant):
     c, _ = make_tenant()
     pid = _product(db, c.id, stock_qty=0)
     _login(client)
-    assert client.post("/api/purchases", json=_body(pid, quantity=5_000_000, purchase_cost=-3)).status_code == 200
-    assert _prod(db, pid).stock_qty == 5_000_000 and _purchases(db)[0].purchase_cost == -3.0
+    assert client.post("/api/purchases", json=_body(pid, quantity=5, purchase_cost=-3)).status_code == 400
+    assert _prod(db, pid).stock_qty == 0
+    _nothing_saved(db)
 
 
 def test_single_expiry_is_iso_only_and_a_bad_one_is_dropped_not_rejected_1to1(client, db, make_tenant):
@@ -392,15 +393,14 @@ def test_supplier_id_is_int_converted_and_junk_becomes_null(client, db, make_ten
     assert [p.supplier_id for p in _purchases(db)] == [sup, None, None]
 
 
-def test_supplier_id_of_another_shop_is_not_checked_1to1(client, db, make_tenant):
-    """Flask never compared supplier_id with the shop's own suppliers (same as products, K24)."""
+def test_supplier_id_of_another_shop_is_rejected(client, db, make_tenant):
     a, _ = make_tenant("Shop A", "ownerA")
     b, _ = make_tenant("Shop B", "ownerB")
-    foreign = _supplier(db, b.id, "B's supplier")
+    foreign = _supplier(db, b.id, "Other supplier")
     pid = _product(db, a.id)
     _login(client, "ownerA")
-    assert client.post("/api/purchases", json=_body(pid, supplier_id=foreign)).status_code == 200
-    assert _purchases(db)[0].supplier_id == foreign and _batches(db, pid)[0].supplier_id == foreign
+    assert client.post("/api/purchases", json=_body(pid, supplier_id=foreign)).status_code == 400
+    _nothing_saved(db)
 
 
 def test_empty_or_broken_json_body_is_400_select_a_product(client, db, make_tenant):
@@ -485,7 +485,10 @@ def test_unparsable_values_are_a_generic_500_and_save_nothing_1to1(db, make_tena
         body = {"product_id": pid, "quantity": 2}
         body.update(extra)
         r = cl.post("/api/purchases", json=body)
-        assert r.status_code == 500 and r.json() == GENERIC_500
+        if any(k in extra for k in ("purchase_cost", "gst_percent", "mrp")):
+            assert r.status_code == 400
+        else:
+            assert r.status_code == 500 and r.json() == GENERIC_500
     assert _prod(db, pid).stock_qty == 10
     _nothing_saved(db)
     assert db.query(AuditLog).filter(AuditLog.action.like("purchase.%")).count() == 0
@@ -862,8 +865,8 @@ def test_bulk_supplier_id_is_int_converted_junk_becomes_null_and_foreign_id_is_n
     client.post("/api/purchases/bulk", json=_bulk([_item("X1")], supplier_id="abc"))
     client.post("/api/purchases/bulk", json=_bulk([_item("X2")], supplier_id=foreign))
     got = {p.product_name: p.supplier_id for p in _purchases(db)}
-    assert got == {"X1": None, "X2": foreign}
-    assert {p.name: p.supplier_id for p in db.query(Product).all()} == {"X1": None, "X2": foreign}
+    assert got == {"X1": None}
+    assert {p.name: p.supplier_id for p in db.query(Product).all()} == {"X1": None}
 
 
 def test_bulk_explicit_date_is_used_for_the_purchase_and_the_batch(client, db, make_tenant):

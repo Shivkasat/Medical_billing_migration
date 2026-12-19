@@ -3,7 +3,9 @@ The Windows implementations (sc.exe, the service exe's `db` commands, the silent
 from __future__ import annotations
 
 import json
+import os
 import re
+import ssl
 import subprocess
 import time
 import urllib.error
@@ -23,7 +25,7 @@ class ScService:
         self.name, self._run, self._sleep = name, run or subprocess.run, sleep
 
     def _sc(self, *args) -> str:
-        r = self._run(["sc.exe", *args], capture_output=True, text=True, timeout=60)
+        r = self._run([str(Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32" / "sc.exe") if os.name == "nt" else "sc.exe", *args], capture_output=True, text=True, timeout=60)
         return (r.stdout or "") + (r.stderr or "")
 
     def state(self) -> str:
@@ -44,6 +46,18 @@ class ScService:
     def start(self) -> None:
         self._sc("start", self.name)
 
+    def close_launcher(self, app_dir: Path) -> None:
+        if os.name != "nt":
+            return
+        exe = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32" / "WindowsPowerShell" / "v1.0" / "powershell.exe"
+        script = "Get-Process -Name medverse_launcher -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $env:MEDVERSE_LAUNCHER_PATH } | Stop-Process -Force -ErrorAction Stop"
+        result = self._run([str(exe), "-NoProfile", "-NonInteractive", "-Command", script],
+                           env=dict(os.environ, MEDVERSE_LAUNCHER_PATH=str(app_dir / "medverse_launcher.exe")),
+                           capture_output=True, text=True, timeout=60,
+                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        if result.returncode:
+            raise PortError("Could not close the installed Medverse launcher for rollback.")
+
 
 class ServiceExeBackup:
     """`medverse_service.exe db ...` (added in S6b: the compiled exe now exposes the database CLI)."""
@@ -63,7 +77,13 @@ class ServiceExeBackup:
         return r.stdout or ""
 
     def create(self) -> str:
-        out = self._db("backup", "--reason", "manual")
+        # The application service is stopped before the safety snapshot. Start only
+        # PostgreSQL for pg_dump, then stop it so no application writes can resume.
+        self._db("start")
+        try:
+            out = self._db("backup", "--reason", "manual")
+        finally:
+            self._db("stop")
         m = re.search(r"OK backup written: (.+?)(?: \(\d+ bytes|$)", out.strip().splitlines()[-1] if out.strip() else "")
         if not m:
             raise PortError("the backup command did not say where the backup is")
@@ -102,8 +122,11 @@ class SilentInstaller:
 
 
 class LoopbackJson:
-    def __init__(self, base: str = "http://127.0.0.1:8470", opener=None):
-        self.base, self._opener = base.rstrip("/"), opener or urllib.request.build_opener()
+    def __init__(self, base: str = "http://127.0.0.1:8470", opener=None, ca_file: Path | None = None):
+        handlers = []
+        if ca_file is not None:
+            handlers.append(urllib.request.HTTPSHandler(context=ssl.create_default_context(cafile=str(ca_file))))
+        self.base, self._opener = base.rstrip("/"), opener or urllib.request.build_opener(*handlers)
 
     def get(self, path: str, timeout: float = 5.0) -> dict | None:
         try:

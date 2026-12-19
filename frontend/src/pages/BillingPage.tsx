@@ -95,6 +95,7 @@ export default function BillingPage() {
   const doctorList: Doctor[] = useDoctorsAll().data?.doctors ?? [];
 
   const [items, setItems] = useState<BillItem[]>([]);
+  const submitting = useRef(false);
   const [custName, setCustName] = useState("");
   const [custPhone, setCustPhone] = useState("");
   const [custEmail, setCustEmail] = useState("");   // optional: saved to the customer so "Email bill" sends without asking
@@ -169,9 +170,12 @@ export default function BillingPage() {
         toast(`Only ${Math.max(ex.stock, p.stock_qty)} available for ${p.name}.`, "warning");
         return;
       }
-      setItems(items.map((i) => (i === ex ? { ...i, qty: i.qty + qty } : i)));
+      setItems((current) => current.map((i) => (i.product_id === p.id ? { ...i, qty: Math.min(i.qty + qty, Math.max(i.stock, p.stock_qty)) } : i)));
     } else {
-      setItems([...items, newItem(p, qty)]);
+      setItems((current) => {
+        const existing = current.find((i) => i.product_id === p.id);
+        return existing ? current.map((i) => i.product_id === p.id ? { ...i, qty: Math.min(i.qty + qty, Math.max(i.stock, p.stock_qty)) } : i) : [...current, newItem(p, qty)];
+      });
     }
     toast(`${p.name} added.`, "info");
   }
@@ -182,10 +186,11 @@ export default function BillingPage() {
   useEffect(() => {
     const ph = custPhone.trim();
     if (!canEmail || ph.length < 8) return;
+    let active = true;
     const h = window.setTimeout(() => {
-      api.get<{ email: string }>(`/api/email/contact?phone=${encodeURIComponent(ph)}`).then((r) => { if (r.email) setCustEmail((cur) => cur || r.email); }).catch(() => undefined);
+      api.get<{ email: string }>(`/api/email/contact?phone=${encodeURIComponent(ph)}`).then((r) => { if (active && r.email) setCustEmail((cur) => cur || r.email); }).catch(() => undefined);
     }, 450);
-    return () => window.clearTimeout(h);
+    return () => { active = false; window.clearTimeout(h); };
   }, [custPhone, canEmail]);
 
   function resetBill() {
@@ -321,18 +326,20 @@ export default function BillingPage() {
       toast(`Only ${it.stock} available.`, "error");
       return false;
     }
-    setItems(items.map((x, i) => (i === idx ? { ...x, qty } : x)));
+    setItems((current) => current.map((x) => x.product_id === it.product_id ? { ...x, qty } : x));
     return true;
   }
 
   // ── generate bill ──────────────────────────────────────────────────
   async function generate(openInvoice = true) {
+    if (submitting.current) return;
     if (!items.length) return toast("Add at least one product.", "error");
     let payment_splits: { mode: string; amount: number }[] = [];
     if (payMode === "Split") {
       payment_splits = splits.map((r) => ({ mode: r.mode, amount: parseFloat(r.amount) || 0 })).filter((r) => r.amount > 0);
       if (!payment_splits.length) return toast("Add at least one split payment amount.", "error");
     }
+    submitting.current = true;
     setBusy(true);
     try {
       const d = await api.post<{ sale_id: number; invoice_no: string }>("/api/sales", {
@@ -365,6 +372,7 @@ export default function BillingPage() {
     } catch (e) {
       toast(errorMessage(e), "error");
     } finally {
+      submitting.current = false;
       setBusy(false);
     }
   }
@@ -407,6 +415,7 @@ export default function BillingPage() {
   }
 
   async function saveEdit() {
+    if (submitting.current) return;
     if (editId === null) return;
     if (!items.length) return toast("Add at least one product.", "error");
     let payment_splits: { mode: string; amount: number }[] = [];
@@ -414,6 +423,7 @@ export default function BillingPage() {
       payment_splits = splits.map((r) => ({ mode: r.mode, amount: parseFloat(r.amount) || 0 })).filter((r) => r.amount > 0);
       if (!payment_splits.length) return toast("Add at least one split payment amount.", "error");
     }
+    submitting.current = true;
     setBusy(true);
     try {
       const d = await api.put<{ invoice_no: string }>(`/api/sales/${editId}`, {
@@ -435,6 +445,7 @@ export default function BillingPage() {
     } catch (e) {
       toast(errorMessage(e), "error");
     } finally {
+      submitting.current = false;
       setBusy(false);
     }
   }
@@ -747,11 +758,8 @@ export default function BillingPage() {
                   className="form-control form-control-sm"
                   min={1}
                   max={it.stock}
-                  defaultValue={it.qty}
-                  key={`${it.product_id}-${it.qty}`}
-                  onBlur={(e) => {
-                    if (e.target.value !== String(it.qty) && !setQty(idx, e.target.value)) e.target.value = String(it.qty);
-                  }}
+                  value={it.qty}
+                  onChange={(e) => setQty(idx, e.target.value)}
                   style={{ padding: "3px 6px" }}
                 />}
                 <div className="text-end fw-semibold">{fc(it.price * it.qty)}</div>

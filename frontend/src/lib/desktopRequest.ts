@@ -5,7 +5,11 @@ import { isGatewayPageStatus, networkErrorMessage } from "./connection.ts";
 import { KeyStore, LanWriteError, runWrite } from "./lanWrites.ts";
 import { getLanMonitor } from "./lanMonitor.ts";
 
-const keys = new KeyStore(() => (typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `k${Date.now()}${Math.random().toString(36).slice(2)}`));
+const keys = new KeyStore(() => {
+  if (typeof crypto === "undefined" || !crypto.getRandomValues) throw new Error("Secure request IDs are unavailable.");
+  if (typeof crypto.randomUUID === "function") return crypto.randomUUID();
+  return Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, "0")).join("");
+});
 
 export async function desktopRequest<T>(method: string, path: string, bodyText: string, send: (extra: Record<string, string>) => Promise<T>, branchId: number | "all" | null = null): Promise<T> {
   const monitor = getLanMonitor();

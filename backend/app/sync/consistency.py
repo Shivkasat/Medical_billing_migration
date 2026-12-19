@@ -88,8 +88,8 @@ def sweep(db: Session, client_id: int) -> dict:
         rows = db.execute(select(M).where(M.client_id == client_id, M.id > wm, (M.device_id.is_(None)) | (M.device_id == own)).order_by(M.id)).scalars().all()
         for i in range(0, len(rows), 1000):
             chunk = rows[i:i + 1000]
-            moves = [{"movement_uuid": str(m.movement_uuid), "product_uuid": str(lk.uuid_of("products", m.product_id)), "batch_uuid": (str(lk.uuid_of("product_batches", m.batch_id)) if m.batch_id else None),
-                      "branch_uuid": (str(lk.uuid_of("branches", m.branch_id)) if m.branch_id else None), "qty_delta": int(m.qty_delta), "reason": m.reason, "source_type": m.source_type,
+            moves = [{"movement_uuid": str(m.movement_uuid), "product_uuid": str(lk.uuid_of("products", m.product_id, m.client_id)), "batch_uuid": (str(lk.uuid_of("product_batches", m.batch_id, m.client_id)) if m.batch_id else None),
+                      "branch_uuid": (str(lk.uuid_of("branches", m.branch_id, m.client_id)) if m.branch_id else None), "qty_delta": int(m.qty_delta), "reason": m.reason, "source_type": m.source_type,
                       "source_uuid": str(m.source_uuid) if m.source_uuid else None} for m in chunk]
             snapshot._add(db, client_id, own, "sweep-moves", f"{chunk[0].id}-{chunk[-1].id}", "stock.adjusted", "stock", None, {"movements": moves, "snapshot": True})
             found["movements"] += len(chunk)

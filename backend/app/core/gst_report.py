@@ -219,7 +219,7 @@ BILL_HEADER = ["Invoice", "Date (local)", "Type", "Customer", "Phone", "GST %", 
 def purchase_lines(db: Session, cid: int, d_from, d_to, scope=None):
     """Purchase lines (oldest first) with the supplier name + GSTIN; capped at MAX_EXPORT_ROWS + 1 so the caller can flag a cut."""
     q = (_scoped_purchases(db, cid, d_from, d_to, scope).with_entities(Purchase, Supplier.agency_name, Supplier.gst_number)
-         .outerjoin(Supplier, Supplier.id == Purchase.supplier_id)
+         .outerjoin(Supplier, (Supplier.id == Purchase.supplier_id) & (Supplier.client_id == Purchase.client_id))
          .order_by(Purchase.date.asc(), Purchase.id.asc()).limit(MAX_EXPORT_ROWS + 1))
     return q.all()
 

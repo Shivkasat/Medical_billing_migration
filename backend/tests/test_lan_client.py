@@ -104,7 +104,7 @@ def test_untrusted_certificate_is_never_accepted_silently(server, tmp_path):
 
 def test_trust_flow_with_the_right_fingerprint_pins_the_ca_and_asks_windows_for_the_current_user_store(server, tmp_path):
     calls: list = []
-    r = lc.trust_ca(server.url, server.fingerprint[:12].lower(), tmp_path, run=fake_run(calls))
+    r = lc.trust_ca(server.url, server.fingerprint[:20].lower(), tmp_path, run=fake_run(calls))
     assert r.ok and r.identity["hostname"] == "shop-pc"
     assert lc.ca_path(tmp_path).is_file() and lc.fingerprint_of_pem(lc.ca_path(tmp_path).read_bytes()) == server.fingerprint
     assert calls == [["certutil", "-user", "-addstore", "-f", "Root", str(lc.ca_path(tmp_path))]]
@@ -119,9 +119,9 @@ def test_wrong_or_short_fingerprint_is_refused_and_nothing_is_saved(server, tmp_
 
 
 def test_fingerprint_typing_tolerates_spaces_dashes_and_case(server):
-    grouped = " ".join(server.fingerprint[i:i + 4] for i in range(0, 12, 4)).lower()
-    assert lc.fingerprint_matches(server.fingerprint, grouped) and lc.fingerprint_matches(server.fingerprint, server.fingerprint[:12].replace("", "-")[1:-1])
-    assert not lc.fingerprint_matches(server.fingerprint, server.fingerprint[:11])                  # 12 characters minimum
+    grouped = " ".join(server.fingerprint[i:i + 4] for i in range(0, 20, 4)).lower()
+    assert lc.fingerprint_matches(server.fingerprint, grouped) and lc.fingerprint_matches(server.fingerprint, server.fingerprint[:20].replace("", "-")[1:-1])
+    assert not lc.fingerprint_matches(server.fingerprint, server.fingerprint[:19])                  # 20 characters minimum
 
 
 def test_a_ca_that_does_not_belong_to_the_server_is_not_kept(server, tmp_path):
@@ -130,18 +130,18 @@ def test_a_ca_that_does_not_belong_to_the_server_is_not_kept(server, tmp_path):
     server.ca_body = lan_cert.TlsPaths(other).ca_cert.read_bytes()                                   # a MITM serves ITS OWN CA file
     fp = lan_cert.describe(other)["ca_sha256"]
     calls: list = []
-    r = lc.trust_ca(server.url, fp[:12], tmp_path, run=fake_run(calls))
+    r = lc.trust_ca(server.url, fp[:20], tmp_path, run=fake_run(calls))
     assert not r.ok and r.code == "untrusted_certificate" and not lc.ca_path(tmp_path).exists() and calls == []
 
 
 def test_windows_refusing_the_certificate_is_reported(server, tmp_path):
     bad = lambda cmd, **kw: type("R", (), {"returncode": 1, "stdout": "", "stderr": ""})()
-    r = lc.trust_ca(server.url, server.fingerprint[:12], tmp_path, run=bad)
+    r = lc.trust_ca(server.url, server.fingerprint[:20], tmp_path, run=bad)
     assert not r.ok and r.code == "store_failed" and "Yes" in r.message
 
 
 def test_probe_ok_after_pinning_and_checks_versions_and_kind(server, tmp_path):
-    lc.trust_ca(server.url, server.fingerprint[:12], tmp_path, run=fake_run([]))
+    lc.trust_ca(server.url, server.fingerprint[:20], tmp_path, run=fake_run([]))
     server.identity = ident(api_version=API_COMPAT_VERSION + 1)
     assert lc.probe(server.url, tmp_path).code == "version_mismatch"
     server.identity = {"hello": "world"}
@@ -214,7 +214,7 @@ def test_shell_page_is_self_contained_and_asks_for_the_fingerprint():
     assert not re.search(r"(src|href)=[\"']https?://", html) and "fetch(" not in html and "XMLHttpRequest" not in html            # no network from the page itself
     for call in ("api().test", "api().discover", "api().trust", "api().save_and_open", "api().start"):
         assert call in html
-    assert "first 12 characters" in html and "Trying again in" in html and "backoff=[5,10,20,30]" in html
+    assert "first 20 characters" in html and "Trying again in" in html and "backoff=[5,10,20,30]" in html
 
 
 # ═══════════════════════════ launcher decisions ═══════════════════════════

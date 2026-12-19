@@ -83,7 +83,7 @@ export default function InvoiceModal({
     const taxText = taxes.map(([rate, amount]) => `GST (${rate}%): ${fc(amount)}`).join("\n");
     txt += `\nSubtotal: ${fc(sale.subtotal)}\n${dl}: -${fc(sale.discount)}\n${taxText}\n*Grand Total: ${fc(sale.grand_total)}*\nPayment: ${sale.payment_mode}\n\nThank you!`;
     const phone = waPhone(sale.customer_phone);
-    window.open(phone ? `https://wa.me/${phone}?text=${encodeURIComponent(txt)}` : `https://wa.me/?text=${encodeURIComponent(txt)}`, "_blank");
+    window.open(phone ? `https://wa.me/${phone}?text=${encodeURIComponent(txt)}` : `https://wa.me/?text=${encodeURIComponent(txt)}`, "_blank", "noopener,noreferrer");
   }
 
   // Sends the bill through the shop's connected WhatsApp number. Meta only allows that within 24 h of the customer's own

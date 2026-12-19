@@ -4,6 +4,33 @@ import { DatabaseSync } from "node:sqlite";
 import { readFileSync, readdirSync } from "node:fs";
 import { activate, sha256 } from "../src/activate.mjs";
 import { handleDevice } from "../src/devices.mjs";
+import { adminLogin } from "../src/admin-auth.mjs";
+import { hashAdminPassword } from "../src/passwords.mjs";
+
+test("locked admin is rejected before password verification and lookup is normalized", async () => {
+  const environment = { DB: { prepare() { return { bind(username) {
+    assert.equal(username, "owner");
+    return { first: async () => ({ enabled: 1, password_hash: "must-not-be-parsed", locked_until: new Date(Date.now() + 60000).toISOString() }) };
+  } }; } } };
+  const request = new Request("https://test.example/admin/v1/auth/login", { method: "POST", body: JSON.stringify({ username: " Owner ", password: "test" }) });
+  assert.equal((await adminLogin(request, environment)).status, 423);
+});
+
+test("expired lockout resets attempts and corrupt MFA data fails closed", async () => {
+  const { database, environment, request } = await fixture();
+  try {
+    const password = "Correct-Test-Password-Only";
+    const id = crypto.randomUUID();
+    database.prepare("INSERT INTO admin_users (id,username,password_hash,role,failed_attempts,locked_until) VALUES (?,?,?,'owner',5,?)")
+      .run(id, "owner", await hashAdminPassword(password), new Date(Date.now() - 60000).toISOString());
+    const result = await adminLogin(request({ username: "OWNER", password }), environment);
+    assert.equal(result.status, 200);
+    assert.equal(database.prepare("SELECT failed_attempts FROM admin_users WHERE id=?").get(id).failed_attempts, 0);
+    database.prepare("UPDATE admin_users SET mfa_secret_encrypted='invalid' WHERE id=?").run(id);
+    const failed = await adminLogin(request({ username: "owner", password, otp: "123456" }), environment);
+    assert.equal(failed.status, 503);
+  } finally { database.close(); }
+});
 
 async function fixture() {
   const database = new DatabaseSync(":memory:");

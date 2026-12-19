@@ -76,7 +76,8 @@ class ScratchPg:
         self.sockdir.mkdir(parents=True, exist_ok=True)
         say(f"initdb in {self.dir}")
         self._run([str(self.bin / "initdb"), "-D", str(self.dir), "-A", "trust", "-U", "sync_admin", "-E", "UTF8", "--no-sync"])
-        opts = f"-p {self.port} -c listen_addresses=127.0.0.1 -c unix_socket_directories={self.sockdir} -c fsync=off -c synchronous_commit=off -c full_page_writes=off -c max_connections=120 -c shared_buffers=256MB"
+        socket_option = "unix_socket_directories=" if os.name == "nt" else f'unix_socket_directories="{self.sockdir}"'
+        opts = f"-p {self.port} -c listen_addresses=127.0.0.1 -c {socket_option} -c fsync=off -c synchronous_commit=off -c full_page_writes=off -c max_connections=120 -c shared_buffers=256MB"
         say(f"starting on port {self.port}")
         self._run([str(self.bin / "pg_ctl"), "-D", str(self.dir), "-l", str(self.log), "-o", opts, "-w", "-t", "60", "start"], timeout=90)
         self.started = True

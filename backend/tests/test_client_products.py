@@ -368,14 +368,12 @@ def test_create_rejects_negative_price_or_stock_but_allows_zero(client, db, make
     assert db.query(Product).count() == 1
 
 
-def test_create_negative_gst_warranty_and_threshold_are_NOT_rejected_1to1(client, db, make_tenant):
-    """Flask only checks purchase_price / selling_price / stock_qty for < 0."""
+def test_create_negative_gst_is_rejected(client, db, make_tenant):
     make_tenant()
     _login(client)
-    r = client.post("/api/products", json=_body(gst_percent=-5, warranty_months=-1, low_stock_threshold=-3))
-    assert r.status_code == 200
-    p = _get(db, r.json()["id"])
-    assert (p.gst_percent, p.warranty_months, p.low_stock_threshold) == (-5.0, -1, -3)
+    r = client.post("/api/products", json=_body(gst_percent=-5))
+    assert r.status_code == 400
+    assert db.query(Product).count() == 0
 
 
 def test_create_checks_name_first_then_number_format_then_negatives(client, make_tenant):

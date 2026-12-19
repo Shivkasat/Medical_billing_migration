@@ -261,12 +261,12 @@ def test_garbage_items_are_a_generic_500_like_flask(client, db, make_tenant, ite
     assert r.status_code == 500 and r.json() == GENERIC
 
 
-def test_bad_split_amount_is_a_generic_500_and_rolls_back(client, db, make_tenant):
+def test_bad_split_amount_is_400_and_rolls_back(client, db, make_tenant):
     tenant, _ = make_tenant()
     pid = _product(db, tenant.id)
     _login(client)
     r = _bill(client, pid, payment_splits=[{"amount": "lots", "mode": "Cash"}])
-    assert r.status_code == 500 and r.json() == GENERIC
+    assert r.status_code == 400
     assert _stock(db, pid) == 10 and db.query(Sale).count() == 0
 
 
@@ -293,8 +293,7 @@ def test_percent_discount_and_cap_at_subtotal(client, db, make_tenant):
     _login(client)
     s1 = client.get(f"/api/sales/{_bill(client, pid, 2, discount_type='percent', discount_value=10).json()['sale_id']}").json()["sale"]
     assert (s1["subtotal"], s1["discount"], s1["grand_total"]) == (100.0, 10.0, 90.0)
-    s2 = client.get(f"/api/sales/{_bill(client, pid, 1, discount_type='percent', discount_value=150).json()['sale_id']}").json()["sale"]
-    assert (s2["discount"], s2["grand_total"], s2["amount_paid"]) == (50.0, 0.0, 0.0)
+    assert _bill(client, pid, 1, discount_type="percent", discount_value=150).status_code == 400
     s3 = client.get(f"/api/sales/{_bill(client, pid, 1, discount_value=999).json()['sale_id']}").json()["sale"]
     assert (s3["discount"], s3["grand_total"]) == (50.0, 0.0)
 
@@ -433,12 +432,13 @@ def test_sale_writes_no_audit_row_like_flask(client, db, make_tenant):
     assert db.query(AuditLog).count() == before
 
 
-def test_duplicate_product_lines_can_oversell_k28_like_flask(client, db, make_tenant):
+def test_duplicate_product_lines_are_checked_together(client, db, make_tenant):
     tenant, _ = make_tenant()
     pid = _product(db, tenant.id, stock=5)
     _login(client)
     r = client.post("/api/sales", json={"items": [{"product_id": pid, "quantity": 4}, {"product_id": pid, "quantity": 4}]})
-    assert r.status_code == 200 and _stock(db, pid) == -3
+    assert r.status_code == 400 and _stock(db, pid) == 5
+    assert db.query(Sale).count() == 0
 
 
 # ── 4j: sales read ───────────────────────────────────────────────────────────

@@ -37,7 +37,7 @@ class PowerShellVerifier:
         self._run = run or subprocess.run
 
     def command(self) -> list[str]:
-        return ["powershell", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", PS_SCRIPT]
+        return [os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32", "WindowsPowerShell", "v1.0", "powershell.exe") if os.name == "nt" else "powershell", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", PS_SCRIPT]
 
     def verify(self, path: str) -> None:
         env = dict(os.environ, MEDVERSE_VERIFY_PATH=str(path))

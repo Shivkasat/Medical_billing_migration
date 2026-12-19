@@ -319,7 +319,8 @@ def profit_report_endpoint(
 
 def _csv_safe(v):
     """Spreadsheet formula guard: a product name starting with = + - @ would run as a formula in Excel."""
-    return "'" + v if isinstance(v, str) and v[:1] in ("=", "+", "-", "@") else v
+    from app.core.csv_export import safe_cell
+    return safe_cell(v)
 
 
 @router.get("/profit/export")

@@ -60,6 +60,9 @@ export async function activate(request, env) {
   } catch (error) {
     const message = String(error);
     if (message.includes("request_nonces.hash")) return problem(409, "nonce_replayed", "This request nonce was already used.");
+    if (message.includes("active_device_fingerprint") || message.includes("devices.license_id, devices.fingerprint")) {
+      return problem(409, "activation_in_progress", "Another activation completed for this computer. Try again.");
+    }
     if (message.includes("device_limit")) {
       return problem(409, "device_limit_reached", "The device limit of this licence is reached.", { device_limit: licence.device_limit });
     }

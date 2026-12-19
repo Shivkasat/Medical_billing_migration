@@ -780,7 +780,7 @@ def _origin_allowed(ws: WebSocket) -> bool:
         return False
     if orig_host == host or orig_host in ("localhost", "127.0.0.1"):
         return True
-    if orig_host.endswith((".lvh.me", ".trycloudflare.com")):
+    if settings.debug and orig_host.endswith((".lvh.me", ".trycloudflare.com")):
         return True
     return False
 

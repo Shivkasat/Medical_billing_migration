@@ -118,6 +118,16 @@ def create_app(settings: Settings, *, http: HttpFn | None = None, clock: Callabl
                     raise E.InvalidRequest("Content-Length is required.")
                 if int(length) > limit:
                     raise E.PayloadTooLarge()
+                chunks, actual = [], 0
+                async for chunk in request.stream():
+                    actual += len(chunk)
+                    if actual > limit:
+                        raise E.PayloadTooLarge()
+                    chunks.append(chunk)
+                if actual != int(length):
+                    raise E.InvalidRequest("Content-Length does not match the request body.")
+                request._body = b"".join(chunks)
+
             response = await call_next(request)
         except E.ApiError as exc:
             response = error_response(exc, request_id)
@@ -196,6 +206,9 @@ def create_app(settings: Settings, *, http: HttpFn | None = None, clock: Callabl
     def email_send(body: EmailIn, request: Request, ident: Identity = Depends(who)):
         def work(_ident: Identity) -> dict:
             msg = resend_mod.validate({**body.model_dump(), "attachments": [a.model_dump() for a in body.attachments]})
+            if msg.idempotency_key:
+                import hashlib
+                msg.idempotency_key = hashlib.sha256((_ident.tenant_id + "\0" + msg.idempotency_key).encode()).hexdigest()
             return mailer.send(msg)
         return run(request, ident, "email", work)
 

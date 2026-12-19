@@ -110,7 +110,7 @@ code{background:#eef3f9;padding:2px 5px;border-radius:4px;font-size:14px}
 <div id="trust" class="card" style="display:none"><b>Trust this server</b>
 <p>This PC does not know the server's certificate yet. On the <b>server PC</b> open <code>Medverse &gt; LAN server details</code> (or the address
 <code>https://localhost:8443/api/lan/identity</code>) and read the certificate fingerprint. It must start like this:</p>
-<p><code id="fp"></code></p><label for="typed">Type the first 12 characters from the server PC</label><input id="typed" autocomplete="off">
+<p><code id="fp"></code></p><label for="typed">Type the first 20 characters from the server PC</label><input id="typed" autocomplete="off">
 <button id="trustbtn">Trust and continue</button></div>
 <div id="open" class="card" style="display:none"><div id="info"></div><button id="openbtn">Open Medverse</button></div>
 </main><script>

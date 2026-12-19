@@ -166,7 +166,7 @@ class Applier:
         vals = self.values(table, d)
         row = self.get(table, remote_uuid)
         if row is None:
-            tomb = self.db.execute(select(Tombstone).where(Tombstone.entity_type == table, Tombstone.entity_uuid == remote_uuid)).scalars().first()
+            tomb = self.db.execute(select(Tombstone).where(Tombstone.client_id == self.cid, Tombstone.entity_type == table, Tombstone.entity_uuid == remote_uuid)).scalars().first()
             if tomb is not None and (p or {}).get("base_version") is not None and not self.suspect:
                 # S5d: a REAL edit (schema 2, made without seeing the delete) is valid data: the row comes back with the edited values, the delete stays on record, so
                 # that every device ends with the same row (the owner can delete it again). A schema-1 upsert never resurrects (S5c rule).
@@ -221,14 +221,21 @@ class Applier:
         """Schema 2 (R3, D16 A): the edit says which row_version it started from (`base_version`), which fields it changed (`changed`) and their old values (`base`).
         Per changed field: equal here -> nothing; here still equal to the old value -> take the new one; otherwise a REAL conflict: the local value stays, both are recorded.
         Without the old value of a field the edit is only taken when the local version still equals its base. Never overwrites valid local data."""
-        base_ver, l_ver, r_ver = int(p["base_version"]), int(getattr(row, "row_version", 1) or 1), int(vals.get("row_version") or 1)
+        base = p["base_version"]
+        if isinstance(base, bool) or not isinstance(base, (int, str)) or not str(base).isdecimal() or int(base) < 1:
+            raise ValueError("Invalid sync base_version; expected a positive integer.")
+        if not isinstance(p.get("changed"), list) or not all(isinstance(key, str) for key in p["changed"]):
+            raise ValueError("Invalid sync changed fields.")
+        if not isinstance(p.get("base") or {}, dict):
+            raise ValueError("Invalid sync base values.")
+        base_ver, l_ver, r_ver = int(base), int(getattr(row, "row_version", 1) or 1), int(vals.get("row_version") or 1)
         changed, base_wire = set(p.get("changed") or []), p.get("base") or {}
         applied = conflicts = 0
         for c in S.columns_for(table):
             name = c.name
             tgt = S.fk_target(c)
             key = S.uuid_key(name) if tgt else name
-            if name not in vals or name in ("row_version", "updated_at", "created_at") or (changed and key not in changed):
+            if name not in vals or name in ("row_version", "updated_at", "created_at") or key not in changed:
                 continue
             if table == "branches" and name == "is_default":
                 continue
@@ -277,7 +284,7 @@ class Applier:
         u = _u(d["sync_uuid"])
         row = self.get(table, u)
         if row is None:
-            if not self.db.execute(select(Tombstone.id).where(Tombstone.entity_type == table, Tombstone.entity_uuid == u)).first():
+            if not self.db.execute(select(Tombstone.id).where(Tombstone.client_id == self.cid, Tombstone.entity_type == table, Tombstone.entity_uuid == u)).first():
                 self.db.add(Tombstone(client_id=self.cid, entity_type=table, entity_uuid=u, device_id=self.src_device, reason="remote"))
             return "applied"
         if d.get("base_version") is not None and int(getattr(row, "row_version", 1) or 1) > int(d["base_version"]):
@@ -428,7 +435,7 @@ class Applier:
             if key not in p:
                 continue
             cls = S.model_for(table)
-            have = {} if fresh else {r.sync_uuid: r for r in self.db.execute(select(cls).where(getattr(cls, fk) == parent.id, cls.client_id == self.cid)).scalars()}
+            have = {} if fresh else {r.sync_uuid: r for r in self.db.execute(select(cls).where(getattr(cls, fk) == parent.id, cls.client_id == self.cid).execution_options(include_voided=True)).scalars()}
             keep = set()
             for d in p[key]:
                 u = _u(d["sync_uuid"])
@@ -440,6 +447,9 @@ class Applier:
                     self._insert_row(table, d, skip_fk=fk, **{fk: parent.id})
             for u, r in have.items():
                 if u not in keep:
+                    if table in ("sale_payments", "purchase_payments") and not (table == "sale_payments" and (r.note or "") == "Split payment"):
+                        self.conflict(table, u, None, "payment exists locally", "absent from document correction", "payment_preserved")
+                        continue
                     self.db.delete(r)
 
     def void_row(self, row, occurred_at: datetime, reason: str | None) -> bool:
@@ -622,7 +632,7 @@ class Applier:
 def store_page(db: Session, client_id: int, events: list[dict]) -> int:
     """Durably remember every pulled event (idempotent by event_uuid) BEFORE applying anything. Returns how many were new."""
     new = 0
-    have = set(db.execute(select(SyncInbox.event_uuid).where(SyncInbox.event_uuid.in_([uuid.UUID(e["event_uuid"]) for e in events]))).scalars()) if events else set()
+    have = set(db.execute(select(SyncInbox.event_uuid).where(SyncInbox.client_id == client_id, SyncInbox.event_uuid.in_([uuid.UUID(e["event_uuid"]) for e in events]))).scalars()) if events else set()
     for ev in events:
         u = uuid.UUID(ev["event_uuid"])
         if u in have:
@@ -635,6 +645,21 @@ def store_page(db: Session, client_id: int, events: list[dict]) -> int:
     return new
 
 
+def _pending_pages(db: Session, client_id: int, page_size: int):
+    """Visit later events even when an entire first page waits for dependencies."""
+    cursor = 0
+    upper = db.execute(select(func.max(SyncInbox.id)).where(SyncInbox.client_id == client_id)).scalar() or 0
+    while cursor < upper:
+        rows = db.execute(select(SyncInbox).where(
+            SyncInbox.client_id == client_id, SyncInbox.status == "received",
+            SyncInbox.id > cursor, SyncInbox.id <= upper,
+        ).order_by(SyncInbox.id).limit(max(1, page_size))).scalars().all()
+        if not rows:
+            break
+        cursor = rows[-1].id
+        yield from rows
+
+
 def apply_pending(db: Session, client_id: int, *, limit: int = 2000, max_passes: int = 6) -> dict:
     """Apply what is `received`, in server order, retrying events that wait for another row until a pass makes no progress. Each event runs in its own savepoint:
     a failure rolls back that event only."""
@@ -643,7 +668,7 @@ def apply_pending(db: Session, client_id: int, *, limit: int = 2000, max_passes:
     db.info["sync_applying"] = True
     try:
         for _ in range(max_passes):
-            rows = db.execute(select(SyncInbox).where(SyncInbox.client_id == client_id, SyncInbox.status == "received").order_by(SyncInbox.id).limit(limit)).scalars().all()
+            rows = _pending_pages(db, client_id, limit)
             progress = 0
             counts["pending"] = 0
             for row in rows:

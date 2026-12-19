@@ -1,0 +1,154 @@
+{
+  "baseline": "b630f54",
+  "date": "2026-12-19",
+  "scope": "targeted remediation, not full-product release clearance",
+  "runs": {
+    "audit-final19e.xml": {
+      "tests": 267,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    },
+    "audit-gateway-evidence19.xml": {
+      "tests": 128,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    },
+    "audit-updater-last19.xml": {
+      "tests": 117,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 2
+    },
+    "audit-followup-last19.xml": {
+      "tests": 158,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 2
+    },
+    "audit-syncclient-last19.xml": {
+      "tests": 213,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 91
+    },
+    "audit-sync-pg19c.xml": {
+      "tests": 64,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0,
+      "explicit_pg_parameter_cases": 20
+    },
+    "audit-client-pg19.xml": {
+      "tests": 6,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0,
+      "explicit_pg_parameter_cases": 3
+    },
+    "audit-release-last19.xml": {
+      "tests": 101,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    },
+    "audit-final-extra19.xml": {
+      "tests": 81,
+      "failures": 1,
+      "errors": 0,
+      "skipped": 0
+    },
+    "audit-lan-prompt19.xml": {
+      "tests": 1,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    },
+    "audit-billing-last19.xml": {
+      "tests": 81,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    }
+  },
+  "source_hashes": {
+    "backend/app/core/csrf.py": "bf759728c2a3cc3ed0594c14ba3f58114db5cb0192fffea08a39692357b5d337",
+    "backend/app/core/gst_report.py": "fee400df517e5db11deb6d259ccdced275c8eec21466b576d1222083efc0f29a",
+    "backend/app/core/idempotency.py": "0a5be5484bcdd8181490b0201eb74cfda0aa913951430ed27d6be86c832264ad",
+    "backend/app/core/stock_lock.py": "8daaa30bcea74b5b790749b32fc26eabe26ba332990de4ea8ca4bdfd4830a8d0",
+    "backend/app/desktop/lan_cert.py": "dddb59eceb65029683972f9858760f12b020be2bba50ac70d9a5919c844d3a49",
+    "backend/app/desktop/lan_client.py": "83e4c8df0f0798a8b96e4212dab18a1eb336056297987f3458a29d80c33f726c",
+    "backend/app/desktop/lan_shell.py": "d200e24d6e9af58ef53c599a66fa22883c8a94c7faf3b9a78f13f70804188441",
+    "backend/app/desktop/launcher.py": "9c563919fd029e457e6900b9ded9310e0bfc73af76538c8d987f27ac67e1b307",
+    "backend/app/licensing/verify.py": "b31be5fa4d5781cc619613875f4ab8295a736220241146e0be9e66592949b353",
+    "backend/app/routers/export.py": "a6a6d61684c2d83f3179b831a606092c7bb89bcdf99cc1556fdac66f942b8e3e",
+    "backend/app/routers/products.py": "820b9b45aa40c53103491e4fd30859b27f642e76c6984ea62ec9043ead14ac98",
+    "backend/app/routers/purchase_edit.py": "cfc5d9afba07d6bd837da2e040145724fe9eb799e6edac47717576b67b43f625",
+    "backend/app/routers/purchases.py": "4d97cd18bc26fbb9e4f7d394a11319fb69f2958d27cb3f8251c53117b74fac25",
+    "backend/app/routers/reports.py": "d06c89d566d90d86b55fa06f8d630331b73fdbeaa2275bd59c88344dfd39cdac",
+    "backend/app/routers/sale_edit.py": "571c728466cd38a6cfa99165882ad9826d795a371a15e8e2995e01f562da0c82",
+    "backend/app/routers/sales.py": "fbb977864cdcde40cd47f5bd783191263a21a21f39765081ad8c278357dfd8ee",
+    "backend/app/routers/scanner.py": "4a52f4d74bc308288a857666a34aacfd9481fa95d88db3e9c768c82e2cfa168a",
+    "backend/app/sync/agent.py": "e1ca4aca018ba742fa1934a09f2b2fe7767173e8a8074dbd6c54277e8806fe02",
+    "backend/app/sync/apply.py": "ab7d30b5dc726e4d52ff6213a1cbc16f0d8063b9cc7d7368c04f1c7b54a9de67",
+    "backend/app/sync/capture.py": "a8468394f626b54bee3b06621088d6fdafa6a042c796fec2a1599bd26dab4240",
+    "backend/app/sync/consistency.py": "1800ec178f0d0b59b670c7e1578292c9d0107d2ae1bbdec030cfd6a928ab9f8d",
+    "backend/app/sync/onboarding.py": "88f3d548d4cce767d1605fe16376aaf049f9047b931f3eb57775ecea7d20b359",
+    "backend/app/sync/snapshot.py": "2f2ec4131cb978ccb44447140f6e4f49a29450b5e417bd301f140c3817b74f9a",
+    "backend/tests/sync_pg_harness.py": "a8788f7a21c296ab51fcdefa62d31c41ad991fbeb6de8d8eae5de74037e6f972",
+    "backend/tests/test_client_products.py": "da07e411db90631a259f4943ffa8701754850f268c673a5f17f9782008a96a9e",
+    "backend/tests/test_client_purchases.py": "d0932778332f2f03586a566a31d0b6e439720cf1da4fd3ef9e6022fcd618783f",
+    "backend/tests/test_client_sales.py": "46d44667b97f834339f26e06be3b98ab1b9d57740bf9fcd7bb7e0e748dd163e8",
+    "backend/tests/test_lan_client.py": "fc944b5d6b33b012f86d6cb6b1f88c1a5f788c0b9ae228608c520bbe146f7a19",
+    "backend/tests/test_lan_server.py": "ae30c5b6053556fe965254e45d818dece18519702390c91e22ff6af74388163e",
+    "cloud-gateway/cloud_gateway/main.py": "4daea2118a89cd193f6724be75a1e797046df4517c5ee07b37beda04559e0aed",
+    "cloud-gateway/tests/test_services.py": "1f595bd6e28876bed36bc6b6d16b1a68fd360fcb0becbeefb485753070267369",
+    "frontend/src/lib/desktopRequest.ts": "ce1bf8baf8d8e1654809e4d23d4589af7d26f428db8b9ce70a3b4809bea096cc",
+    "frontend/src/pages/BillingPage.tsx": "d724286ca7b5b105cd2f4d04240793880e5771c39170f6d5e989bd47a642e655",
+    "frontend/src/ui/InvoiceModal.tsx": "a714899c26a0bddf13471d2fa8360867099e2c199370877707a4b171b6b84f37",
+    "installer/medverse.iss": "72038d1b637cd12c03634f5a57c12ed31632d30455096dd8e73f848d4312f51a",
+    "installer/service_setup.ps1": "e6a85f49f6a674907e4f2c08dd0f0d9f0ba1bd76f6ce294efe4b6a9b3278154f",
+    "license-worker/package.json": "c1c941543f0f810307c738e8a7e3e5b650c4c7c15968c96fcb5bd8513da4124f",
+    "license-worker/src/activate.mjs": "8f390b492c72385987891ed7153fc9777be8c443198bcaf0ceee868291b01280",
+    "license-worker/src/admin-auth.mjs": "279be9a2ec30fc380a1eff080aa7c7f161b2b4a9ad798e66f23af7c517e326d2",
+    "license-worker/src/admin-data.mjs": "4d30c76426bc242073023930bebfcfcda1b2aa1a101eadabd3197f44bfcb4f80",
+    "license-worker/src/index.mjs": "80b30ed48b7a9f3d8555050ff17d74c052c2a6af21105a942dbfb672676106a1",
+    "license-worker/tests/licensing.test.mjs": "aea905e309d1abd433823210b67c1004f29ed9cb0059cb8717b2600b9667eb3c",
+    "release/medverse_release/update_verify.py": "6868354ade0fc934f7f963c17726aa30dc393e18d830b6c7ee4b6d21fc5725de",
+    "sync-server/sync_server/routers/device_api.py": "06e5e03b744772830b1f7e9b84cf14e86f3839d671e60209f1fb6173f479c43f",
+    "sync-server/sync_server/services/events.py": "e85073430266846eb3854a94033d0013bd6054d49436638ec7d6177e809f93d4",
+    "sync-server/tests/pg_harness.py": "fa2e2bc0883ef2a41aaf6c14239c097a5106ff2fc87417991f0cf5508d00278b",
+    "updater/medverse_updater/__main__.py": "7e0f16d99a00798e0dbb2027f64ae6e7a0a78924f46a5b59dbddd822bd98c8ed",
+    "updater/medverse_updater/authenticode.py": "fca75ad73a2c8b5d6b70eca02c2e3e47593c03ff848db4a32e7d9e4eaa6081dd",
+    "updater/medverse_updater/flow.py": "ee7a2a86876ea766e348cb4d7494ec13bf1f0cb03e5c1fac49c9427f42cea39e",
+    "updater/medverse_updater/net.py": "03a016ebba9521f4234684d93117a4ddee9ac561b9ffa904ab0a7dc84ae6da26",
+    "updater/medverse_updater/ports.py": "48c0b8d3a9714961fcbcda37408193e717f4cd28a7cd182f5b2a9ffdcaba318f",
+    "updater/medverse_updater/verify.py": "6868354ade0fc934f7f963c17726aa30dc393e18d830b6c7ee4b6d21fc5725de",
+    "updater/tests/test_units.py": "10ec6ed8263a87beb920920a015de83eb89d354774b38d2f1be14e83f042dbfa",
+    "backend/app/core/csv_export.py": "957be4d542e570b4f594dd04adf1360726089ef395fd7b813a68deb2b919248a",
+    "backend/app/core/financial_input.py": "4f61b913d83963a29cd4ecb23bf6e0de44b709a6cedd39b3a2ef481c409c71e1",
+    "backend/tests/test_audit_remediation.py": "2284a0f083ece799c0937a1a7066cc6b5a2ef0121bb93977baae616dfbc0353d",
+    "license-worker/tests/worker-wasm-loader.mjs": "fd8d1a99d01f946eeeb2dbd0d2bd78bd18f4635035d0eb65b888dc891e56fc16",
+    "sync-server/tests/test_audit_remediation.py": "8d41908fe52dbb3f86aea2fee22b17b53f52affd10f0e14738bd71fcf6be80fa",
+    "updater/tests/test_audit_remediation.py": "fd068cd2d9e0214e67a263e56d07e5178727fe812fbb3b961b62cd4d9035d1d7"
+  },
+  "frontend": {
+    "cloud_build": "passed",
+    "desktop_build": "passed",
+    "unit_tests_passed": 76
+  },
+  "worker": {
+    "tests_passed": 8,
+    "static_wasm_loader": "test-only Cloudflare import compatibility"
+  },
+  "production_deployed": false,
+  "installer_published": false,
+  "local_session_secret_rotated": true,
+  "external_vendor_keys_rotated": false,
+  "original_shop_data_modified": false,
+  "known_open": "See ANTIGRAVITY_REAUDIT_2026-12-19.md; C-2 and H-6 are not closed.",
+  "resolved_failures": {
+    "audit-final-extra19.xml": "Only failure was obsolete first-12-character prompt assertion. Updated to 20 and passed audit-lan-prompt19.xml. Other 80 cases passed."
+  }
+}

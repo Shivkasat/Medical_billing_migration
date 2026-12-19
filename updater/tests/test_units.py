@@ -139,8 +139,10 @@ def test_backup_port_parses_the_cli_line_and_builds_restore():
     b = ports.ServiceExeBackup("C:\\app\\service\\medverse_service.exe", "C:\\ProgramData\\Medverse", run=fake_run)
     assert b.create() == "C:\\ProgramData\\Medverse\\backups\\medverse_manual_20261201.dump"
     b.verify("C:\\x.dump")
-    assert calls[0][1:] == ["db", "backup", "--reason", "manual"]
-    assert calls[1][1:] == ["db", "verify", "C:\\x.dump"]
+    assert calls[0][1:] == ["db", "start"]
+    assert calls[1][1:] == ["db", "backup", "--reason", "manual"]
+    assert calls[2][1:] == ["db", "stop"]
+    assert calls[3][1:] == ["db", "verify", "C:\\x.dump"]
 
 
 def test_restore_starts_postgresql_first_and_stops_it_after_even_when_the_restore_fails():

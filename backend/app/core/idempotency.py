@@ -148,7 +148,9 @@ async def idempotency_middleware(request: Request, call_next):
             s.commit()
         else:
             log.warning("idempotent answer not stored (too large)")
-            release()
+            if row is not None:
+                row.state, row.completed_at = "unknown", datetime.now(timezone.utc)
+                s.commit()
     finally:
         s.close()
     out = Response(content=data, status_code=response.status_code)

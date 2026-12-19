@@ -6,8 +6,7 @@ Client billing core + sales read — Steps 4i / 4j (Flask routes.py L1229-L1413)
   GET  /api/sales?q=&date_from=&date_to=&tz_offset=   (login only; dates = local YYYY-MM-DD, inclusive — core/date_filter.py)
   GET  /api/sales/{sid}              (login only)
 
-Kept 1:1 with Flask (D25, default): no audit row for a sale (Flask never logged one — K17); duplicate product lines
-are each checked against the *unreduced* stock (K28); any unparsable number / non-object item = generic 500.
+Kept 1:1 with Flask (D25, default): no audit row for a sale (Flask never logged one — K17); duplicate product lines are checked against cumulative requested stock; any unparsable number / non-object item = generic 500.
 Changed (D25, K4 fix): the shop's `clients` row is locked before the invoice number is read, so concurrent bills
 of one shop queue up instead of colliding on UNIQUE(client_id, invoice_no).
 """
@@ -23,6 +22,7 @@ from app.core.batches import consume_batches_fefo
 from app.core.billing import _now, _sale, _sitem, _spay, generate_invoice_no, round2, sale_paid
 from app.core.sale_tax import calculate_lines, refunded_quantities
 from app.core.body import lenient_json
+from app.core.financial_input import finite_totals, sale_inputs
 from app.core.date_filter import filter_sales_by_bounds, sale_date_bounds
 from app.core.deps import ClientContext, get_tenant, require_client, require_permission
 from app.core.gmail_invoices import queue_automatic_invoice
@@ -82,6 +82,7 @@ def create_sale(
             raise HTTPException(status_code=400, detail="Doctor registration number is too long (max 40 characters).")
         payment_mode = (data.get("payment_mode") or "Cash").strip()
         payment_splits = data.get("payment_splits") or []
+        sale_inputs(discount_value, gst_percent, discount_type, payment_splits)
         is_due = bool(data.get("is_due"))
         sale_status = "due" if is_due else "paid"
 
@@ -94,6 +95,7 @@ def create_sale(
         line_items = []
         subtotal = 0.0
         total_purchase_cost = 0.0
+        requested_quantities = {}
 
         for item in items:
             pid = int(item.get("product_id"))
@@ -105,7 +107,8 @@ def create_sale(
             if not prod:
                 raise HTTPException(status_code=404, detail=f"Product id={pid} not found.")
             avail = bs.available(db, t.client_id, prod, branch.id)   # D38: this branch's stock only
-            if avail < quantity:
+            requested_quantities[pid] = requested_quantities.get(pid, 0) + quantity
+            if avail < requested_quantities[pid]:
                 raise HTTPException(
                     status_code=400,
                     detail=f"Insufficient stock for '{prod.name}'. Available: {avail}",
@@ -146,6 +149,7 @@ def create_sale(
             gst_amount = round2(taxable * gst_percent / 100)
         grand_total = round2(taxable + gst_amount)
         profit = round2(subtotal - total_purchase_cost - discount)
+        finite_totals(subtotal, discount, gst_amount, grand_total, profit)
 
         splits_json = json.dumps(payment_splits)
         amount_paid = (
@@ -153,6 +157,8 @@ def create_sale(
             else round2(sum(float(s.get("amount") or 0) for s in payment_splits))
             if payment_splits else grand_total
         )
+        if not is_due and amount_paid < grand_total - 0.005:
+            raise HTTPException(400, "Split payments do not cover the bill. Use Due for an unpaid bill.")
 
         sale = t.create(
             Sale,

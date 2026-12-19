@@ -73,12 +73,12 @@ switch ($Action) {
         Run $exe @('tool', 'service-xml', '--template', $tmpl, '--out', $xmlOut, '--exe', $exe, '--home', $ServiceHome, '--mode', $Mode, '--pg-bin', $pg, '--service-name', $ServiceName)
         if (-not (Get-Svc)) {
             Run $wrapper @('install')
-            Run 'sc.exe' @('config', $ServiceName, 'obj=', $account)
-            Run 'sc.exe' @('failureflag', $ServiceName, '1')
+            Run (Join-Path $env:SystemRoot 'System32\sc.exe') @('config', $ServiceName, 'obj=', $account)
+            Run (Join-Path $env:SystemRoot 'System32\sc.exe') @('failureflag', $ServiceName, '1')
         }
-        foreach ($p in @($AppDir)) { Run 'icacls.exe' @($p, '/grant', "${account}:(OI)(CI)RX") }
-        Run 'icacls.exe' @((Join-Path $ServiceHome 'logs'), '/grant', "${account}:(OI)(CI)M")
-        Run 'icacls.exe' @($svcDir, '/inheritance:r', '/grant:r', '*S-1-5-18:(OI)(CI)F', '*S-1-5-32-544:(OI)(CI)F', "${account}:(OI)(CI)RX")
+        foreach ($p in @($AppDir)) { Run (Join-Path $env:SystemRoot 'System32\icacls.exe') @($p, '/grant', "${account}:(OI)(CI)RX") }
+        Run (Join-Path $env:SystemRoot 'System32\icacls.exe') @((Join-Path $ServiceHome 'logs'), '/grant', "${account}:(OI)(CI)M")
+        Run (Join-Path $env:SystemRoot 'System32\icacls.exe') @($svcDir, '/inheritance:r', '/grant:r', '*S-1-5-18:(OI)(CI)F', '*S-1-5-32-544:(OI)(CI)F', "${account}:(OI)(CI)RX")
         Run $exe @('tool', 'acl', '--home', $ServiceHome, '--account', $account)
         Write-Host "OK service '$ServiceName' installed (mode $Mode, account $account)"
     }
@@ -110,7 +110,7 @@ switch ($Action) {
         if ($s) {
             Stop-Medverse
             $wrapper = if ($ServiceHome) { Join-Path $ServiceHome ("service\" + $ServiceName + '.exe') } else { $null }
-            if ($wrapper -and (Test-Path $wrapper)) { Run $wrapper @('uninstall') } else { Run 'sc.exe' @('delete', $ServiceName) }
+            if ($wrapper -and (Test-Path $wrapper)) { Run $wrapper @('uninstall') } else { Run (Join-Path $env:SystemRoot 'System32\sc.exe') @('delete', $ServiceName) }
         }
         Write-Host 'OK service removed (shop data not touched)'
     }

@@ -28,14 +28,11 @@ Decided difference from Flask (see MIGRATION_TRACKER):
   * D20: the single purchase's `purchase.create` audit row is added BEFORE the commit. Flask called log_tenant_action()
     after db.session.commit() (L822) and never committed again, so that row was rolled back (never stored).
 
-Kept 1:1 on purpose (D23, default — see tracker): bulk purchase writes NO audit row and neither does the product it may
-create (K17 pattern); `supplier_id` is not checked against the shop's own suppliers (K24 pattern); no row lock on the
-product / batch, so `stock_qty` is a plain read-modify-write (K26); single purchase has no upper bound on quantity
-(bulk caps at 100000); a bad `date` is a 500 on the single route but a 400 "Invalid date." on bulk; single parses the
-expiry as ISO only, bulk also accepts `MM/YY`; a non-numeric `product_id` / `quantity` / `purchase_cost` / `gst_percent`
-/ `mrp` on the single route is a generic 500 (not a 400); a non-string text field is a 500; negative single
-`purchase_cost` is accepted; a non-object body is treated as `{}` (Flask would 500) — the same harmless difference as
-settings / suppliers / products.
+Compatibility retained: bulk purchase and product creation do not add an audit row (K17); single quantity has no legacy upper bound
+(bulk caps at 100000); bad single-route dates/text may still return generic 500 while bulk dates return 400; expiry formats differ.
+Audit remediation (19 December 2026) supersedes K24/K26: supplied suppliers are tenant-validated and stock writers take the shared
+shop lock in every deployment mode. Cost, GST and MRP reject negative/non-finite values; bulk percentage discounts/GST are bounded.
+
 
 Payment fields (2026-10-23, stockist ledger, core/purchase_bills.py): the bulk body may also carry `payment_mode` (Cash / UPI / Card /
 Bank Transfer / Cheque / Split / Due), `payment_splits` [{mode, amount}] and `bill_total` (the form's Net Payable). Then ONE
@@ -60,6 +57,7 @@ from app.core.branches import Scope, active_branch, branch_scope, ensure_default
 from app.core import branch_stock as bs
 from app.models.branch import Branch
 from app.core.body import lenient_json
+from app.core.financial_input import nonnegative
 from app.core.deps import ClientContext, get_tenant, require_client, require_permission
 from app.core.purchase_bills import create_bill, lines_total, parse_payment, pick_total, require_supplier
 from app.core.shop import LOW_STOCK_THRESHOLD
@@ -177,12 +175,12 @@ def add_purchase(
     if quantity <= 0:
         raise HTTPException(status_code=400, detail="Quantity must be > 0.")
 
-    lock_shop_for_stock(db, t.client_id)   # S4c: desktop modes only, same lock as billing (a purchase racing a sale lost stock updates)
+    lock_shop_for_stock(db, t.client_id)   # Same stock lock as billing in every deployment mode
     prod = t.query(Product).filter_by(id=product_id).first()
     if not prod:
         raise HTTPException(status_code=404, detail="Product not found.")
 
-    purchase_cost = float(data.get("purchase_cost") or 0)
+    purchase_cost = nonnegative(data.get("purchase_cost") or 0, "Purchase cost")
     supplier_id = data.get("supplier_id")
     if supplier_id:
         try:
@@ -190,13 +188,14 @@ def add_purchase(
         except (ValueError, TypeError):
             supplier_id = None
 
+    require_supplier(t, supplier_id, needed=False)
     purchase_date = data.get("date") or date.today().isoformat()
 
     batch_no = (data.get("batch_no") or "").strip()[:60]
     hsn_code = (data.get("hsn_code") or "").strip()[:20]
-    gst_percent = float(data.get("gst_percent") or prod.gst_percent or 0)
+    gst_percent = nonnegative(data.get("gst_percent") or prod.gst_percent or 0, "GST", 100)
     mrp_raw = data.get("mrp")
-    mrp = float(mrp_raw) if mrp_raw not in (None, "") else None
+    mrp = nonnegative(mrp_raw, "MRP") if mrp_raw not in (None, "") else None
 
     expiry_date = None
     expiry_raw = (data.get("expiry_date") or "").strip()
@@ -273,8 +272,7 @@ def book_bulk_lines(data: dict, t: TenantScope, db: Session, branch_id: Optional
         purchase_date = date.fromisoformat(purchase_date_str)
     except ValueError:   # only ValueError, like Flask: a non-string truthy date (e.g. 5) is a TypeError -> 500
         raise HTTPException(status_code=400, detail="Invalid date.")
-    if data.get("payment_mode") and supplier_id:
-        require_supplier(t, supplier_id, needed=False)   # before any product is staged: a foreign / unknown id is a clean 400 (K24 stays for requests without payment fields)
+    require_supplier(t, supplier_id, needed=False)
 
     source = (data.get("source") or "").strip()  # e.g. "ocr_invoice_scan"
     # Optional: the wholesaler's own bill number, stored on every line of this bill (Bill Entry screen).
@@ -302,12 +300,17 @@ def book_bulk_lines(data: dict, t: TenantScope, db: Session, branch_id: Optional
             raise HTTPException(status_code=400, detail=f"Item {idx + 1} ({name}): quantity looks unrealistic.")
         if cost < 0:
             raise HTTPException(status_code=400, detail=f"Item {idx + 1} ({name}): cost cannot be negative.")
+        nonnegative(cost, f"Item {idx + 1}: purchase cost")
 
         # Optional medical/pharma wholesale-invoice fields — every one of these is fine to omit (stays None/0).
         free_qty = _num(raw, "free_qty", int, 0)
         discount_percent = _num(raw, "discount_percent", float, 0)
         item_gst_percent = _num(raw, "gst_percent", float, 0)
         mrp = _num(raw, "mrp", float, None)
+        nonnegative(discount_percent, f"Item {idx + 1}: discount", 100)
+        nonnegative(item_gst_percent, f"Item {idx + 1}: GST", 100)
+        if mrp is not None:
+            nonnegative(mrp, f"Item {idx + 1}: MRP")
         batch_no = (raw.get("batch_no") or "").strip()[:60]
         hsn_code = (raw.get("hsn_code") or "").strip()[:20]
         pack_size = (raw.get("pack_size") or "").strip()[:40]

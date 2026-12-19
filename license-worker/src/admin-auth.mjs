@@ -17,7 +17,16 @@ export async function adminLogin(request, env) {
       || typeof body.password !== "string" || body.password.length > 200) {
     return problem(422, "invalid_request", "The request is not valid.");
   }
-  const user = await env.DB.prepare("SELECT * FROM admin_users WHERE username = ?").bind(body.username).first();
+  const user = await env.DB.prepare("SELECT * FROM admin_users WHERE username = ?").bind(body.username.trim().toLowerCase()).first();
+  const now = new Date();
+  if (user?.locked_until && new Date(user.locked_until) > now) {
+    return problem(423, "account_locked", "Too many failed sign-ins. Try again later.");
+  }
+  if (user?.locked_until && new Date(user.locked_until) <= now) {
+    await env.DB.prepare("UPDATE admin_users SET failed_attempts=0,locked_until=NULL WHERE id=?").bind(user.id).run();
+    user.failed_attempts = 0;
+    user.locked_until = null;
+  }
   const valid = await verifyAdminPassword(user?.password_hash ?? env.ADMIN_DUMMY_HASH, body.password);
   if (!valid || !user?.enabled) {
     if (user?.enabled) await env.DB.prepare("UPDATE admin_users SET failed_attempts=failed_attempts+1,locked_until=CASE WHEN failed_attempts>=4 THEN ? ELSE locked_until END WHERE id=?")
@@ -36,13 +45,18 @@ export async function adminLogin(request, env) {
     return Response.json({ token, username: user.username, role: user.role, expires_at: expiresAt, mfa_enabled: false, mfa_setup_required: true }, { headers: { "Cache-Control": "no-store" } });
   }
   if (!body.otp) return problem(401, "mfa_required", "Enter the 6-digit code of your authenticator app.");
-  const rawKey = Uint8Array.from(atob(env.ADMIN_MFA_KEY), (value) => value.charCodeAt(0));
-  const key = await crypto.subtle.importKey("raw", rawKey, "AES-GCM", false, ["decrypt"]);
-  const sealed = Uint8Array.from(atob(user.mfa_secret_encrypted), (value) => value.charCodeAt(0));
-  const secret = new TextDecoder().decode(await crypto.subtle.decrypt(
-    { name: "AES-GCM", iv: sealed.slice(0, 12), additionalData: new TextEncoder().encode(user.id) },
-    key, sealed.slice(12),
-  ));
+  let secret;
+  try {
+    const rawKey = Uint8Array.from(atob(env.ADMIN_MFA_KEY), (value) => value.charCodeAt(0));
+    const key = await crypto.subtle.importKey("raw", rawKey, "AES-GCM", false, ["decrypt"]);
+    const sealed = Uint8Array.from(atob(user.mfa_secret_encrypted), (value) => value.charCodeAt(0));
+    secret = new TextDecoder().decode(await crypto.subtle.decrypt(
+      { name: "AES-GCM", iv: sealed.slice(0, 12), additionalData: new TextEncoder().encode(user.id) },
+      key, sealed.slice(12),
+    ));
+  } catch {
+    return problem(503, "mfa_unavailable", "Authenticator verification is temporarily unavailable.");
+  }
   const step = await verifyTotp(secret, body.otp, user.last_totp_step);
   if (step == null) {
     await env.DB.prepare("UPDATE admin_users SET failed_attempts=failed_attempts+1,locked_until=CASE WHEN failed_attempts>=4 THEN ? ELSE locked_until END WHERE id=?")

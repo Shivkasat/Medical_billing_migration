@@ -25,6 +25,7 @@ from app.core import branch_stock as bs
 from app.core.billing import round2
 from app.core.sale_tax import calculate_lines
 from app.core.body import lenient_json
+from app.core.financial_input import finite_totals, sale_inputs
 from app.core.deps import ClientContext, get_tenant, require_permission
 from app.core.tenancy import TenantScope
 from app.database import get_db
@@ -70,6 +71,7 @@ def edit_sale(
             raise HTTPException(status_code=400, detail="Doctor registration number is too long (max 40 characters).")
         payment_mode = (data.get("payment_mode") or "Cash").strip()
         payment_splits = data.get("payment_splits") or []
+        sale_inputs(discount_value, gst_percent, discount_type, payment_splits)
         is_due = bool(data.get("is_due"))
 
         db.query(Client).filter_by(id=t.client_id).with_for_update().first()
@@ -158,6 +160,7 @@ def edit_sale(
             gst_amount = round2(taxable * gst_percent / 100)
         grand_total = round2(taxable + gst_amount)
 
+        finite_totals(subtotal, discount, gst_amount, grand_total, subtotal - cost - discount)
         pays = t.query(SalePayment).filter_by(sale_id=sid).all()
         for p in pays:
             if (p.note or "") == "Split payment":
@@ -169,6 +172,8 @@ def edit_sale(
         else:
             status = "paid"
             amount_paid = round2(sum(float(s.get("amount") or 0) for s in payment_splits)) if payment_splits else grand_total
+            if amount_paid < grand_total - 0.005:
+                raise HTTPException(400, "Split payments do not cover the bill. Use Due for an unpaid bill.")
             for sp in payment_splits:
                 amt = round2(float(sp.get("amount") or 0))
                 if amt > 0:

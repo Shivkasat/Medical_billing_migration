@@ -152,7 +152,7 @@ def _parent_uuid(session: Session, o):
     if pid is None:
         return None
     cls = S.model_for(parent_table)
-    return session.execute(select(cls.sync_uuid).where(cls.id == pid)).scalar_one_or_none()
+    return session.execute(select(cls.sync_uuid).where(cls.id == pid, cls.client_id == o.client_id)).scalar_one_or_none()
 
 
 # ───────────────────────── lookups id -> sync_uuid (per commit cache) ─────────────────────────
@@ -160,15 +160,15 @@ class Lookup:
     def __init__(self, session: Session):
         self.s, self.cache = session, {}
 
-    def uuid_of(self, table: str, local_id):
+    def uuid_of(self, table: str, local_id, client_id: int):
         if local_id is None:
             return None
-        k = (table, local_id)
+        k = (table, local_id, client_id)
         if k not in self.cache:
             cls = S.model_for(table)
-            v = self.s.execute(select(cls.sync_uuid).where(cls.id == local_id)).scalar_one_or_none()
+            v = self.s.execute(select(cls.sync_uuid).where(cls.id == local_id, cls.client_id == client_id)).scalar_one_or_none()
             if v is None:                        # the master row is gone: its tombstone remembers the local id (reason = "id:<n>")
-                v = self.s.execute(select(Tombstone.entity_uuid).where(Tombstone.entity_type == table, Tombstone.reason == f"id:{local_id}")
+                v = self.s.execute(select(Tombstone.entity_uuid).where(Tombstone.client_id == client_id, Tombstone.entity_type == table, Tombstone.reason == f"id:{local_id}")
                                    .order_by(Tombstone.id.desc()).limit(1)).scalar_one_or_none()
             self.cache[k] = v
         return self.cache[k]
@@ -180,7 +180,7 @@ def row_dict(lk: Lookup, o, *, skip_fk: str | None = None) -> dict:
     for c in S.columns_for(table, skip_fk=skip_fk):
         v = getattr(o, c.name)
         tgt = S.fk_target(c)
-        out[S.uuid_key(c.name) if tgt else c.name] = (str(lk.uuid_of(tgt, v)) if lk.uuid_of(tgt, v) else None) if tgt else S.to_json_value(v)
+        out[S.uuid_key(c.name) if tgt else c.name] = (str(lk.uuid_of(tgt, v, o.client_id)) if lk.uuid_of(tgt, v, o.client_id) else None) if tgt else S.to_json_value(v)
     if table == "sales":                       # S5d: `invoice_no` on the wire is the PRINTED number; the receiver derives its own unique key (the `~xxxx` marker never travels)
         from app.models.sync import display_of
         out["display_invoice_no"] = getattr(o, "display_invoice_no", None) or display_of(o.invoice_no)
@@ -193,7 +193,7 @@ def _children(session: Session, lk: Lookup, parent_obj, table: str) -> dict:
     pid_by_table = {"sales": parent_obj.id, "purchase_bills": parent_obj.id}
     for child_table, fk, key in S.DOCS[table]:
         cls = S.model_for(child_table)
-        rows = session.execute(select(cls).where(getattr(cls, fk) == pid_by_table[table], cls.client_id == parent_obj.client_id).order_by(cls.id)).scalars().all()
+        rows = session.execute(select(cls).where(getattr(cls, fk) == pid_by_table[table], cls.client_id == parent_obj.client_id).order_by(cls.id).execution_options(include_voided=True)).scalars().all()
         out[key] = [row_dict(lk, r, skip_fk=fk) for r in rows]
     return out
 
@@ -211,14 +211,14 @@ def _movements(session: Session, lk: Lookup, own: uuid.UUID, client_id: int) -> 
     key = f"movements_wm:{client_id}"
     wm = int(get_state(session, key, 0) or 0)
     rows = session.execute(select(M).where(M.client_id == client_id, M.id > wm, (M.device_id.is_(None)) | (M.device_id == own)).order_by(M.id)).scalars().all()
-    top = session.execute(select(func.max(M.id)).where(M.client_id == client_id)).scalar_one() or 0
+    top = rows[-1].id if rows else wm
     out = []
     for m in rows:
-        out.append((m.id, {"movement_uuid": str(m.movement_uuid), "product_uuid": _s(lk.uuid_of("products", m.product_id)), "batch_uuid": _s(lk.uuid_of("product_batches", m.batch_id)),
-                           "branch_uuid": _s(lk.uuid_of("branches", m.branch_id)), "qty_delta": int(m.qty_delta), "reason": m.reason, "source_type": m.source_type,
-                           "source_uuid": _s(m.source_uuid), "_unresolved": [n for n, a, b in (("product", m.product_id, lk.uuid_of("products", m.product_id)),
-                                                                                              ("batch", m.batch_id, lk.uuid_of("product_batches", m.batch_id)),
-                                                                                              ("branch", m.branch_id, lk.uuid_of("branches", m.branch_id))) if a is not None and b is None]},
+        out.append((m.id, {"movement_uuid": str(m.movement_uuid), "product_uuid": _s(lk.uuid_of("products", m.product_id, m.client_id)), "batch_uuid": _s(lk.uuid_of("product_batches", m.batch_id, m.client_id)),
+                           "branch_uuid": _s(lk.uuid_of("branches", m.branch_id, m.client_id)), "qty_delta": int(m.qty_delta), "reason": m.reason, "source_type": m.source_type,
+                           "source_uuid": _s(m.source_uuid), "_unresolved": [n for n, a, b in (("product", m.product_id, lk.uuid_of("products", m.product_id, m.client_id)),
+                                                                                              ("batch", m.batch_id, lk.uuid_of("product_batches", m.batch_id, m.client_id)),
+                                                                                              ("branch", m.branch_id, lk.uuid_of("branches", m.branch_id, m.client_id))) if a is not None and b is None]},
                     m.source_uuid))
     if rows:
         session.execute(update(M).where(M.id.in_([r.id for r in rows]), M.device_id.is_(None)).values(device_id=own))
@@ -477,4 +477,4 @@ def _hide_voided(state) -> None:
 
 
 def session_applying(state) -> bool:
-    return False
+    return bool(state.session.info.get("sync_applying"))

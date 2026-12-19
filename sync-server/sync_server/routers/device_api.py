@@ -38,6 +38,8 @@ async def _model(request: Request, cls, max_bytes: int = 64 * 1024):
 async def register(request: Request, authorization: str | None = Header(default=None)):
     _need_token(authorization)
     ctx = ctx_of(request)
+    with db_session(ctx) as auth_session:
+        authenticate_device(ctx, auth_session, authorization, require_registered=False)
     body = await _model(request, RegisterIn)
     try:
         with db_session(ctx) as s:
@@ -54,6 +56,8 @@ async def register(request: Request, authorization: str | None = Header(default=
 async def heartbeat(request: Request, authorization: str | None = Header(default=None)):
     _need_token(authorization)
     ctx = ctx_of(request)
+    with db_session(ctx) as auth_session:
+        authenticate_device(ctx, auth_session, authorization)
     body = await _model(request, HeartbeatIn)
     with db_session(ctx) as s:
         p = authenticate_device(ctx, s, authorization)
@@ -73,6 +77,8 @@ async def push(request: Request, authorization: str | None = Header(default=None
     _need_token(authorization)
     ctx = ctx_of(request)
     lim = ctx.settings.limits
+    with db_session(ctx) as auth_session:
+        authenticate_device(ctx, auth_session, authorization)
     raw = await read_json_limited(request, lim.max_batch_bytes)
     events = raw.get("events") if isinstance(raw, dict) else None
     if not isinstance(events, list) or not events:
@@ -101,6 +107,8 @@ def pull(request: Request, after: int = Query(default=0, ge=0), limit: int = Que
 async def upload_conflicts(request: Request, authorization: str | None = Header(default=None)):
     _need_token(authorization)
     ctx = ctx_of(request)
+    with db_session(ctx) as auth_session:
+        authenticate_device(ctx, auth_session, authorization)
     body = await _model(request, ConflictsIn, max_bytes=ctx.settings.limits.max_batch_bytes)
     if len(body.conflicts) > ctx.settings.limits.max_conflicts_per_request:
         raise E.BatchTooLarge(f"At most {ctx.settings.limits.max_conflicts_per_request} conflicts per request.")

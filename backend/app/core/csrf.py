@@ -61,7 +61,7 @@ def _ensure_cookie(request: Request, response: Response) -> None:
 
 
 async def csrf_middleware(request: Request, call_next):
-    is_bearer_scanner = request.url.path.startswith("/api/scanner/") and (request.headers.get("Authorization") or "").lower().startswith("bearer ")
+    is_bearer_scanner = request.url.path in ("/api/scanner/scan", "/api/scanner/disconnect") and (request.headers.get("Authorization") or "").lower().startswith("bearer ")
     if settings.csrf_enabled and request.method in UNSAFE_METHODS and request.url.path not in CSRF_EXEMPT_PATHS and not is_bearer_scanner:
         cookie = request.cookies.get(CSRF_COOKIE)
         header = request.headers.get(CSRF_HEADER)

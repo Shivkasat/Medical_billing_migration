@@ -60,7 +60,10 @@ def build(home: Path, channel_override: str | None = None):
     cfg = Config(home=home, app_dir=app_dir, base_url=cfgd["base_url"], keys=keys, channel=channel_override or cfgd.get("channel", "stable"),
                  health_timeout=_number(cfgd, "health_timeout_seconds", Config.health_timeout, HEALTH_TIMEOUT_RANGE),
                  health_interval=_number(cfgd, "health_interval_seconds", Config.health_interval, HEALTH_INTERVAL_RANGE))
-    ports = Ports(health=LoopbackJson(cfgd.get("local_url", "http://127.0.0.1:8470")), service=ScService(cfgd.get("service_name", "Medverse")),
+    marker = json.loads((home / "config" / "install.json").read_text(encoding="utf-8"))
+    lan = marker.get("mode") == "lan_server"
+    local_url = cfgd.get("local_url", "https://127.0.0.1:8443" if lan else "http://127.0.0.1:8470")
+    ports = Ports(health=LoopbackJson(local_url, ca_file=home / "config" / "tls" / "ca.pem" if lan else None), service=ScService(cfgd.get("service_name", "Medverse")),
                   backup=ServiceExeBackup(str(app_dir / "service" / "medverse_service.exe"), str(home)), installer=SilentInstaller(),
                   authenticode=PowerShellVerifier(cfgd.get("trusted_thumbprints", [])))
     return cfg, ports

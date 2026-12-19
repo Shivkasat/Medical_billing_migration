@@ -4,7 +4,7 @@
   "type": "module",
   "scripts": {
     "build:wasm": "node scripts/build-wasm.mjs",
-    "test": "node --test tests/licensing.test.mjs"
+    "test": "node --experimental-loader ./tests/worker-wasm-loader.mjs --test tests/licensing.test.mjs"
   },
   "dependencies": {
     "hash-wasm": "4.13.0"

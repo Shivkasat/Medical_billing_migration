@@ -64,11 +64,12 @@ def export_sales_csv(
         w.writerow(["Invoice No", "Date", "Customer", "Phone", "Subtotal", "Discount",
                     "Discount Type", "GST %", "GST Amount", "Grand Total", "Payment", "Profit"])
         for s in rows:
-            w.writerow([s.invoice_no,
+            from app.core.csv_export import safe_cell
+            w.writerow([safe_cell(s.invoice_no),
                         s.sale_date.isoformat() if s.sale_date else "",
-                        s.customer_name, s.customer_phone,
-                        s.subtotal, s.discount, s.discount_type, s.gst_percent,
-                        s.gst_amount, s.grand_total, s.payment_mode, s.profit])
+                        safe_cell(s.customer_name), safe_cell(s.customer_phone),
+                        s.subtotal, s.discount, safe_cell(s.discount_type), s.gst_percent,
+                        s.gst_amount, s.grand_total, safe_cell(s.payment_mode), s.profit])
         return Response(out.getvalue(), media_type="text/csv",
                         headers={"Content-Disposition": "attachment; filename=sales_history.csv"})
     except Exception:

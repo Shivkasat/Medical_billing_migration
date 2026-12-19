@@ -7,6 +7,16 @@ import { adminMfa } from "./admin-mfa.mjs";
 import { adminReleases } from "./admin-releases.mjs";
 
 const headers = { "Cache-Control": "no-store" };
+async function adminAsset(request, env) {
+  const asset = await env.ASSETS.fetch(request);
+  const response = new Response(asset.body, asset);
+  response.headers.set("X-Frame-Options", "DENY");
+  response.headers.set("X-Content-Type-Options", "nosniff");
+  response.headers.set("Referrer-Policy", "no-referrer");
+  response.headers.set("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'");
+  return response;
+}
+
 
 async function recordDenial(response, env, action, ctx) {
   if (response.status >= 400 && response.status < 500 && response.status !== 429) {
@@ -90,12 +100,12 @@ export default {
     }
     if (pathname === "/" || pathname === "/admin-ui" || pathname === "/admin-ui/") {
       const assetUrl = new URL("/", request.url);
-      return env.ASSETS.fetch(new Request(assetUrl, request));
+      return adminAsset(new Request(assetUrl, request), env);
     }
     if (pathname.startsWith("/admin-ui/assets/")) {
       const assetUrl = new URL(request.url);
       assetUrl.pathname = pathname.slice("/admin-ui".length);
-      return env.ASSETS.fetch(new Request(assetUrl, request));
+      return adminAsset(new Request(assetUrl, request), env);
     }
     return Response.json({ detail: "Not found" }, { status: 404, headers });
   },

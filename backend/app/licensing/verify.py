@@ -45,11 +45,11 @@ def b64u_encode(raw: bytes) -> str:
 
 
 def b64u_decode(text: str) -> bytes:
-    if not isinstance(text, str) or not text.isascii():
+    if not isinstance(text, str) or not text or any(c not in "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-" for c in text):
         raise TokenError("malformed", "not base64url text")
     pad = "=" * (-len(text) % 4)
     try:
-        return base64.urlsafe_b64decode(text + pad)
+        return base64.b64decode(text + pad, altchars=b"-_", validate=True)
     except (binascii.Error, ValueError) as exc:
         raise TokenError("malformed", "bad base64url") from exc
 

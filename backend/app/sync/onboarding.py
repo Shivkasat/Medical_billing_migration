@@ -118,10 +118,17 @@ class PgBackup:
         import re
         self.url, self.bin, self.folder = re.sub(r"^postgresql\+\w+://", "postgresql://", str(url)), pg_bin, Path(folder)      # libpq wants the plain scheme
 
+    def _connection(self):
+        from sqlalchemy.engine import make_url
+        url = make_url(self.url)
+        env = dict(os.environ, PGPASSWORD=url.password or "")
+        return ["--dbname", url.set(password=None).render_as_string(hide_password=False)], env
+
     def backup(self, label: str = "prejoin") -> dict:
         self.folder.mkdir(parents=True, exist_ok=True)
         dest = self.folder / f"{label}-{datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S%f')}.dump"
-        r = subprocess.run([os.path.join(self.bin, "pg_dump"), "-Fc", "-f", str(dest), "--dbname", self.url], capture_output=True, text=True, timeout=3600)
+        args, env = self._connection()
+        r = subprocess.run([os.path.join(self.bin, "pg_dump"), "-Fc", "-f", str(dest), *args], env=env, capture_output=True, text=True, timeout=3600)
         if r.returncode != 0:
             raise OnboardingError("pg_dump failed: " + r.stderr.strip()[-300:])
         lst = subprocess.run([os.path.join(self.bin, "pg_restore"), "-l", str(dest)], capture_output=True, text=True, timeout=600)
@@ -132,7 +139,8 @@ class PgBackup:
     def restore(self, info: dict) -> None:
         if _sha(Path(info["path"])) != info["sha256"]:
             raise OnboardingError("The backup file changed since it was taken; refusing to restore it.")
-        r = subprocess.run([os.path.join(self.bin, "pg_restore"), "--clean", "--if-exists", "--no-owner", "--dbname", self.url, info["path"]], capture_output=True, text=True, timeout=3600)
+        args, env = self._connection()
+        r = subprocess.run([os.path.join(self.bin, "pg_restore"), "--clean", "--if-exists", "--no-owner", *args, info["path"]], env=env, capture_output=True, text=True, timeout=3600)
         if r.returncode not in (0, 1):                 # 1 = warnings only (e.g. a missing object to drop)
             raise OnboardingError("pg_restore failed: " + r.stderr.strip()[-300:])
 
@@ -179,6 +187,10 @@ class Onboarding:
 
     # ----- one step
     def step(self) -> str | None:
+        with self.agent.lock:
+            return self._step_locked()
+
+    def _step_locked(self) -> str | None:
         st = self.state()
         if st is None:
             raise OnboardingError("Onboarding has not been started.")

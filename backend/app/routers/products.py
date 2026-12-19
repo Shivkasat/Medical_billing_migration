@@ -30,9 +30,8 @@ Decided differences from Flask (see MIGRATION_TRACKER):
     request teardown (never stored).
 
 Kept 1:1 on purpose (D22, default — see tracker): product CREATE writes no audit row (Flask never logged it, K17);
-`stock_qty` is saved straight on the product WITHOUT creating a `product_batches` row; `supplier_id` is not checked
-against the shop's own suppliers; `low_stock_threshold` 0 / blank becomes 5 (`int(x or 5)`); PUT does not touch
-latest_batch_no / latest_expiry_date, and hsn_code / pack_size / mfg_code only when the body carries them (B3 below); NaN / Infinity prices pass validation;
+`stock_qty` is saved straight on the product WITHOUT creating a `product_batches` row; `supplier_id` must belong to the shop; `low_stock_threshold` 0 / blank becomes 5 (`int(x or 5)`); PUT does not touch
+latest_batch_no / latest_expiry_date, and hsn_code / pack_size / mfg_code only when the body carries them (B3 below); non-finite prices and negative/out-of-range GST are rejected;
 `{pid:int}` in the path (Flask `<int:pid>`) so a non-numeric id is a plain 404, not a 400.
 
 Config section B3 (NEW, not in Flask - see MIGRATION_TRACKER / config_plan):
@@ -49,6 +48,7 @@ Config section B3 (NEW, not in Flask - see MIGRATION_TRACKER / config_plan):
 NOTE: no `from __future__ import annotations` — keeps FastAPI's dependency/annotation resolution simple.
 """
 import random
+import math
 import string
 from typing import Any, Optional
 
@@ -62,6 +62,7 @@ from sqlalchemy.orm import Session
 
 from app.core.audit import log_tenant_action
 from app.core.body import lenient_json
+from app.core.purchase_bills import require_supplier
 from app.core.deps import ClientContext, get_tenant, require_client, require_permission
 from app.core.shop import LOW_STOCK_THRESHOLD
 from app.core.tenancy import TenantScope
@@ -98,6 +99,8 @@ def _validate_product(data: dict):
         return None, "Numeric fields must be valid numbers."
     if purchase_price < 0 or selling_price < 0 or stock_qty < 0:
         return None, "Price and stock cannot be negative."
+    if not all(math.isfinite(x) for x in (purchase_price, selling_price, gst_percent)) or not 0 <= gst_percent <= 100:
+        return None, "Prices and GST must be finite, non-negative numbers; GST cannot exceed 100%."
     supplier_id = data.get("supplier_id")
     if supplier_id:
         try:
@@ -255,6 +258,7 @@ def add_product(
     clean, err = _validate_product(data)
     if err:
         raise HTTPException(status_code=400, detail=err)
+    require_supplier(t, clean["supplier_id"], needed=False)
     if _name_taken(t, clean["name"]):   # Config B3: new medicine names are unique per shop (old duplicates are left alone)
         raise HTTPException(status_code=400, detail=_EXISTS)
     opening = clean.pop("stock_qty", 0)
@@ -280,7 +284,8 @@ def update_product(
     clean, err = _validate_product(data)   # Flask validates BEFORE the id lookup: invalid body + unknown id -> 400, not 404
     if err:
         raise HTTPException(status_code=400, detail=err)
-    lock_shop_for_stock(db, t.client_id)   # S4c: desktop modes only (the stock number sent here is applied as a difference)
+    require_supplier(t, clean["supplier_id"], needed=False)
+    lock_shop_for_stock(db, t.client_id)   # All modes: stock is applied as a difference under the shop lock
     p = t.query(Product).filter_by(id=pid).first()
     if not p:
         raise HTTPException(status_code=404, detail="Product not found.")

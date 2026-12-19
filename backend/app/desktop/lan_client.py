@@ -4,7 +4,7 @@ A LAN client PC has NO backend and NO database (ADR D1): this module is part of 
 setup window ends up in functions here, so it is tested without a window. Rules:
   * the address is https only, a host name or a private IPv4 address (PC NAME preferred: a DHCP address can change), default port 8443;
   * the server is checked with `GET /api/lan/identity` over a VERIFIED TLS connection (Windows trust store + the pinned store CA);
-  * a certificate that does not verify is never accepted silently: the owner compares the CA fingerprint (at least 12 hex characters) with the one
+  * a certificate that does not verify is never accepted silently: the owner compares the CA fingerprint (at least 20 hex characters) with the one
     shown on the server PC, and only then the CA is pinned and added to the CURRENT USER's trusted roots so the WebView2 window trusts it too;
   * an API version different from this launcher's is refused with a plain sentence that says which PC to update.
 """
@@ -35,7 +35,7 @@ from app.desktop.lan_identity import API_COMPAT_VERSION
 
 DEFAULT_PORT = 8443
 PROBE_TIMEOUT = 4.0
-MIN_FINGERPRINT_CHARS = 12
+MIN_FINGERPRINT_CHARS = 20
 SETTINGS_FILE = "lan_client.json"
 _HOST_RE = re.compile(r"^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*$")
 

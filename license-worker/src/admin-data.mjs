@@ -97,7 +97,7 @@ export async function adminData(request, env, principal) {
     if (principal.role !== "owner") return problem(403, "forbidden", "Owner access required.");
     const device = await env.DB.prepare("SELECT d.id,l.tenant_id,l.expires_at FROM devices d JOIN licenses l ON l.id=d.license_id WHERE d.id=? AND d.deactivated_at IS NULL AND l.revoked_at IS NULL AND l.starts_at<=? AND l.expires_at>?").bind(recovery[1], at, at).first();
     if (!device) return problem(403, "forbidden", "Select a computer with an active licence.");
-    const expiresAt = new Date(Math.min(Date.now() + 10 * 60000, Date.parse(device.expires_at))).toISOString().replace(/\.\d{3}Z$/, "Z");
+    const expiresAt = new Date(Math.min(Date.parse(at) + 10 * 60000, Date.parse(device.expires_at))).toISOString().replace(/\.\d{3}Z$/, "Z");
     const signingKey = await crypto.subtle.importKey("jwk", JSON.parse(env.LICENCE_SIGNING_JWK), "Ed25519", false, ["sign"]);
     const code = await signEnvelope(signingKey, env.LICENCE_KEY_ID, {
       device_id: device.id, tenant_id: device.tenant_id, issued_at: at.replace(/\.\d{3}Z$/, "Z"), expires_at: expiresAt, id: crypto.randomUUID(),

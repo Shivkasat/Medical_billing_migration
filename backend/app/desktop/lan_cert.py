@@ -248,7 +248,7 @@ def ensure_lan_tls(tls_dir: Path, hostname: str | None = None, ips: list[str] | 
         have_dns, have_ips = _san(srv)
         if have_dns != set(dns) or have_ips != set(addrs):
             reissue = "host name or IP addresses changed"
-        elif srv.issuer != ca.subject or srv.issuer != ca.subject:
+        elif srv.issuer != ca.subject:
             reissue = "issued by a different CA"
         else:
             try:

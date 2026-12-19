@@ -107,6 +107,8 @@ class Updater:
         cur_rev = (self.p.health.get("/healthz") or {}).get("database", {}).get("revision")
         self.pre_revision = cur_rev
         a, b = _rev_num(cur_rev), _rev_num(payload["db_schema_revision"])
+        if a is None or b is None:
+            raise UpdateAbort("failed_no_change", "db_revision_unknown", "Could not verify the database revision. Start Medverse and try again.")
         if a is not None and b is not None and a > b:
             raise UpdateAbort("failed_no_change", "db_newer_than_release", "The database is newer than this release; refused.")
         return inst, payload
@@ -157,6 +159,8 @@ class Updater:
         res.update(backup_file=backup)
         self.log.event("installing", backup=backup)
         try:
+            V.verify_installer_bytes(exe, payload)
+            self.p.authenticode.verify(str(exe))
             code = self.p.installer.run(str(exe), str(self.cfg.updates / "installer.log"))
             self.log.event("installer_exit", code=code)
             if code != 0:
@@ -221,9 +225,11 @@ class Updater:
         if self.p.disk_free(self.cfg.updates) < size * self.cfg.min_free_factor:
             raise UpdateAbort("failed_no_change", "disk_full", "Not enough free disk space to keep the old program for a roll back.")
         try:
+            self.p.service.stop()
             backup = self.p.backup.create()
             self.p.backup.verify(backup)
         except Exception as exc:
+            self.p.service.start()
             raise UpdateAbort("failed_no_change", "backup_failed", f"The safety backup failed ({str(exc)[:150]}). Nothing was changed.") from None
         snap = self.cfg.updates / "previous_app" / inst["version"]
         try:
@@ -232,8 +238,10 @@ class Updater:
             shutil.copytree(app, snap, symlinks=True)
             if _tree_size(snap) != size:
                 raise OSError("copy size differs")
+            self._previous_install_marker = (self.cfg.home / "config" / "install.json").read_bytes()
         except OSError as exc:
             shutil.rmtree(snap, ignore_errors=True)
+            self.p.service.start()
             raise UpdateAbort("failed_no_change", "snapshot_failed", f"Could not keep a copy of the old program ({exc}). Nothing was changed.") from None
         self.log.event("rollback_ready", backup=backup, snapshot=str(snap))
         return backup, snap
@@ -265,6 +273,9 @@ class Updater:
         app = self.cfg.app_dir
         try:
             self.p.service.stop()
+            close_launcher = getattr(self.p.service, "close_launcher", None)
+            if close_launcher is not None:
+                close_launcher(app)
             failed = app.with_name(app.name + ".failed-update")
             if failed.exists():
                 shutil.rmtree(failed)
@@ -274,6 +285,10 @@ class Updater:
             # The service is stopped, so nobody writes while the safety backup goes back. Restoring is always done: after a failed upgrade the database may be
             # half migrated, and nothing was written by the shop since the backup (the installer stopped the service for the upgrade).
             self.p.backup.restore(backup)
+            marker = self.cfg.home / "config" / "install.json"
+            marker_tmp = marker.with_suffix(".rollback.tmp")
+            marker_tmp.write_bytes(self._previous_install_marker)
+            marker_tmp.replace(marker)
             self.p.service.start()
             ok, why = self._wait_healthy(inst["version"], self.pre_revision)
             if not ok:

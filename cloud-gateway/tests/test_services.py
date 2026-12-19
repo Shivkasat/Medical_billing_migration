@@ -107,6 +107,20 @@ def test_scan_not_configured(scan_body):
 
 
 # ---------------------------------------------------------------- e-mail
+def test_same_caller_email_key_is_distinct_for_two_tenants(world, mail_body):
+    assert world.post("/v1/email/send", mail_body).status_code == 200
+    tenant = "CL-TEST0002"
+    assert world.post("/v1/email/send", mail_body, token=world.token(tenant=tenant), tenant=tenant).status_code == 200
+    keys = [call["headers"]["Idempotency-Key"] for call in world.http.calls_to(R)]
+    assert len(keys) == 2 and keys[0] != keys[1]
+
+
+def test_forged_content_length_is_checked_against_stream(world):
+    response = world.client.post("/v1/whatsapp/send", content=b"x" * 40000,
+                                 headers={**world.headers(), "Content-Type": "application/json", "Content-Length": "2"})
+    assert response.status_code == 413
+
+
 def test_email_sent_through_resend(world, mail_body):
     r = world.post("/v1/email/send", {**mail_body, "from_name": 'Shiv "Pharmacy"\r\n', "reply_to": "shop@example.com",
                                        "headers": {"list-unsubscribe": "<https://x.example/u>", "List-Unsubscribe-Post": "List-Unsubscribe=One-Click"}})
@@ -114,7 +128,7 @@ def test_email_sent_through_resend(world, mail_body):
     assert r.status_code == 200 and j["status"] == "sent" and j["id"] == "re-msg-0001"
     call = world.http.calls_to(R)[0]
     sent = json.loads(call["body"])
-    assert call["headers"]["Authorization"] == "Bearer " + SECRETS["resend"] and call["headers"]["Idempotency-Key"] == "inv:1:abc"
+    assert call["headers"]["Authorization"] == "Bearer " + SECRETS["resend"] and len(call["headers"]["Idempotency-Key"]) == 64
     assert sent["from"] == "Shiv Pharmacy <bills@medverse.example>" and sent["to"] == ["customer@example.com"] and sent["reply_to"] == "shop@example.com"
     assert sent["attachments"][0]["filename"] == "INV-1.pdf" and sent["headers"]["List-Unsubscribe"] == "<https://x.example/u>"
 

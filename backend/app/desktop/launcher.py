@@ -75,11 +75,16 @@ Fetch = Callable[[str], "tuple[Optional[int], Optional[dict]]"]
 
 def fetch_health(base_url: str, timeout: float = 2.0) -> "tuple[Optional[int], Optional[dict]]":
     """GET <base>/healthz. Returns (status code, parsed JSON or None); (None, None) when nothing answers.
-    For https the certificate is NOT verified here: this probe sends no data and reads only the health answer; the browser /
-    WebView2 window that follows does verify it (the per-store CA is installed on the PC by the setup, S4a)."""
+    HTTPS uses this installation's CA when available, otherwise the operating system trust store."""
     import json
 
-    ctx = ssl._create_unverified_context() if base_url.lower().startswith("https://") else None
+    ctx = None
+    if base_url.lower().startswith("https://"):
+        ca = runtime.resolve_paths().config / "tls" / "ca.pem"
+        try:
+            ctx = ssl.create_default_context(cafile=str(ca) if ca.is_file() else None)
+        except OSError:
+            return None, None
     try:
         with urllib.request.urlopen(base_url + "/healthz", timeout=timeout, context=ctx) as r:
             raw = r.read(65536)

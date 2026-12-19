@@ -230,11 +230,21 @@ def pull(s: Session, p: Principal, after: int, limit: int, max_page: int, includ
         cursor, more = last, False                   # scanned to the end of what was committed when we looked (also skips a tail of own events)
     dev = s.get(Device, (p.tenant_id, p.licence_device_id))
     dev.last_seen_at = p.now
-    return {"events": [{"seq": r.seq, "event_uuid": str(r.event_uuid), "device_id": str(r.device_id), "device_code": r.device_code, "event_type": r.event_type,
-                        "entity_type": r.entity_type, "entity_uuid": str(r.entity_uuid) if r.entity_uuid else None, "schema_version": r.schema_version,
-                        "occurred_at": r.occurred_at.isoformat().replace("+00:00", "Z"),
-                        "received_at": r.received_at.isoformat().replace("+00:00", "Z"), "payload": r.payload} for r in rows],
-            "next_cursor": cursor, "has_more": more, "last_seq": last}
+    events, used = [], 0
+    budget = 4 * 1024 * 1024
+    for r in rows:
+        event = {"seq": r.seq, "event_uuid": str(r.event_uuid), "device_id": str(r.device_id), "device_code": r.device_code,
+                 "event_type": r.event_type, "entity_type": r.entity_type, "entity_uuid": str(r.entity_uuid) if r.entity_uuid else None,
+                 "schema_version": r.schema_version, "occurred_at": r.occurred_at.isoformat().replace("+00:00", "Z"),
+                 "received_at": r.received_at.isoformat().replace("+00:00", "Z"), "payload": r.payload}
+        size = len(json.dumps(event, ensure_ascii=True, separators=(",", ":")).encode("utf-8")) + 1
+        if events and used + size > budget:
+            cursor, more = events[-1]["seq"], True
+            break
+        events.append(event)
+        used += size
+    return {"events": events, "next_cursor": cursor, "has_more": more, "last_seq": last}
+
 
 
 class CursorAhead(E.ApiError):

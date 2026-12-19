@@ -509,6 +509,18 @@ def test_same_key_returns_the_original_answer_and_creates_no_second_sale(lan, db
     assert db.query(IdempotencyKey).one().state == "done"
 
 
+def test_oversized_committed_reply_keeps_key_and_cannot_replay_write(lan, db, make_tenant, monkeypatch):
+    c, _ = make_tenant()
+    pc = _client(lan); _login(pc)
+    p = _stock(pc, db, c)
+    monkeypatch.setattr(idempotency, "MAX_STORED_BYTES", 1)
+    assert _sell(pc, p, "large-key-0001").status_code == 200
+    retry = _sell(pc, p, "large-key-0001")
+    assert retry.status_code == 409 and retry.json()["code"] == "unknown_outcome"
+    assert db.get(IdempotencyKey, (c.id, "large-key-0001")).state == "unknown"
+    assert db.query(Sale).count() == 1
+
+
 def test_without_a_key_behaviour_is_unchanged(lan, db, make_tenant):
     c, _ = make_tenant()
     pc = _client(lan); _login(pc)

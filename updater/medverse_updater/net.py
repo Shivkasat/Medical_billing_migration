@@ -33,6 +33,14 @@ def check_url(url: str) -> str:
     raise NetError("bad_url", "only https:// URLs are allowed")
 
 
+class CheckedRedirectHandler(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        check_url(newurl)
+        if urllib.parse.urlsplit(req.full_url).scheme == "https" and urllib.parse.urlsplit(newurl).scheme != "https":
+            raise NetError("bad_url", "HTTPS redirects must remain HTTPS")
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
 def _open(opener, req, timeout):
     try:
         return opener.open(req, timeout=timeout)
@@ -45,7 +53,7 @@ def _open(opener, req, timeout):
 
 
 def fetch_small(url: str, *, opener=None, timeout: float = 20.0, limit: int = MAX_MANIFEST_BYTES) -> bytes:
-    opener = opener or urllib.request.build_opener()
+    opener = opener or urllib.request.build_opener(CheckedRedirectHandler())
     with _open(opener, urllib.request.Request(check_url(url), headers={"Cache-Control": "no-cache", "User-Agent": USER_AGENT}), timeout) as r:
         data = r.read(limit + 1)
     if len(data) > limit:
@@ -59,7 +67,7 @@ def download(url: str, dest: Path, *, expected_size: int, opener=None, timeout: 
     A short read leaves the .part file for the next try (code `interrupted`)."""
     if not (0 < expected_size <= MAX_INSTALLER_BYTES):
         raise NetError("too_large", "installer size in the manifest is not acceptable")
-    opener = opener or urllib.request.build_opener()
+    opener = opener or urllib.request.build_opener(CheckedRedirectHandler())
     dest = Path(dest)
     part = dest.with_name(dest.name + ".part")
     dest.parent.mkdir(parents=True, exist_ok=True)

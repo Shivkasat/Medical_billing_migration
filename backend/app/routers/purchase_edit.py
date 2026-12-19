@@ -54,7 +54,11 @@ def edit_purchase_bill(
         rows = t.query(Purchase).filter(Purchase.id.in_(ids)).order_by(Purchase.id.asc()).all()
         if len(rows) != len(ids):
             raise HTTPException(status_code=404, detail="Purchase bill not found.")
-        assert_branch_access(db, ctx, rows[0].branch_id)
+        for row in rows:
+            assert_branch_access(db, ctx, row.branch_id)
+        default_branch = ensure_default_branch(db, t.client_id).id
+        if len({row.branch_id or default_branch for row in rows}) != 1:
+            raise HTTPException(400, "Purchase lines must belong to the same branch.")
         sb = rows[0].branch_id or ensure_default_branch(db, t.client_id).id   # D38: the bill's branch (re-booked there too)
         bill_ids = {r.bill_id for r in rows if r.bill_id}
         if len(bill_ids) > 1:

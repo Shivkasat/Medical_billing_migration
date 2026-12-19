@@ -107,9 +107,9 @@ Filename: "{app}\launcher\medverse_launcher.exe"; Parameters: "{code:LauncherArg
 Filename: "{sys}\schtasks.exe"; Parameters: "/Create /F /TN ""Medverse\Check for updates"" /SC DAILY /ST 13:00 /RU SYSTEM /RL HIGHEST /TR ""\""{app}\updater\medverse_updater.exe\"" check"""; Flags: runhidden waituntilterminated; Tasks: schedcheck; Check: HasBackend; StatusMsg: "Scheduling the daily update check..."
 
 [UninstallRun]
-Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\tools\trust_lan_certificate.ps1"" -Action remove -Home ""{commonappdata}\Medverse"""; Flags: runhidden waituntilterminated; RunOnceId: "RemoveLocalLanTrust"
+Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\tools\trust_lan_certificate.ps1"" -Action remove -Home ""{commonappdata}\Medverse"""; Flags: runhidden waituntilterminated; RunOnceId: "RemoveLocalLanTrust"
 Filename: "{sys}\schtasks.exe"; Parameters: "/Delete /F /TN ""Medverse\Check for updates"""; Flags: runhidden waituntilterminated; RunOnceId: "RemoveUpdateCheck"
-Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\tools\service_setup.ps1"" -Action uninstall -Home ""{commonappdata}\Medverse"" -AppDir ""{app}"""; Flags: runhidden waituntilterminated; RunOnceId: "RemoveService"
+Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\tools\service_setup.ps1"" -Action uninstall -Home ""{commonappdata}\Medverse"" -AppDir ""{app}"""; Flags: runhidden waituntilterminated; RunOnceId: "RemoveService"
 
 [Code]
 const
@@ -117,12 +117,18 @@ const
 
 var
   UpgradeMode: Boolean;
+  SetupFailureCode: Integer;
   Mode: string;
   ModePage: TInputOptionWizardPage;
   ServerPage: TInputQueryWizardPage;
   SyncPage: TInputQueryWizardPage;
   ServerUrl, DeviceName, PairFile: string;
   RemoveDataBox: TNewCheckBox;
+
+function GetCustomSetupExitCode: Integer;
+begin
+  Result := SetupFailureCode;
+end;
 
 function DataRoot: string;
 begin
@@ -326,9 +332,9 @@ begin
     // stop the service (PostgreSQL stops with it) and close the launcher before files are replaced.
     // The updater is NOT killed by name here: the copy that is running THIS upgrade is also called medverse_updater.exe (it lives in updates\runner).
     // A `check` still running from {app}\updater is closed by CloseApplications (Restart Manager) because it holds a file of this folder.
-    RunHidden('taskkill.exe', '/IM medverse_launcher.exe /F', Code);
+    RunHidden(ExpandConstant('{sys}\taskkill.exe'), '/IM medverse_launcher.exe /F', Code);
     ExtractTemporaryFile('service_setup_upgrade.ps1');
-    if (not RunHidden('powershell.exe', '-NoProfile -ExecutionPolicy Bypass -File "' + ExpandConstant('{tmp}\service_setup_upgrade.ps1') +
+    if (not RunHidden(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'), '-NoProfile -ExecutionPolicy Bypass -File "' + ExpandConstant('{tmp}\service_setup_upgrade.ps1') +
         '" -Action stop -Home "' + DataRoot + '" -AppDir "' + ExpandConstant('{app}') + '"', Code)) or (Code <> 0) then
       Result := 'The Medverse service could not be stopped, so nothing was changed. Close Medverse and try again.';
   end;
@@ -373,6 +379,7 @@ begin
   if (not Exec(Tool, Args, '', SW_HIDE, ewWaitUntilTerminated, Code)) or (Code <> 0) then
   begin
     SuppressibleMsgBox('The installation settings were refused (exit code ' + IntToStr(Code) + '). The program files were copied but Medverse was not set up. See the setup log, then run Medverse_Setup again.', mbError, MB_OK, IDOK);
+    SetupFailureCode := 10;
     Exit;
   end;
   if (not WizardSilent) and (PairFile <> '') then DeleteFile(PairFile);
@@ -390,10 +397,11 @@ begin
   // 2) service + permissions + start (not for a client)
   if HasBackend then
   begin
-    if (not RunHidden('powershell.exe', '-NoProfile -ExecutionPolicy Bypass -File "' + Dir + '\tools\service_setup.ps1" -Action install -AppDir "' + Dir +
+    if (not RunHidden(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'), '-NoProfile -ExecutionPolicy Bypass -File "' + Dir + '\tools\service_setup.ps1" -Action install -AppDir "' + Dir +
         '" -Home "' + DataRoot + '" -Mode ' + Mode, Code)) or (Code <> 0) then
     begin
       SuppressibleMsgBox('The Medverse service could not be installed (exit code ' + IntToStr(Code) + '). See the setup log.', mbError, MB_OK, IDOK);
+      SetupFailureCode := 11;
       Exit;
     end;
     // 2b) LAN Server only (S4a): Windows Firewall rule for the app port, Private profile + local subnet only. Not fatal: the owner gets the steps.
@@ -403,12 +411,15 @@ begin
         SuppressibleMsgBox('Medverse is installed, but the Windows Firewall rule for the other PCs could not be created (exit code ' + IntToStr(Code) +
           '). Run Medverse_Setup again as Administrator, or see docs\\local-first\\LAN_RUNBOOK.md.', mbInformation, MB_OK, IDOK);
     end;
-    if (not RunHidden('powershell.exe', '-NoProfile -ExecutionPolicy Bypass -File "' + Dir + '\tools\service_setup.ps1" -Action start -Home "' + DataRoot + '" -Mode ' + Mode, Code)) or (Code <> 0) then
+    if (not RunHidden(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'), '-NoProfile -ExecutionPolicy Bypass -File "' + Dir + '\tools\service_setup.ps1" -Action start -Home "' + DataRoot + '" -Mode ' + Mode, Code)) or (Code <> 0) then
+    begin
+      SetupFailureCode := 12;
       SuppressibleMsgBox('Medverse files were installed, but the service did not become ready (exit code ' + IntToStr(Code) +
-        '). Check the Medverse service log in ' + DataRoot + '\logs\service.log.', mbError, MB_OK, IDOK)
+        '). Check the Medverse service log in ' + DataRoot + '\logs\service.log.', mbError, MB_OK, IDOK);
+    end
     else if Mode = 'lan_server' then
     begin
-      if (not RunHidden('powershell.exe', '-NoProfile -ExecutionPolicy Bypass -File "' + Dir + '\tools\trust_lan_certificate.ps1" -Action trust -Home "' + DataRoot + '"', Code)) or (Code <> 0) then
+      if (not RunHidden(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'), '-NoProfile -ExecutionPolicy Bypass -File "' + Dir + '\tools\trust_lan_certificate.ps1" -Action trust -Home "' + DataRoot + '"', Code)) or (Code <> 0) then
         SuppressibleMsgBox('Medverse is installed, but Windows could not trust this PC''s local LAN certificate. Run setup again as Administrator before opening the LAN server app.', mbError, MB_OK, IDOK);
     end;
   end;

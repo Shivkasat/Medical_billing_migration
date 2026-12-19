@@ -321,11 +321,14 @@ class SyncAgent:
         if reply.status != 200 or not reply.body or "results" not in reply.body:
             self._handle_refusal(reply)
             return out
-        results = reply.body["results"]
+        results = {str(r.get("event_uuid")): r for r in reply.body["results"] if isinstance(r, dict)}
         now = self.now()
         self.hook("push:before_mark")
         with self.sf() as db:
-            for oid, e, r in zip(ids, envs, results):
+            for oid, e in zip(ids, envs):
+                r = results.get(str(e["event_uuid"]))
+                if r is None:
+                    continue  # An incomplete response never acknowledges an unconfirmed event.
                 o = db.get(SyncOutbox, oid)
                 if r["status"] in ("accepted", "duplicate"):
                     o.pushed_at, o.last_error = now, None
