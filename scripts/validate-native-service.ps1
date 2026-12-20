@@ -54,6 +54,7 @@ try {
     $qaTemplate = Join-Path $qaApp 'tools\medverse-service-installed.xml.template'
     (Get-Content -LiteralPath $qaTemplate -Raw).Replace('<name>Medverse</name>',"<name>$tag</name>") | Set-Content -LiteralPath $qaTemplate -Encoding UTF8
     $exe = Join-Path $qaApp 'service\medverse_service.exe'
+    $report.service_sha256=(Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash
     $appPort = Available-Port
     $pgPort = Available-Port
     while ($pgPort -eq $appPort) { $pgPort = Available-Port }
@@ -70,9 +71,22 @@ try {
     Service-Action 'stop'
     if ((Get-Service $tag).Status -ne 'Stopped') { throw 'Service failed to stop.' }
     $report.checks += 'graceful stop completed'
+    Service-Action 'install'
+    $report.checks += 'service reconfiguration accepts existing runtime logs'
     Service-Action 'start'
     Check-Health
     $report.checks += 'restart healthy with existing database'
+    Service-Action 'stop'
+    $secretBefore=(Get-FileHash -LiteralPath (Join-Path $qaHome 'config\secret.key')).Hash
+    Service-Action 'uninstall'
+    $removeDeadline=(Get-Date).AddSeconds(20)
+    while((Get-Service $tag -ErrorAction SilentlyContinue) -and (Get-Date) -lt $removeDeadline) { Start-Sleep -Milliseconds 250 }
+    if(Get-Service $tag -ErrorAction SilentlyContinue) { throw 'QA service registration is still pending removal.' }
+    Service-Action 'install'
+    Service-Action 'start'
+    Check-Health
+    if((Get-FileHash -LiteralPath (Join-Path $qaHome 'config\secret.key')).Hash -ne $secretBefore) { throw 'Retained session key changed on reinstall.' }
+    $report.checks += 'uninstall with data retained, reinstall and startup preserve existing key'
     Service-Action 'stop'
     $report.ok = $true
 } catch {

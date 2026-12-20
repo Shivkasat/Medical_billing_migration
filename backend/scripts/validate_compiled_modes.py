@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import hashlib
 from pathlib import Path
 import subprocess
 import time
@@ -19,7 +20,8 @@ class FrozenInstall(Install):
         self.executable = executable
         for key in ("MEDVERSE_LICENSE_PUBLIC_KEYS_FILE", "MEDVERSE_ALLOW_DEV_LICENCE_KEYS"):
             self.env.pop(key, None)
-        self.env.update(APP_ENV="production", MEDVERSE_LICENSE_BACKGROUND="0")
+        self.env.update(APP_ENV="production", MEDVERSE_LICENSE_BACKGROUND="0",
+                        PYTHONDONTWRITEBYTECODE="1")
 
     @property
     def base_url(self):
@@ -57,7 +59,9 @@ def run(options):
     if work.exists():
         raise RuntimeError("Use a new evidence directory")
     work.mkdir(parents=True)
-    report = {"executable": str(options.exe.resolve()), "expected_version": options.version, "modes": [], "ok": False}
+    with options.exe.open("rb") as binary:
+        executable_hash = hashlib.file_digest(binary, "sha256").hexdigest()
+    report = {"executable": str(options.exe.resolve()), "executable_sha256": executable_hash, "expected_version": options.version, "modes": [], "ok": False}
     try:
         for mode in ("single", "lan_server", "sync"):
             install = FrozenInstall(work / mode / "home", str(options.pg_bin.resolve()), options.exe.resolve())

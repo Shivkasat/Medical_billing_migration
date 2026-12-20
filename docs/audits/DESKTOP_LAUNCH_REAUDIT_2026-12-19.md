@@ -1,6 +1,54 @@
 # Desktop launch report: independent re-audit
 
-**Latest update: 20 December 2026.** [Frozen candidate results](#frozen-candidate-validation--20-december-2026): 1.0.10 native builds, three-mode lifecycle, isolated Windows virtual-service checks, native WebView2 rendering, minimized-window restoration and close/reopen all passed. All 11 failures from the full backend run were addressed and retested. The installed/public app is still 1.0.8. Commercial sign-off still requires the explicitly listed clean-machine and physical-device checks.
+**Upgrade blocker reproduced after the candidate test:** the shipping 1.0.10
+installer rejected an existing legitimate service-writable `logs` tree as unsafe
+execution content and attempted to quarantine it; Windows refused the rename
+with error 32. The installer had stopped the service and copied files before this
+failure. Shop database/config/licence directories were retained. **Do not distribute
+or retry the 1.0.10 candidate below.** The 1.0.11 correction separates runtime-log
+identity validation from executable-tree validation, keeps executable protections,
+and adds service reconfiguration after real log creation to the native upgrade drill.
+The earlier successful fresh-service checks did not exercise this reinstall path.
+
+The retained-data uninstall/reinstall case also needs the same service identity
+before its registration is recreated. `LookupAccountNameW` returned error 1332
+for an unregistered virtual service in the live Windows probe. The fix asks the
+OS's `sc.exe showsid` (resolved from the Windows system directory) for that exact
+`NT SERVICE` identity. It does not trust arbitrary SIDs found in directory ACLs;
+unknown ordinary accounts and untrusted execution writers remain rejected.
+Windows security regression: 23 passed; installer regression: 88 passed. The
+native drill now also removes/recreates the service while retaining its data and
+compares the existing session key.
+
+Setup helper output capture uses the documented
+[Inno Setup ExecAndLogOutput API](https://jrsoftware.org/inno-setup/documentation/topic_isxfunc_execandlogoutput.htm)
+so a future refusal has its underlying message in the setup log.
+
+**Latest update: 20 December 2026.** The failed upgrade left 1.0.10 files installed; the service was safely recovered and its existing production licence remains valid and writable. The public download is still 1.0.8. Final 1.0.11 service binaries passed startup, graceful stop and restart in single-PC, LAN-server and sync modes against PostgreSQL revision 0034. The native virtual-account test passed both existing-log reconfiguration and retained-data uninstall/reinstall, preserving the session key. Final native WebView2 tests passed rendering, minimized-window restoration, close and rendered reopen. The historical 1.0.10 checks below did not catch the existing-log upgrade defect. Commercial sign-off still requires the explicitly listed clean-machine and physical-device checks.
+
+All three final native targets compiled and passed their initial release checks.
+The combined build's last folder check failed because parallel mode QA generated
+35 Alembic bytecode cache files in the payload (70 folder/type findings). The QA
+harness now suppresses bytecode; only those generated build caches were removed.
+An isolated rerun using absolute executable paths passed every compiled smoke
+check, including the final folder release check, with zero failures.
+
+### Corrected installer 1.0.11
+
+Packaging and signed-release verification passed. Candidate:
+`backend/build/pilot-1.0.11-20261220-142510/releases/v1.0.11/Medverse_Setup.exe`
+(95,023,608 bytes). SHA256:
+`aed4f15909f9079754bde75bbe1af4a5fbef3c73a9717a933e727916d0458309`.
+Publisher is the existing **Medverse Local Pilot**, locally verified; it is not
+a publicly trusted commercial signing certificate. This is a beta candidate,
+not a newly published website download or stable update feed.
+
+`scripts/validate-installed-upgrade.ps1` verifies the pinned installer and its
+ProductVersion, takes and verifies a manual backup, restores it into a separate
+temporary database, checks the app is idle, then upgrades and compares the
+session/database keys, production licence and all 16 expected key-table counts.
+It never restores over or deletes the live shop. The administrator launch is
+currently awaiting Windows UAC; no successful real-shop upgrade is claimed yet.
 
 **Implementation follow-up:** the confirmed defects were subsequently addressed in the working tree. See [Fixes and validation](#fixes-and-validation) below. The original disposition table is the historical review of baseline `5f81380`, not the current remediation status. No customer installer or cloud deployment was published.
 

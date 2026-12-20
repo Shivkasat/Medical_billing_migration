@@ -21,8 +21,8 @@ class UnsafePath(RuntimeError):
     pass
 
 
-def validate_acl(owner, rules, *, writers=(), ancestor=False):
-    if owner not in TRUSTED:
+def validate_acl(owner, rules, *, writers=(), owners=(), ancestor=False):
+    if owner not in TRUSTED | set(owners):
         raise UnsafePath("Execution directory has an untrusted owner; reinstall using an administrator.")
     mask = (0x500D0040 if ancestor else WRITE_MASK)
     for kind, flags, rights, sid in rules:
@@ -198,7 +198,7 @@ def _create_directory(path):
         k.LocalFree(sd)
 
 
-def prepare_execution_dirs(home):
+def prepare_execution_dirs(home, service_account="NT SERVICE\\Medverse"):
     """Installer-only: protect the parent before writing any executable content.
 
     Unsafe execution subtrees are renamed as opaque quarantine directories. They
@@ -230,7 +230,7 @@ def prepare_execution_dirs(home):
                 _create_directory(path)
                 with locked(path, writable=True) as private:
                     private.replace_acl()
-        for name in ("updates", "service", "logs"):
+        for name in ("updates", "service"):
             path = home / name
             if path.exists() or path.is_symlink():
                 try:
@@ -246,6 +246,23 @@ def prepare_execution_dirs(home):
                     quarantine.append(str(saved))
             if not path.exists():
                 _create_directory(path)
+        # Logs are service-writable runtime data, never executable payloads.
+        # Keep link/owner/ACL validation, but admit this service's legitimate
+        # runtime files instead of quarantining them on every upgrade.
+        logs = home / "logs"
+        if not logs.exists() and not logs.is_symlink():
+            _create_directory(logs)
+        runtime_writers = ()
+        try:
+            runtime_writers = (account_sid(service_account),)
+        except UnsafePath:
+            pass  # Fresh install: the virtual account may not exist yet.
+        with locked(logs, deny_writers=False) as root_logs:
+            root_logs.check(writers=runtime_writers)
+        for directory, names, files in os.walk(logs, followlinks=False):
+            for name in (*names, *files):
+                with locked(Path(directory) / name, deny_writers=False) as item:
+                    item.check(writers=runtime_writers, owners=runtime_writers)
     return quarantine
 
 
@@ -283,6 +300,31 @@ def account_sid(account):
     size, domain_size, kind = W.DWORD(), W.DWORD(), W.DWORD()
     a.LookupAccountNameW(None, account, None, ctypes.byref(size), None, ctypes.byref(domain_size), ctypes.byref(kind))
     if not size.value:
+        if account.casefold().startswith("nt service\\"):
+            # Uninstall removes name lookup registration, not the deterministic
+            # virtual identity on retained files. Ask Windows to resolve that
+            # identity; never infer a trusted writer from an existing ACL.
+            import re
+            import subprocess
+            name = account[len("NT SERVICE\\"):]
+            if not name or len(name) > 256 or any(c in name for c in "\\/\r\n\x00"):
+                raise UnsafePath("Invalid virtual service name")
+            k.GetSystemDirectoryW.argtypes = [W.LPWSTR, W.UINT]
+            k.GetSystemDirectoryW.restype = W.UINT
+            system = ctypes.create_unicode_buffer(32768)
+            length = k.GetSystemDirectoryW(system, len(system))
+            if not length or length >= len(system):
+                _fail("Cannot locate Windows service manager")
+            try:
+                result = subprocess.run([str(Path(system.value) / "sc.exe"), "showsid", name],
+                    capture_output=True, text=True, errors="replace", timeout=15,
+                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+            except (OSError, subprocess.TimeoutExpired) as exc:
+                raise UnsafePath("Cannot resolve retained virtual service identity") from exc
+            found = re.findall(r"\bS-1-5-80-(?:\d+-){4}\d+\b", result.stdout)
+            if result.returncode == 0 and found:
+                return found[-1]
+            raise UnsafePath("Cannot resolve retained virtual service identity")
         _fail("Cannot resolve service account")
     sid = ctypes.create_string_buffer(size.value)
     domain = ctypes.create_unicode_buffer(domain_size.value)

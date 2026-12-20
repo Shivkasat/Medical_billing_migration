@@ -9543,7 +9543,9 @@
       "packaged_launcher_matches_native_acceptance": true,
       "channel": "beta",
       "published": false,
-      "trust_limit": "Self-signed pilot certificate is trusted locally; no public publisher reputation is claimed."
+      "trust_limit": "Self-signed pilot certificate is trusted locally; no public publisher reputation is claimed.",
+      "withdrawn": true,
+      "withdrawal_reason": "Actual existing-install upgrade rejected legitimate service-writable logs and attempted a blocked quarantine rename (WinError 32)."
     },
     "installed_shop": "Existing Medverse 1.0.8 service/data unchanged. Isolated QA registration removed successfully.",
     "cloud_gateway_regression": {
@@ -9668,5 +9670,314 @@
       "cloud-gateway/cloud_gateway/verify.py": "745a74738737fb53992b0295689a97df50612bc7216abfbdc3069ca0cc5016c4"
     }
   },
-  "updated_at": "2026-12-20"
+  "updated_at": "2026-12-20",
+  "installer_upgrade_fix_1_0_11": {
+    "status": "Compiled service fresh start, real runtime-log reconfiguration and restart passed; remaining native components/package in progress.",
+    "observed_failure": "Execution-directory security checks failed after files copied and service stopped; logs had the legitimate NT SERVICE/Medverse Modify ACE.",
+    "policy": "Execution trees remain strict. Runtime logs retain root ownership/link/ACL checks, permitting only the configured service SID as additional runtime writer/descendant owner.",
+    "regression": "backend/build/logs-regression20.xml: 22 passed",
+    "installer_tests": "backend/build/installer-logfix20.xml: 88 passed",
+    "existing_tree_recovery": {
+      "ok": true,
+      "security_output": "{\"quarantined\": [], \"protected\": true}\r\n",
+      "security_exit": 0,
+      "health": {
+        "status": "ok",
+        "version": "1.0.10",
+        "mode": "single",
+        "database": {
+          "status": "ok",
+          "revision": "0034"
+        }
+      }
+    },
+    "existing_licence": {
+      "state": "valid",
+      "writable": true,
+      "has_shop": true,
+      "key_environment": "prod"
+    },
+    "setup_diagnostics": "Helper stdout/stderr captured into setup log via ExecAndLogOutput; failures remain fatal.",
+    "native_reinstall_gate": "scripts/validate-native-service.ps1 now re-runs install after a real service has created its logs, then restarts it.",
+    "compiled_reinstall": {
+      "ok": true,
+      "service": "MedverseQAff394f7b035b",
+      "app": "C:\\Program Files\\MedverseQAff394f7b035b",
+      "home": "C:\\ProgramData\\MedverseQAff394f7b035b",
+      "version": "1.0.11",
+      "checks": [
+        "registered unique virtual service account",
+        "frozen production service started under virtual account",
+        "graceful stop completed",
+        "service reconfiguration accepts existing runtime logs",
+        "restart healthy with existing database"
+      ],
+      "steps": [
+        {
+          "output": "{\"quarantined\": [], \"protected\": true}",
+          "file": "C:\\Program Files\\MedverseQAff394f7b035b\\service\\medverse_service.exe",
+          "exit_code": 0
+        },
+        {
+          "output": "{\"mode\": \"single\", \"version\": \"1.0.11\", \"upgrade\": false, \"env_written\": true, \"server_url\": null}",
+          "file": "C:\\Program Files\\MedverseQAff394f7b035b\\service\\medverse_service.exe",
+          "exit_code": 0
+        },
+        {
+          "output": "{\"quarantined\": [], \"protected\": true}\r\n{\"written\": \"C:\\\\ProgramData\\\\MedverseQAff394f7b035b\\\\service\\\\MedverseQAff394f7b035b.xml\"}\r\n2026-12-20 10:25:32,289 INFO  - Installing service 'MedverseQAff394f7b035b (MedverseQAff394f7b035b)'...\r\n2026-12-20 10:25:32,436 INFO  - Service 'MedverseQAff394f7b035b (MedverseQAff394f7b035b)' was installed successfully.\r\n[SC] ChangeServiceConfig SUCCESS\r\n[SC] ChangeServiceConfig2 SUCCESS\r\nprocessed file: C:\\Program Files\\MedverseQAff394f7b035b\r\nSuccessfully processed 1 files; Failed processing 0 files\r\nprocessed file: C:\\ProgramData\\MedverseQAff394f7b035b\\logs\r\nSuccessfully processed 1 files; Failed processing 0 files\r\nprocessed file: C:\\ProgramData\\MedverseQAff394f7b035b\\service\r\nSuccessfully processed 1 files; Failed processing 0 files\r\n{\"protected\": 4}\r\nOK service 'MedverseQAff394f7b035b' installed (mode single, account NT SERVICE\\MedverseQAff394f7b035b)",
+          "file": "powershell.exe",
+          "exit_code": 0
+        },
+        {
+          "output": "OK running: {\"status\":\"ok\",\"version\":\"1.0.11\",\"mode\":\"single\",\"database\":{\"status\":\"ok\",\"revision\":\"0034\"}}",
+          "file": "powershell.exe",
+          "exit_code": 0
+        },
+        {
+          "output": "OK the service process stopped\r\nOK stopped",
+          "file": "powershell.exe",
+          "exit_code": 0
+        },
+        {
+          "output": "{\"quarantined\": [], \"protected\": true}\r\nThe service exists already: keeping its registration.\r\n{\"written\": \"C:\\\\ProgramData\\\\MedverseQAff394f7b035b\\\\service\\\\MedverseQAff394f7b035b.xml\"}\r\nprocessed file: C:\\Program Files\\MedverseQAff394f7b035b\r\nSuccessfully processed 1 files; Failed processing 0 files\r\nprocessed file: C:\\ProgramData\\MedverseQAff394f7b035b\\logs\r\nSuccessfully processed 1 files; Failed processing 0 files\r\nprocessed file: C:\\ProgramData\\MedverseQAff394f7b035b\\service\r\nSuccessfully processed 1 files; Failed processing 0 files\r\n{\"protected\": 4}\r\nOK service 'MedverseQAff394f7b035b' installed (mode single, account NT SERVICE\\MedverseQAff394f7b035b)",
+          "file": "powershell.exe",
+          "exit_code": 0
+        },
+        {
+          "output": "OK running: {\"status\":\"ok\",\"version\":\"1.0.11\",\"mode\":\"single\",\"database\":{\"status\":\"ok\",\"revision\":\"0034\"}}",
+          "file": "powershell.exe",
+          "exit_code": 0
+        },
+        {
+          "output": "OK the service process stopped\r\nOK stopped",
+          "file": "powershell.exe",
+          "exit_code": 0
+        },
+        {
+          "output": "2026-12-20 10:27:31,353 INFO  - Uninstalling service 'MedverseQAff394f7b035b (MedverseQAff394f7b035b)'...\r\n2026-12-20 10:27:31,376 INFO  - Service 'MedverseQAff394f7b035b (MedverseQAff394f7b035b)' was uninstalled successfully.\r\nOK service removed (shop data not touched)",
+          "file": "powershell.exe",
+          "exit_code": 0
+        }
+      ],
+      "service_removed": true
+    },
+    "updater_suite": {
+      "artifact": "backend/build/updater-hotfix11.xml",
+      "passed": 144,
+      "skipped": 2,
+      "failed": 0
+    },
+    "retained_identity_test": {
+      "artifact": "backend/build/retained-identity20.xml",
+      "passed": 23,
+      "failed": 0
+    },
+    "retained_identity_policy": "When a virtual service has been unregistered, query the Windows-system-directory sc.exe showsid for the configured service name. Do not infer trusted writers from existing ACLs; ordinary unresolved accounts remain rejected.",
+    "withdrawn_1_0_10_binary": "backend/build/pilot-1.0.10-20261220-020907/releases/v1.0.10/Medverse_Setup_1.0.10_WITHDRAWN.exe.disabled",
+    "final_native_reinstall": {
+      "artifact": "backend/build/native-service-1.0.11-20-final.json",
+      "result": {
+        "ok": true,
+        "service": "MedverseQAabe7bef806d9",
+        "app": "C:\\Program Files\\MedverseQAabe7bef806d9",
+        "home": "C:\\ProgramData\\MedverseQAabe7bef806d9",
+        "version": "1.0.11",
+        "checks": [
+          "registered unique virtual service account",
+          "frozen production service started under virtual account",
+          "graceful stop completed",
+          "service reconfiguration accepts existing runtime logs",
+          "restart healthy with existing database",
+          "uninstall with data retained, reinstall and startup preserve existing key"
+        ],
+        "steps": [
+          {
+            "output": "{\"quarantined\": [], \"protected\": true}",
+            "file": "C:\\Program Files\\MedverseQAabe7bef806d9\\service\\medverse_service.exe",
+            "exit_code": 0
+          },
+          {
+            "output": "{\"mode\": \"single\", \"version\": \"1.0.11\", \"upgrade\": false, \"env_written\": true, \"server_url\": null}",
+            "file": "C:\\Program Files\\MedverseQAabe7bef806d9\\service\\medverse_service.exe",
+            "exit_code": 0
+          },
+          {
+            "output": "{\"quarantined\": [], \"protected\": true}\r\n{\"written\": \"C:\\\\ProgramData\\\\MedverseQAabe7bef806d9\\\\service\\\\MedverseQAabe7bef806d9.xml\"}\r\n2026-12-20 11:18:21,732 INFO  - Installing service 'MedverseQAabe7bef806d9 (MedverseQAabe7bef806d9)'...\r\n2026-12-20 11:18:21,854 INFO  - Service 'MedverseQAabe7bef806d9 (MedverseQAabe7bef806d9)' was installed successfully.\r\n[SC] ChangeServiceConfig SUCCESS\r\n[SC] ChangeServiceConfig2 SUCCESS\r\nprocessed file: C:\\Program Files\\MedverseQAabe7bef806d9\r\nSuccessfully processed 1 files; Failed processing 0 files\r\nprocessed file: C:\\ProgramData\\MedverseQAabe7bef806d9\\logs\r\nSuccessfully processed 1 files; Failed processing 0 files\r\nprocessed file: C:\\ProgramData\\MedverseQAabe7bef806d9\\service\r\nSuccessfully processed 1 files; Failed processing 0 files\r\n{\"protected\": 4}\r\nOK service 'MedverseQAabe7bef806d9' installed (mode single, account NT SERVICE\\MedverseQAabe7bef806d9)",
+            "file": "powershell.exe",
+            "exit_code": 0
+          },
+          {
+            "output": "OK running: {\"status\":\"ok\",\"version\":\"1.0.11\",\"mode\":\"single\",\"database\":{\"status\":\"ok\",\"revision\":\"0034\"}}",
+            "file": "powershell.exe",
+            "exit_code": 0
+          },
+          {
+            "output": "OK the service process stopped\r\nOK stopped",
+            "file": "powershell.exe",
+            "exit_code": 0
+          },
+          {
+            "output": "{\"quarantined\": [], \"protected\": true}\r\nThe service exists already: keeping its registration.\r\n{\"written\": \"C:\\\\ProgramData\\\\MedverseQAabe7bef806d9\\\\service\\\\MedverseQAabe7bef806d9.xml\"}\r\nprocessed file: C:\\Program Files\\MedverseQAabe7bef806d9\r\nSuccessfully processed 1 files; Failed processing 0 files\r\nprocessed file: C:\\ProgramData\\MedverseQAabe7bef806d9\\logs\r\nSuccessfully processed 1 files; Failed processing 0 files\r\nprocessed file: C:\\ProgramData\\MedverseQAabe7bef806d9\\service\r\nSuccessfully processed 1 files; Failed processing 0 files\r\n{\"protected\": 4}\r\nOK service 'MedverseQAabe7bef806d9' installed (mode single, account NT SERVICE\\MedverseQAabe7bef806d9)",
+            "file": "powershell.exe",
+            "exit_code": 0
+          },
+          {
+            "output": "OK running: {\"status\":\"ok\",\"version\":\"1.0.11\",\"mode\":\"single\",\"database\":{\"status\":\"ok\",\"revision\":\"0034\"}}",
+            "file": "powershell.exe",
+            "exit_code": 0
+          },
+          {
+            "output": "OK the service process stopped\r\nOK stopped",
+            "file": "powershell.exe",
+            "exit_code": 0
+          },
+          {
+            "output": "2026-12-20 11:20:04,126 INFO  - Uninstalling service 'MedverseQAabe7bef806d9 (MedverseQAabe7bef806d9)'...\r\n2026-12-20 11:20:04,142 INFO  - Service 'MedverseQAabe7bef806d9 (MedverseQAabe7bef806d9)' was uninstalled successfully.\r\nOK service removed (shop data not touched)",
+            "file": "powershell.exe",
+            "exit_code": 0
+          },
+          {
+            "output": "{\"quarantined\": [], \"protected\": true}\r\n{\"written\": \"C:\\\\ProgramData\\\\MedverseQAabe7bef806d9\\\\service\\\\MedverseQAabe7bef806d9.xml\"}\r\n2026-12-20 11:20:09,876 INFO  - Installing service 'MedverseQAabe7bef806d9 (MedverseQAabe7bef806d9)'...\r\n2026-12-20 11:20:10,014 INFO  - Service 'MedverseQAabe7bef806d9 (MedverseQAabe7bef806d9)' was installed successfully.\r\n[SC] ChangeServiceConfig SUCCESS\r\n[SC] ChangeServiceConfig2 SUCCESS\r\nprocessed file: C:\\Program Files\\MedverseQAabe7bef806d9\r\nSuccessfully processed 1 files; Failed processing 0 files\r\nprocessed file: C:\\ProgramData\\MedverseQAabe7bef806d9\\logs\r\nSuccessfully processed 1 files; Failed processing 0 files\r\nprocessed file: C:\\ProgramData\\MedverseQAabe7bef806d9\\service\r\nSuccessfully processed 1 files; Failed processing 0 files\r\n{\"protected\": 4}\r\nOK service 'MedverseQAabe7bef806d9' installed (mode single, account NT SERVICE\\MedverseQAabe7bef806d9)",
+            "file": "powershell.exe",
+            "exit_code": 0
+          },
+          {
+            "output": "OK running: {\"status\":\"ok\",\"version\":\"1.0.11\",\"mode\":\"single\",\"database\":{\"status\":\"ok\",\"revision\":\"0034\"}}",
+            "file": "powershell.exe",
+            "exit_code": 0
+          },
+          {
+            "output": "OK the service process stopped\r\nOK stopped",
+            "file": "powershell.exe",
+            "exit_code": 0
+          },
+          {
+            "output": "2026-12-20 11:20:40,358 INFO  - Uninstalling service 'MedverseQAabe7bef806d9 (MedverseQAabe7bef806d9)'...\r\n2026-12-20 11:20:40,379 INFO  - Service 'MedverseQAabe7bef806d9 (MedverseQAabe7bef806d9)' was uninstalled successfully.\r\nOK service removed (shop data not touched)",
+            "file": "powershell.exe",
+            "exit_code": 0
+          }
+        ],
+        "service_removed": true,
+        "service_sha256": "834A722BE2F56F1278A9BEA8B8376130167E61208E42ACB1B022D9B84B14DB9B"
+      }
+    },
+    "final_native_launcher": {
+      "artifact": "backend/build/native-launcher-1.0.11-20-final/report.json",
+      "result": {
+        "ok": true,
+        "native_webview": true,
+        "launcher_sha256": "220b89353a2c08de75925862792ddf46ab3ffa231a65aae5293bb36c5525c317",
+        "checks": [
+          {
+            "name": "native_webview_render",
+            "ok": true,
+            "url": "http://127.0.0.1:56809/activate"
+          },
+          {
+            "name": "repeat_launch_restores_minimized_window",
+            "ok": true
+          },
+          {
+            "name": "native_window_close",
+            "ok": true
+          },
+          {
+            "name": "reopen_after_close",
+            "ok": true
+          }
+        ],
+        "windows_before_duplicate": [
+          {
+            "title": "Medivere",
+            "pid": 11876,
+            "image": "C:\\Billing Software Mediverese\\Medical_billing_migration\\backend\\build\\dist-cloud-1.0.11\\launcher\\medverse_launcher.exe",
+            "is_qa_pid": true,
+            "minimized": true
+          }
+        ],
+        "windows_after_duplicate": [
+          {
+            "title": "Medivere",
+            "pid": 11876,
+            "image": "C:\\Billing Software Mediverese\\Medical_billing_migration\\backend\\build\\dist-cloud-1.0.11\\launcher\\medverse_launcher.exe",
+            "is_qa_pid": true,
+            "minimized": false
+          }
+        ],
+        "cleanup_ok": true
+      }
+    },
+    "final_compiled_modes": {
+      "artifact": "backend/build/compiled-modes-1.0.11-20-final/report.json",
+      "result": {
+        "executable": "C:\\Billing Software Mediverese\\Medical_billing_migration\\backend\\build\\dist-cloud-1.0.11\\service\\medverse_service.exe",
+        "executable_sha256": "834a722be2f56f1278a9bea8b8376130167e61208e42acb1b022d9b84b14db9b",
+        "expected_version": "1.0.11",
+        "modes": [
+          {
+            "mode": "single",
+            "ok": true,
+            "health": {
+              "status": "ok",
+              "version": "1.0.11",
+              "mode": "single",
+              "database": {
+                "status": "ok",
+                "revision": "0034"
+              }
+            },
+            "elapsed_seconds": 65.98
+          },
+          {
+            "mode": "lan_server",
+            "ok": true,
+            "health": {
+              "status": "ok",
+              "version": "1.0.11",
+              "mode": "lan_server",
+              "database": {
+                "status": "ok",
+                "revision": "0034"
+              }
+            },
+            "elapsed_seconds": 58.61
+          },
+          {
+            "mode": "sync",
+            "ok": true,
+            "health": {
+              "status": "ok",
+              "version": "1.0.11",
+              "mode": "sync",
+              "database": {
+                "status": "ok",
+                "revision": "0034"
+              }
+            },
+            "elapsed_seconds": 56.86
+          }
+        ],
+        "ok": true
+      }
+    },
+    "native_build_status": "All three final native targets compiled and passed pre-smoke release checks. Initial combined build exited 1 because parallel mode QA created Alembic bytecode caches (35 files, 70 duplicate folder/type findings). Updated QA to suppress bytecode, removed only generated caches, and standalone smoke passed with zero failures. One intervening relative-path smoke invocation failed to launch; corrected invocation uses absolute paths. No runtime binary change or guard bypass.",
+    "final_smoke": {
+      "artifact": "backend/build/smoke-1.0.11-20-final-clean-absolute.txt",
+      "exit_code": 0,
+      "failed_steps": 0,
+      "revision": "0034"
+    },
+    "final_installer": {
+      "path": "C:\\Billing Software Mediverese\\Medical_billing_migration\\backend\\build\\pilot-1.0.11-20261220-142510\\releases\\v1.0.11\\Medverse_Setup.exe",
+      "sha256": "AED4F15909F9079754BDE75BBE1AF4A5FBEF3C73A9717A933E727916D0458309",
+      "signature": "Valid",
+      "publisher": "CN=Medverse Local Pilot",
+      "bytes": 95023608,
+      "version": "1.0.11",
+      "release_verify_exit_code": 0,
+      "channel": "beta",
+      "publicly_trusted_publisher": false,
+      "resource_version": "ProductVersion 1.0.11 (Inno AppVersion); numeric FileVersion is not configured."
+    }
+  }
 }

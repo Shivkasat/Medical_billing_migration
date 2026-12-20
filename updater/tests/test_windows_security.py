@@ -35,6 +35,51 @@ def test_unsupported_ace_fails_closed():
         security.validate_acl(security.SYSTEM, [(9, 0, 0, 'callback')])
 
 
+def test_runtime_log_service_identity_does_not_relax_execution_policy():
+    service = 'S-1-5-80-123-456'
+    rules = [(0, 0, 0x1301bf, service)]
+    security.validate_acl(service, rules, writers=(service,), owners=(service,))
+    with pytest.raises(security.UnsafePath):
+        security.validate_acl(service, rules)
+    with pytest.raises(security.UnsafePath):
+        security.validate_acl(service, [(0, 0, 2, 'S-1-5-11')], writers=(service,), owners=(service,))
+
+
+def test_existing_service_logs_are_preserved_during_upgrade(monkeypatch, tmp_path):
+    from types import SimpleNamespace
+    service = 'S-1-5-80-123-456'
+    home = tmp_path / 'home'
+    for name in ('config', 'data', 'license', 'backups', 'updates', 'service', 'logs'):
+        (home / name).mkdir(parents=True, exist_ok=True)
+    log = home / 'logs' / 'service.log'
+    log.write_text('retained diagnostic history')
+    class FixtureHandle:
+        def __init__(self, path): self.path = Path(path)
+        def acl(self):
+            runtime = self.path == home / 'logs' or self.path == log
+            return (service if self.path == log else security.ADMIN,
+                    [(0, 0, 0x1301bf, service)] if runtime else [])
+        def check(self, **kwargs): security.validate_acl(*self.acl(), **kwargs)
+        def replace_acl(self, **kwargs): pass
+    @contextmanager
+    def fixture_locked(path, **kwargs): yield FixtureHandle(path)
+    monkeypatch.setattr(security, 'locked', fixture_locked)
+    monkeypatch.setattr(security, 'account_sid', lambda account: service)
+    monkeypatch.setattr(security, '_create_directory', lambda path: Path(path).mkdir())
+    monkeypatch.setattr(security, 'os', SimpleNamespace(name='nt', walk=os.walk, replace=os.replace))
+    assert security.prepare_execution_dirs(home) == []
+    assert log.read_text() == 'retained diagnostic history'
+
+
+@pytest.mark.skipif(os.name != 'nt', reason='Windows virtual service identity')
+def test_retained_service_identity_resolves_without_a_registration():
+    import uuid
+    account = 'NT SERVICE\\MedverseUnregistered' + uuid.uuid4().hex
+    first = security.account_sid(account)
+    assert first.startswith('S-1-5-80-')
+    assert security.account_sid(account) == first
+
+
 def test_main_refuses_before_build_copy_or_result_write(monkeypatch, tmp_path, capsys):
     from medverse_updater import __main__ as cli
     @contextmanager

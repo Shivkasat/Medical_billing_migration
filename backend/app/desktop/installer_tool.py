@@ -295,6 +295,7 @@ def _parser() -> argparse.ArgumentParser:
     security = sub.add_parser("secure-execution")
     security.add_argument("--home", required=True)
     security.add_argument("--policy-only", action="store_true")
+    security.add_argument("--service-account", default="NT SERVICE\\Medverse")
     return p
 
 
@@ -307,7 +308,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "secure-execution":
             from app.desktop.windows_security import prepare_execution_dirs, protect_policy_files, UnsafePath
             try:
-                quarantined = [] if args.policy_only else prepare_execution_dirs(args.home)
+                quarantined = [] if args.policy_only else prepare_execution_dirs(args.home, service_account=args.service_account)
                 if args.policy_only:
                     protect_policy_files(args.home)
                 print(json.dumps({"quarantined": quarantined, "protected": True}))

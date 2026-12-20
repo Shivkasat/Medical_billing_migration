@@ -338,7 +338,13 @@ end;
 
 function RunHidden(const File, Params: string; out Code: Integer): Boolean;
 begin
-  Result := Exec(File, Params, '', SW_HIDE, ewWaitUntilTerminated, Code);
+  try
+    Result := ExecAndLogOutput(File, Params, '', SW_SHOWNORMAL, ewWaitUntilTerminated, Code, nil);
+  except
+    Log('Setup helper output capture failed: ' + GetExceptionMessage);
+    Code := -1;
+    Result := False;
+  end;
 end;
 
 function PrepareToInstall(var NeedsRestart: Boolean): string;
@@ -382,7 +388,7 @@ begin
   // Protect executable destinations before configuration or service-wrapper copies.
   if HasBackend then
   begin
-    if (not Exec(Tool, 'tool secure-execution --home "' + DataRoot + '"', '', SW_HIDE, ewWaitUntilTerminated, Code)) or (Code <> 0) then
+    if (not RunHidden(Tool, 'tool secure-execution --home "' + DataRoot + '"', Code)) or (Code <> 0) then
     begin
       SuppressibleMsgBox('Execution-directory security checks failed. Shop data was preserved. See the setup log; do not disable these checks.', mbError, MB_OK, IDOK);
       SetupFailureCode := 13;
@@ -417,7 +423,7 @@ begin
       Args := Args + ' --device-name "' + DeviceName + '" --pairing-code-file "' + PairFile + '"';
     end;
   end;
-  if (not Exec(Tool, Args, '', SW_HIDE, ewWaitUntilTerminated, Code)) or (Code <> 0) then
+  if (not RunHidden(Tool, Args, Code)) or (Code <> 0) then
   begin
     SuppressibleMsgBox('The installation settings were refused (exit code ' + IntToStr(Code) + '). The program files were copied but Medverse was not set up. See the setup log, then run Medverse_Setup again.', mbError, MB_OK, IDOK);
     SetupFailureCode := 10;
@@ -429,8 +435,8 @@ begin
   //     Not fatal: without it the updater says "not configured" and nothing else is affected. A PC without a database gets none.
   if HasBackend then
   begin
-    if (not Exec(Dir + '\updater\medverse_updater.exe', 'write-config --home "' + DataRoot + '" --base-url "{#UpdateBaseUrl}" --app-dir "' + Dir +
-        '" --service-name Medverse --thumbprints "{#TrustedThumbprints}" --config-channel {#UpdateChannel} --reset-policy', '', SW_HIDE, ewWaitUntilTerminated, Code)) or (Code <> 0) then
+    if (not RunHidden(Dir + '\updater\medverse_updater.exe', 'write-config --home "' + DataRoot + '" --base-url "{#UpdateBaseUrl}" --app-dir "' + Dir +
+        '" --service-name Medverse --thumbprints "{#TrustedThumbprints}" --config-channel {#UpdateChannel} --reset-policy', Code)) or (Code <> 0) then
       SuppressibleMsgBox('Medverse is installed, but the update settings could not be written (exit code ' + IntToStr(Code) +
         '). Updating from inside Medverse will not work until this is fixed. See the setup log, then run Medverse_Setup again.', mbInformation, MB_OK, IDOK);
   end;
@@ -438,7 +444,7 @@ begin
   // 2) service + permissions + start (not for a client)
   if HasBackend then
   begin
-    if (not Exec(Tool, 'tool secure-execution --policy-only --home "' + DataRoot + '"', '', SW_HIDE, ewWaitUntilTerminated, Code)) or (Code <> 0) then
+    if (not RunHidden(Tool, 'tool secure-execution --policy-only --home "' + DataRoot + '"', Code)) or (Code <> 0) then
     begin
       SetupFailureCode := 13;
       Exit;
@@ -453,7 +459,7 @@ begin
     // 2b) LAN Server only (S4a): Windows Firewall rule for the app port, Private profile + local subnet only. Not fatal: the owner gets the steps.
     if Mode = 'lan_server' then
     begin
-      if (not Exec(Tool, 'tool firewall add --port 8443 --program "' + Tool + '"', '', SW_HIDE, ewWaitUntilTerminated, Code)) or (Code <> 0) then
+      if (not RunHidden(Tool, 'tool firewall add --port 8443 --program "' + Tool + '"', Code)) or (Code <> 0) then
         SuppressibleMsgBox('Medverse is installed, but the Windows Firewall rule for the other PCs could not be created (exit code ' + IntToStr(Code) +
           '). Run Medverse_Setup again as Administrator, or see docs\\local-first\\LAN_RUNBOOK.md.', mbInformation, MB_OK, IDOK);
     end;
