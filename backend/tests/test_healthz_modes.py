@@ -44,7 +44,7 @@ def test_cloud_healthz_is_byte_for_byte_the_old_answer():
 def test_app_version_endpoint_reports_release(mode, expected):
     response = _client(mode).get("/api/app-version")
     assert response.status_code == 200
-    assert response.json() == {"version": expected}
+    assert response.json() == {"version": expected, "mode": mode, "capabilities": {"sync": mode == runtime.SYNC, "lan": mode == runtime.LAN_SERVER}}
 
 
 @pytest.mark.parametrize("mode", [runtime.SINGLE, runtime.LAN_SERVER, runtime.SYNC])

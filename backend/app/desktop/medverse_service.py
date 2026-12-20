@@ -10,7 +10,7 @@ stop    asks a running service process to stop (writes a stop-request file) and 
         service wrapper calls on "stop", because a Windows service cannot rely on receiving Ctrl+C
 status  prints the status file the supervisor keeps; exit code 0 only when the state is "running"
 
-Settings: DEPLOY_MODE (REQUIRED: single, lan_server or sync, from the process environment / service settings),
+Settings: DEPLOY_MODE (single, lan_server or sync; process environment wins over medverse.env, then the install marker),
 MEDVERSE_PG_BIN or --pg-bin, MEDVERSE_HOME (and the other MEDVERSE_*_DIR overrides), MEDVERSE_PORT, MEDVERSE_PG_PORT.
 Everything else is read from <config>/medverse.env. Exit codes: see app/desktop/supervisor.py (0 ok, 1 error, 2 config,
 3 database update failed, 4 already running).
@@ -30,16 +30,11 @@ from app.desktop import supervisor as sv
 
 
 def _paths_and_mode(require_mode: bool) -> tuple[runtime.Paths, str]:
-    raw = (os.environ.get("DEPLOY_MODE") or "").strip()
-    if require_mode and not raw:
-        print("ERROR DEPLOY_MODE is not set. Set it to single, lan_server or sync in the service settings.", file=sys.stderr)
-        raise SystemExit(sv.EXIT_CONFIG)
     try:
-        mode = runtime.parse_mode(raw)
-    except RuntimeError as exc:
-        print(f"ERROR {exc}", file=sys.stderr)
-        raise SystemExit(sv.EXIT_CONFIG)
-    return runtime.resolve_paths(), mode
+        return runtime.load_desktop_environment(default_mode="" if require_mode else runtime.SINGLE)
+    except (OSError, ValueError, RuntimeError) as exc:
+        print(f"ERROR Desktop configuration cannot be read: {exc}", file=sys.stderr)
+        raise SystemExit(sv.EXIT_CONFIG) from None
 
 
 def cmd_run(args) -> int:
@@ -105,7 +100,11 @@ def main(argv: list[str] | None = None) -> int:
         from app.desktop import cli
 
         return cli.main(args.db_args)
-    return {"run": cmd_run, "stop": cmd_stop, "status": cmd_status}[args.command](args)
+    try:
+        return {"run": cmd_run, "stop": cmd_stop, "status": cmd_status}[args.command](args)
+    except (OSError, RuntimeError) as exc:
+        print(f"ERROR {exc}", file=sys.stderr)
+        return sv.EXIT_CONFIG
 
 
 if __name__ == "__main__":

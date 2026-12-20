@@ -48,7 +48,8 @@ def test_matching_cookie_and_header_passes_csrf(csrf_on, probe, make_tenant):
     probe.get("/healthz")
     h = {"X-CSRF-Token": probe.cookies.get("csrf_token")}
     assert probe.post("/api/_t/login", json={"user_id": owner.id, "client_id": c.id}, headers=h).status_code == 200
-    assert probe.post("/api/_t/write", headers=h).status_code == 200
+    result = probe.post("/api/_t/write", headers=h)
+    assert result.status_code == 200, result.text
 
 
 def test_mismatched_header_is_rejected(csrf_on, probe):

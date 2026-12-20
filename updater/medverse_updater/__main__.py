@@ -37,6 +37,13 @@ HEALTH_TIMEOUT_RANGE = (30.0, 1800.0)
 HEALTH_INTERVAL_RANGE = (0.5, 30.0)
 
 
+def _answer(prompt: str) -> str:
+    try:
+        return input(prompt)
+    except (EOFError, OSError):
+        return ""  # No interactive confirmation means no installation.
+
+
 def default_home() -> Path:
     pd = os.environ.get("MEDVERSE_HOME") or (os.path.join(os.environ["ProgramData"], "Medverse") if os.environ.get("ProgramData") else "")
     if not pd:
@@ -172,7 +179,7 @@ def execute(a, home, *, popen=None, pid=None):
         if res["state"] != "update_available":
             _pause(a.pause)
             return EXIT.get(res["state"], 1)
-        if input(f"Install version {res['to_version']} now? Medverse will close for a few minutes. Type yes: ").strip().lower() != "yes":
+        if _answer(f"Install version {res['to_version']} now? Medverse will close for a few minutes. Type yes: ").strip().lower() != "yes":
             print("Nothing was changed.")
             _pause(a.pause)
             return 0
@@ -182,7 +189,7 @@ def execute(a, home, *, popen=None, pid=None):
         a.from_runner = True
         a.command = "apply"
 
-    confirm = None if a.yes or a.command == "check" else (lambda: input("Is all work in Medverse saved (no bill open)? Type yes: ").strip().lower() == "yes")
+    confirm = None if a.yes or a.command == "check" else (lambda: _answer("Is all work in Medverse saved (no bill open)? Type yes: ").strip().lower() == "yes")
     up = Updater(cfg, ports, notes_cb=lambda n: print("Release notes:\n" + n), progress_cb=None, confirm_cb=confirm)
     res = up.run(check_only=a.command == "check")
     print(f"{res['state']}: {res.get('message', '')}")

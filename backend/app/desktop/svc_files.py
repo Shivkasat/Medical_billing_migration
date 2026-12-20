@@ -60,7 +60,8 @@ class StatusFile:
     @staticmethod
     def read(path: Path) -> Optional[dict]:
         try:
-            return json.loads(Path(path).read_text(encoding="utf-8"))
+            value = json.loads(Path(path).read_text(encoding="utf-8"))
+            return value if isinstance(value, dict) else None
         except (OSError, ValueError):
             return None
 
@@ -75,7 +76,10 @@ class InstanceLock:
 
     def acquire(self) -> bool:
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        fh = open(self.path, "a+b")
+        try:
+            fh = open(self.path, "a+b")
+        except OSError as exc:
+            raise RuntimeError("The service lock cannot be opened. Run service controls as administrator and check folder permissions.") from exc
         try:
             if os.name == "nt":
                 import msvcrt
@@ -113,11 +117,26 @@ class InstanceLock:
             return True
         if not self.path.exists():
             return False
-        probe = InstanceLock(self.path)
-        if probe.acquire():
-            probe.release()
+        try:
+            # A read-only shared probe works without write permission and never
+            # takes the exclusive startup lock. Startup retries fleeting probes.
+            with open(self.path, "rb") as fh:
+                try:
+                    if os.name == "nt":
+                        import msvcrt
+                        msvcrt.locking(fh.fileno(), msvcrt.LK_NBRLCK, 1)
+                        msvcrt.locking(fh.fileno(), msvcrt.LK_UNLCK, 1)
+                    else:
+                        import fcntl
+                        fcntl.flock(fh.fileno(), fcntl.LOCK_SH | fcntl.LOCK_NB)
+                        fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
+                    return False
+                except OSError:
+                    return True
+        except FileNotFoundError:
             return False
-        return True
+        except OSError as exc:
+            raise RuntimeError("Service status is unavailable. Run service controls as administrator and check folder permissions.") from exc
 
 
 def request_stop(paths: runtime.Paths) -> Path:

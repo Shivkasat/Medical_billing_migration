@@ -1,5 +1,9 @@
 # External audit re-audit and remediation
 
+Latest desktop-specific report review: [Desktop launch re-audit, baseline 5f81380](DESKTOP_LAUNCH_REAUDIT_2026-12-19.md). It contains the original review plus subsequent source fixes and validation evidence. Latest per-test results across the recorded runs: 1,093 passed, 33 explicit optional skips, zero unresolved failures. Frontend builds and Inno compiler validation passed; a rebuilt customer installer and clean-machine release drill are not covered.
+
+Independent production recheck: installed 1.0.8 remains separate from the corrected source. Real-process tests for all three backend desktop modes, 88 sync tests and 16 rendered desktop screens passed; newly found launcher/read-timeout defects were fixed. Commercial sign-off still requires a rebuilt candidate and clean-machine/native acceptance; see the desktop report above.
+
 Date: 19 December 2026. Baseline: `b630f54`. Scope: review of the supplied Antigravity findings against this checkout, followed by targeted fixes. This is **not a full-product certification or release approval**. No production service was deployed and no installer was published. Shop records were not migrated, seeded or deleted.
 
 The supplied report mixes real defects, deliberate legacy compatibility, proposed hardening, duplicate findings and incorrect interpretations. Its severity/count summary must not be treated as independently verified. Source fixes below are local changes; Windows behavior still needs clean-machine validation.

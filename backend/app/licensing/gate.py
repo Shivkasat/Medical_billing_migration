@@ -5,6 +5,8 @@ Fail closed: in a desktop mode without an initialised licence manager every writ
 from __future__ import annotations
 
 from app.licensing.manager import LicenceManager
+from app.licensing.store import StoreProblem
+from sqlalchemy.exc import SQLAlchemyError
 
 _manager: LicenceManager | None = None
 
@@ -25,6 +27,9 @@ def write_block_reason(client_code: str | None) -> str | None:
         return "Licence check is not available. Read-only mode."
     status = m.status(local_tenant=client_code)
     if status.writable:
-        m.touch(local_tenant=client_code)
+        try:
+            m.touch(local_tenant=client_code)
+        except (OSError, StoreProblem, SQLAlchemyError):
+            return "Licence safety state could not be saved. Check disk space and permissions, then retry. Read-only mode."
         return None
     return f"{status.message} Read-only mode."

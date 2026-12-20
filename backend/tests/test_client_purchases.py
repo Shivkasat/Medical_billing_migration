@@ -30,7 +30,7 @@ GENERIC_500 = {"success": False, "error": "Something went wrong. Please try agai
 PSHAPE = {
     "id", "product_id", "product_name", "quantity", "purchase_cost", "supplier_id", "date", "notes", "created_at",
     "batch_no", "expiry_date", "hsn_code", "pack_size", "mfg_code", "free_qty", "discount_percent", "gst_percent", "mrp",
-    "supplier_invoice_no", "bill_id",
+    "supplier_invoice_no", "bill_id", "edit_token",
 }
 
 
@@ -154,6 +154,7 @@ def test_list_returns_the_flask_shape_newest_first(client, db, make_tenant):
     rows = r.json()["purchases"]
     assert len(rows) == 2 and rows[0]["id"] > rows[1]["id"]                 # ORDER BY id DESC
     assert set(rows[0]) == PSHAPE and set(rows[1]) == PSHAPE
+    assert all(isinstance(row["edit_token"], str) and row["edit_token"] for row in rows)
     full = rows[1]
     assert (full["product_id"], full["product_name"], full["quantity"], full["purchase_cost"], full["supplier_id"]) == \
         (pid, "Amoxicillin", 4, 7.5, sup)

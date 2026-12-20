@@ -334,7 +334,7 @@ def test_start_starts_pg_ctl_on_loopback_only_and_waits_for_ready(mgr, fake, mon
     assert mgr.start() is True
     argv = fake.argv_of("pg_ctl", "start")[0]
     opts = argv[argv.index("-o") + 1]
-    assert "listen_addresses=127.0.0.1" in opts and "-p 54329" in opts and "-w" in argv
+    assert "listen_addresses=127.0.0.1" in opts and "-p 54329" in opts and "-W" in argv
     assert str(mgr.s.pgdata) in argv and str(mgr.s.start_log) in argv
 
 
@@ -673,3 +673,25 @@ def test_run_collects_stdout_and_stderr_separately(mgr):
     import sys
     proc = mgr._run([sys.executable, "-c", "import sys; print('to-out'); print('to-err', file=sys.stderr); sys.exit(3)"], check=False)
     assert (proc.returncode, proc.stdout.strip(), proc.stderr.strip()) == (3, "to-out", "to-err")
+
+
+def test_invalid_pid_is_quarantined_only_when_no_postmaster_can_be_alive(mgr, fake, monkeypatch):
+    _initialized(mgr)
+    mgr.s.pid_file.write_text("")
+    fake.ctl_status = 1
+    monkeypatch.setattr(pgm, "port_in_use", lambda *a: False)
+    monkeypatch.setattr(pgm, "_no_postgres_processes", lambda: False)
+    with pytest.raises(PgCommandError):
+        mgr.status()
+    assert mgr.s.pid_file.exists()
+    monkeypatch.setattr(pgm, "_no_postgres_processes", lambda: True)
+    assert not mgr.status().running
+    assert not mgr.s.pid_file.exists()
+    assert len(list(mgr.s.pgdata.glob("postmaster.pid.damaged-*"))) == 1
+
+
+def test_database_startup_wait_honors_service_stop(mgr, monkeypatch):
+    mgr.cancel_requested = lambda: True
+    monkeypatch.setattr(mgr, "is_ready", lambda: pytest.fail("stop must be checked first"))
+    with pytest.raises(PgStartError, match="cancelled"):
+        mgr.wait_until_ready()

@@ -105,12 +105,12 @@ def test_desktop_routes_are_cloud_minus_cloud_only_features_in_the_same_order(mo
     desktop_all = [r for r in desktop_all if not r[1].startswith("/api/lan/")]
     # S5c: /api/sync/status exists in mode `sync` ONLY (the device agent); removed here and pinned
     sync_routes = [r[1] for r in desktop_all if r[1].startswith("/api/sync/")]
-    S5D_ROUTES = ["/api/sync/status", "/api/sync/onboarding", "/api/sync/onboarding/start", "/api/sync/onboarding/run", "/api/sync/onboarding/rollback", "/api/sync/merge",
+    S5D_ROUTES = ["/api/sync/status", "/api/sync/onboarding", "/api/sync/pairing", "/api/sync/onboarding/start", "/api/sync/onboarding/run", "/api/sync/onboarding/rollback", "/api/sync/merge",
                   "/api/sync/merge/{merge_id}/approve", "/api/sync/merge/{merge_id}/cancel", "/api/sync/recovery/assess", "/api/sync/recovery/verify", "/api/sync/recovery/confirm",
                   "/api/sync/recovery/identity", "/api/sync/recovery/server-restore", "/api/sync/consistency/sweep", "/api/sync/consistency/ledger-check", "/api/sync/consistency/repair",
                   "/api/sync/consistency/duplicates",
                   # S5e: the Sync page (conflicts, stuck changes, sync now, devices of the shop, integrity check)
-                  "/api/sync/conflicts", "/api/sync/conflicts/{conflict_id}/acknowledge", "/api/sync/failed", "/api/sync/retry-failed", "/api/sync/now", "/api/sync/devices",
+                  "/api/sync/conflicts", "/api/sync/conflicts/{conflict_id}/document", "/api/sync/conflicts/{conflict_id}/acknowledge", "/api/sync/failed", "/api/sync/retry-failed", "/api/sync/now", "/api/sync/devices",
                   "/api/sync/integrity"]            # S5d + S5e: the owner API of the device (sync mode only; every one needs the shop owner)
     assert sorted(sync_routes) == (sorted(S5D_ROUTES) if mode == "sync" else [])
     desktop_all = [r for r in desktop_all if not r[1].startswith("/api/sync/")]

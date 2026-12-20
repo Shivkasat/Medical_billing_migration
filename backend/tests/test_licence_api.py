@@ -154,7 +154,7 @@ def test_failed_shop_creation_gives_the_device_slot_back(rig, world, monkeypatch
         raise RuntimeError("disk full")
     monkeypatch.setattr(localshop, "provision_first_install", boom)
     r = rig.activate(lic["key"])
-    assert (r.status_code, r.json()["code"]) == (500, "shop_create_failed")
+    assert (r.status_code, r.json()["code"]) == (503, "shop_create_failed")
     assert not rig.store.exists()
     with _db() as db:
         assert db.query(Client).count() == 0
@@ -401,3 +401,55 @@ def test_cli_refuses_cloud_mode(monkeypatch, capsys):
     monkeypatch.setenv("DEPLOY_MODE", "cloud")
     assert cli.main(["status"]) == 2
     assert "DEPLOY_MODE=cloud" in capsys.readouterr().err
+
+
+def test_first_activation_file_failure_creates_no_shop_and_can_retry(rig, world, monkeypatch):
+    from app.licensing.state_guard import DatabaseStateGuard
+    rig.store.guard = DatabaseStateGuard(SessionLocal)
+    licence = world.new_licence(device_limit=1)
+    publish = rig.store._publish
+    def disk_full(record):
+        raise OSError("simulated disk full")
+    monkeypatch.setattr(rig.store, "_publish", disk_full)
+    response = rig.activate(licence["key"])
+    assert response.status_code == 503
+    with _db() as db:
+        assert localshop.local_client(db) is None
+    monkeypatch.setattr(rig.store, "_publish", publish)
+    assert rig.activate(licence["key"]).status_code == 200
+    rig.login()
+
+
+def test_first_activation_provisioning_rollback_removes_partial_shop(rig, world, monkeypatch):
+    from app.licensing.state_guard import DatabaseStateGuard
+    rig.store.guard = DatabaseStateGuard(SessionLocal)
+    licence = world.new_licence(device_limit=1)
+    def disk_full(*args):
+        raise OSError("simulated failure after shop/roles were flushed")
+    with monkeypatch.context() as patch:
+        patch.setattr(localshop, "hash_password", disk_full)
+        assert rig.activate(licence["key"]).status_code == 503
+    with _db() as db:
+        assert localshop.local_client(db) is None
+    assert not rig.store.exists()
+    assert rig.activate(licence["key"]).status_code == 200
+
+
+def test_background_refresh_cancelled_during_network_does_not_write_state(rig, world, monkeypatch):
+    import threading
+    licence = world.new_licence()
+    assert rig.activate(licence["key"]).status_code == 200
+    old = rig.store.path.read_bytes()
+    real_post = rig.manager._post
+    def stop_after_reply(path, body):
+        reply = real_post(path, body)
+        rig.manager._stop.set()
+        return reply
+    monkeypatch.setattr(rig.manager, "_post", stop_after_reply)
+    rig.manager._thread = threading.current_thread()
+    try:
+        assert rig.manager.refresh().outcome == "cancelled"
+        assert rig.store.path.read_bytes() == old
+    finally:
+        rig.manager._thread = None
+        rig.manager._stop.clear()

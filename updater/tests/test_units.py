@@ -14,6 +14,14 @@ from medverse_updater.__main__ import EXIT, main
 REPO = Path(__file__).resolve().parents[2]
 
 
+def test_closed_stdin_never_confirms_an_update(monkeypatch):
+    from medverse_updater.__main__ import _answer
+    def closed(prompt):
+        raise EOFError
+    monkeypatch.setattr("builtins.input", closed)
+    assert _answer("Confirm update") == ""
+
+
 def test_verify_module_is_byte_identical_to_the_release_tool_copy():
     assert (REPO / "updater" / "medverse_updater" / "verify.py").read_bytes() == (REPO / "release" / "medverse_release" / "update_verify.py").read_bytes()
 

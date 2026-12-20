@@ -126,33 +126,57 @@ def resolve_paths(environ: Mapping[str, str] | None = None) -> Paths:
 
 # ── SECRET_KEY persistence ───────────────────────────────────────────────────────
 
+def load_desktop_environment(default_mode: str = "single") -> tuple[Paths, str]:
+    """Read the anchored per-PC config before deriving mode and dependent paths.
+
+    Explicit process settings win. The install marker is only a mode fallback;
+    this never imports application/database settings or opens a database.
+    """
+    import json
+    from dotenv import load_dotenv
+    anchor = resolve_paths()
+    load_dotenv(anchor.env_file, override=False)
+    raw = (os.environ.get("DEPLOY_MODE") or "").strip()
+    if not raw:
+        try:
+            marker = json.loads((anchor.config / "install.json").read_text(encoding="utf-8"))
+            if not isinstance(marker, dict):
+                raise RuntimeError("The installation marker is invalid. Repair the installation.")
+            raw = marker.get("mode") or default_mode
+        except FileNotFoundError:
+            raw = default_mode
+        if not raw:
+            raise RuntimeError("DEPLOY_MODE is not set. Set single, lan_server or sync in the service settings or medverse.env.")
+        if not isinstance(raw, str):
+            raise RuntimeError("The installed desktop mode is invalid. Repair the installation.")
+        os.environ["DEPLOY_MODE"] = raw
+    return resolve_paths(), parse_mode(raw)
+
+
 def load_or_create_secret_key(path: Path) -> str:
     """Return the persisted SECRET_KEY, creating it atomically on the first desktop run.
 
     * SECRET_KEY signs sessions + CSRF and seeds the WhatsApp token encryption, so it must NEVER change once data exists.
       A file that exists but is empty or too short is therefore an ERROR, not a reason to silently make a new key.
-    * O_EXCL create: two processes starting together cannot both write; the loser reads the winner's file.
+    * Atomic no-replace publication: concurrent starters read the winning complete file.
     * POSIX: mode 0600. Windows: the installer (S2b/S3c) must set the folder ACL; Python cannot do that portably.
     """
     path.parent.mkdir(parents=True, exist_ok=True)
     if not path.exists():
         key = secrets.token_hex(32)
+        from app.atomic_files import create_private_file
         try:
-            fd = os.open(str(path), os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            create_private_file(path, (key + "\n").encode("utf-8"))
         except FileExistsError:
-            pass   # another process created it between exists() and open(): read theirs below
+            pass  # Another process atomically published the complete key.
         else:
-            with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as fh:
-                fh.write(key + "\n")
-                fh.flush()
-                os.fsync(fh.fileno())
             return key
     key = path.read_text(encoding="utf-8").strip()
     for _ in range(20):
         if len(key) >= _MIN_SECRET_LEN:
             break
-        # The winner of the O_EXCL race has created the file but not written the key yet: give it a moment before calling
-        # the file damaged (a really damaged file still ends in the error below, after about one second).
+        # Compatibility with an older process that created the final path before writing.
+        # New publishers expose only a complete file; damaged existing keys are never replaced.
         time.sleep(0.05)
         key = path.read_text(encoding="utf-8").strip()
     if len(key) < _MIN_SECRET_LEN:

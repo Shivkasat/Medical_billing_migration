@@ -46,6 +46,7 @@ export default function SyncPage() {
   const [confirm, setConfirm] = useState<Confirm | null>(null);
   const [allConflicts, setAllConflicts] = useState(false);
   const [identity, setIdentity] = useState("");
+  const [pairing, setPairing] = useState("");
   const [result, setResult] = useState<{ title: string; data: Record<string, unknown> } | null>(null);
   const [review, setReview] = useState<DocumentReview | null>(null);
   const [integrity, setIntegrity] = useState<IntegrityReport | null>(null);
@@ -80,6 +81,7 @@ export default function SyncPage() {
     onError: fail,
   });
   const retry = act<Record<string, unknown>>("/api/sync/retry-failed", "Stuck changes were given another try.", (r) => setResult({ title: "Retry", data: r }));
+  const savePairing = useMutation({ mutationFn: () => api.post("/api/sync/pairing", { code: pairing.trim() }), onSuccess: () => { setPairing(""); toast("Pairing code saved. Continue joining.", "success"); refresh(); }, onError: fail });
   const start = act("/api/sync/onboarding/start", "Joining started.");
   const run = act<{ state: string | null; reason: string | null }>("/api/sync/onboarding/run", "Went as far as it can.", (r) => r.reason && toast(r.reason, "warning"));
   const rollback = act("/api/sync/onboarding/rollback", "Joining was undone; the backup was put back.", () => setConfirm(null));
@@ -128,6 +130,10 @@ export default function SyncPage() {
         <Card title="Joining the shop's sync">
           {canStart && <p className="mb-2">This computer is not part of the shop's sync yet. You need the pairing code the owner set up with the installer.</p>}
           {joining && <p className="mb-2">Step: <strong>{ONBOARDING_LABEL[ob!.state!] ?? ob!.state}</strong>{ob!.reason ? <span className="text-muted"> — {ob!.reason}</span> : null}</p>}
+          {(canStart || ob?.state === "unpaired" || ob?.state === "paired") && <div className="input-group input-group-sm mb-3">
+            <input type="password" className="form-control" autoComplete="off" aria-label="Pairing code" placeholder="Pairing code from the owner" maxLength={64} value={pairing} onChange={e => setPairing(e.target.value)} />
+            <button className="btn btn-outline-secondary" disabled={savePairing.isPending || !/^\S{6,64}$/.test(pairing.trim())} onClick={() => savePairing.mutate()}>Save pairing code</button>
+          </div>}
           {canStart && <button type="button" className="btn btn-sm btn-brand me-2" disabled={start.isPending} onClick={() => start.mutate()}>Start joining</button>}
           {joining && <button type="button" className="btn btn-sm btn-brand me-2" disabled={run.isPending} onClick={() => run.mutate()}>{run.isPending ? "Working…" : "Continue"}</button>}
           {joining && <button type="button" className="btn btn-sm btn-outline-danger" onClick={() => setConfirm({ title: "Undo joining?", body: "This computer's data is put back exactly as it was before joining (from the backup taken at the start). Anything entered since then on this computer is lost.", label: "Undo joining", danger: true, run: () => rollback.mutate() })}>Undo joining</button>}
@@ -150,9 +156,9 @@ export default function SyncPage() {
         </Card>
       )}
 
-      {s.recovery.needed && (
-        <Card title="Recovery" right={<span className="badge text-bg-danger">needed</span>}>
-          <p className="mb-2">The cloud holds changes made on this computer that this computer no longer has (for example after a disk was restored from an old backup). Do the three steps in order; billing stays paused until step 3.</p>
+      {(
+        <Card title="Recovery" right={s.recovery.needed ? <span className="badge text-bg-danger">needed</span> : undefined}>
+          <p className="mb-2">Use recovery after restoring a backup or reinstalling this same computer. Assess first, verify missing changes, then confirm. A detected recovery keeps billing paused until confirmation.</p>
           <div className="d-flex flex-wrap gap-2 mb-2">
             {RECOVERY_STEPS.map((st) => {
               const m = st.key === "assess" ? recAssess : st.key === "verify" ? recVerify : recConfirm;

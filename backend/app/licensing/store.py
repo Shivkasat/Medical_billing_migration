@@ -17,6 +17,7 @@ import hmac
 import json
 import os
 import tempfile
+import time
 from pathlib import Path
 
 FILE_NAME = "licence.json"
@@ -72,7 +73,11 @@ class LicenceStore:
     def save(self, record: dict) -> None:
         record = dict(record, schema=SCHEMA)
         if self.guard is not None:
-            self.guard.reserve(record)
+            self.guard.save(record, self._publish)
+            return
+        self._publish(record)
+
+    def _publish(self, record: dict) -> None:
         self.dir.mkdir(parents=True, exist_ok=True)
         payload = json.dumps({"record": record, "mac": self._mac(record)}, indent=1, sort_keys=True)
         fd, tmp = tempfile.mkstemp(prefix=".licence-", suffix=".tmp", dir=str(self.dir))
@@ -85,7 +90,14 @@ class LicenceStore:
                 os.chmod(tmp, 0o600)
             except OSError:
                 pass
-            os.replace(tmp, self.path)
+            for attempt in range(5):
+                try:
+                    os.replace(tmp, self.path)
+                    break
+                except PermissionError:
+                    if attempt == 4:
+                        raise
+                    time.sleep(0.05 * (attempt + 1))
         except BaseException:
             try:
                 os.unlink(tmp)

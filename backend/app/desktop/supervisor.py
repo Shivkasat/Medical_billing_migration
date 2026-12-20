@@ -108,6 +108,7 @@ class ServerHandle:
     is_started: Callable[[], bool]
     stop: Callable[[float], None]
     error: Callable[[], Optional[str]] = lambda: None
+    reload_tls: Optional[Callable[[], None]] = None
 
 
 @dataclass
@@ -124,17 +125,21 @@ class Supervisor:
         self.lock = InstanceLock(run_dir(self.paths) / LOCK_FILE_NAME)
         self.manager: Optional[PostgresManager] = None
         self.scheduler = None
+        self.discovery = None
         self.server: Optional[ServerHandle] = None
         self._worker_thread: Optional[threading.Thread] = None
         self._worker_stop = threading.Event()
         self._started_at = time.time()
         self.exit_reason: Optional[str] = None
+        self._next_tls_check = 0.0
 
     # ---- pieces the tests replace -------------------------------------------------------
 
     def make_manager(self) -> PostgresManager:
         settings = PgSettings.from_environment(paths=self.paths, bin_dir=self.pg_bin)
-        return PostgresManager(settings)
+        manager = PostgresManager(settings)
+        manager.cancel_requested = lambda: self.stop_event.is_set() or self._stop_requested()
+        return manager
 
     def prepare_database(self):
         from app.desktop.backup import BackupService
@@ -174,7 +179,8 @@ class Supervisor:
                 thread.join(5)
 
         return ServerHandle(is_alive=thread.is_alive, is_started=lambda: bool(server.started), stop=stop,
-                            error=lambda: failure[0] if failure else None)
+                            error=lambda: failure[0] if failure else None,
+                            reload_tls=(lambda: config.ssl.load_cert_chain(kwargs["ssl_certfile"], kwargs["ssl_keyfile"])) if self.mode == runtime.LAN_SERVER else None)
 
     def start_background_jobs(self) -> None:
         from app import worker
@@ -196,6 +202,10 @@ class Supervisor:
     def run(self) -> int:
         try:
             return self._run()
+        except KeyboardInterrupt:
+            self.stop_event.set()
+            self._shutdown("stopped")
+            return EXIT_OK
         except Exception:
             log.exception("The service supervisor failed")
             self.status.write("error", "The service failed unexpectedly. See service.log.")
@@ -215,7 +225,13 @@ class Supervisor:
             log.error("%s", exc)
             self.status.write("error", str(exc))
             return EXIT_CONFIG
-        if not self.lock.acquire():
+        acquired = False
+        for _ in range(10):
+            if self.lock.acquire():
+                acquired = True
+                break
+            time.sleep(0.02)
+        if not acquired:
             log.error("Another Medverse service process is already running; this one exits.")
             return EXIT_ALREADY_RUNNING
         self._discard_old_stop_request()
@@ -240,6 +256,9 @@ class Supervisor:
             self._stop_database()
             return EXIT_DB_BLOCKED
         except PgError as exc:
+            if self.stop_event.is_set() or self._stop_requested():
+                self._shutdown("stopped")
+                return EXIT_OK
             log.error("The database could not be started: %s", exc)
             self.status.write("error", str(exc))
             self._stop_database()
@@ -261,6 +280,8 @@ class Supervisor:
         if not self._wait_started():
             self._shutdown("error")
             return EXIT_ERROR
+        from app import serve
+        self.discovery = serve._start_discovery(self.mode)
         self.start_background_jobs()
         self.scheduler = self.make_scheduler()
         self.scheduler.start()
@@ -289,6 +310,23 @@ class Supervisor:
         self.status.write("error", "The web server did not start in time.")
         return False
 
+    def _maintain_tls(self) -> None:
+        if (self.mode != runtime.LAN_SERVER or self.server is None or self.server.reload_tls is None
+                or os.environ.get("MEDVERSE_TLS_CERT") or os.environ.get("MEDVERSE_TLS_KEY")):
+            return
+        now = time.monotonic()
+        if now < self._next_tls_check:
+            return
+        self._next_tls_check = now + 60
+        from app.desktop import lan_cert
+        try:
+            result = lan_cert.ensure_lan_tls(self.paths.tls)
+            if result.server_issued or result.ca_created:
+                self.server.reload_tls()
+                log.info("LAN TLS certificate reloaded after address/expiry change")
+        except (OSError, RuntimeError, ValueError):
+            log.exception("LAN certificate renewal needs attention; existing TLS context retained")
+
     def _watch(self) -> int:
         failures = 0
         next_pg_check = time.monotonic() + self.pg_check_seconds
@@ -296,17 +334,18 @@ class Supervisor:
             if self._stop_requested():
                 log.info("Stop requested through the stop file.")
                 return EXIT_OK
+            self._maintain_tls()
             if not self.server.is_alive():
                 log.error("The web server stopped by itself (%s).", self.server.error() or "no reason given")
                 self.status.write("error", "The web server stopped unexpectedly; the service will restart.")
                 return EXIT_ERROR
             if time.monotonic() >= next_pg_check:
                 next_pg_check = time.monotonic() + self.pg_check_seconds
-                if self.manager.is_ready():
-                    failures = 0
-                    continue
-                log.warning("PostgreSQL is not answering; trying to start it again.")
                 try:
+                    if self.manager.is_ready():
+                        failures = 0
+                        continue
+                    log.warning("PostgreSQL is not answering; trying to start it again.")
                     self.manager.start()
                     failures = 0
                     log.info("PostgreSQL is running again.")
@@ -349,8 +388,10 @@ class Supervisor:
         if final_state == "stopped":
             self.status.write("stopping", "Stopping.")   # for "error" the message explaining WHY was written already: keep it
         steps: list[tuple[str, Callable[[], None]]] = []
+        if self.discovery is not None:
+            steps.append(("LAN discovery", self.discovery.stop))
         if self.server is not None:
-            steps.append(("web server", lambda: self.server.stop(UVICORN_STOP_TIMEOUT)))
+            steps.append(("web server", lambda: self.server.stop(60.0 if self.mode == runtime.SYNC else UVICORN_STOP_TIMEOUT)))
         if self._worker_thread is not None:
             def stop_worker():
                 self._worker_stop.set()
@@ -367,7 +408,7 @@ class Supervisor:
                 log.info("Stopped: %s", name)
             except Exception:
                 log.exception("Could not stop %s cleanly", name)
-        self.server = self._worker_thread = self.scheduler = None
+        self.server = self._worker_thread = self.scheduler = self.discovery = None
         if final_state == "stopped":
             self.status.write("stopped", "Medverse is stopped.")
         # state "error" / "blocked" was written already with its message; keep it

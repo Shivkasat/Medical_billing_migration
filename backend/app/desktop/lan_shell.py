@@ -21,7 +21,10 @@ def _summary(p: lc.Probe) -> dict:
             "ips": i.get("ips") or [], "ca_sha256": (i.get("tls") or {}).get("ca_sha256")}
 
 
-class ShellApi:
+from app.desktop.launcher import GoogleConsentBrowser
+
+
+class ShellApi(GoogleConsentBrowser):
     """Every method returns a plain dict and never raises: the page only has to show `message`."""
 
     def __init__(self, base: Path, *, prefill: str = "", status: lc.Probe | None = None, probe=lc.probe, fetch_ca=lc.fetch_ca, trust=lc.trust_ca,
@@ -69,9 +72,12 @@ class ShellApi:
         p = self._probe(url, self.base)
         if not p.ok:
             return _summary(p)
-        lc.save_server(url, self.base)
-        if self._open:
-            self._open(url)
+        try:
+            lc.save_server(url, self.base)
+            if self._open:
+                self._open(url)
+        except (OSError, RuntimeError):
+            return {"ok": False, "code": "save_failed", "message": "The server address could not be saved or opened. Check folder permissions and retry."}
         return {"ok": True, "code": "ok", "message": "Saved.", "url": url}
 
 
@@ -80,7 +86,10 @@ def open_shell(base: Path, *, prefill: str, status: lc.Probe | None, title: str 
     import webview  # type: ignore[import-not-found]
 
     holder: dict = {}
-    api = ShellApi(base, prefill=prefill, status=status, open_url=lambda u: holder["w"].load_url(u))
+    def show_app(url):
+        holder["w"].resize(1280, 800)
+        holder["w"].load_url(url)
+    api = ShellApi(base, prefill=prefill, status=status, open_url=show_app)
     holder["w"] = webview.create_window(title, html=SHELL_HTML, js_api=api, width=760, height=620, min_size=(560, 480))
     webview.settings["ALLOW_DOWNLOADS"] = True
     webview.start(gui="edgechromium", private_mode=False, storage_path=str(base / "webview"))
@@ -125,7 +134,7 @@ $('test').onclick=()=>{tries=0;test()};
 $('find').onclick=async()=>{show($('result'),'Searching...');const r=await api().discover();$('found').innerHTML='';
  if(!r.servers.length){show($('result'),'No server answered. Type the server PC name instead (some Wi-Fi routers block the search).','bad');return}
  $('result').style.display='none';r.servers.forEach(s=>{const d=document.createElement('div');d.className='srv';d.textContent=s.name+' ('+(s.ips[0]||s.address)+')';
- const b=document.createElement('button');b.textContent='Use';b.className='alt';b.onclick=()=>{$('addr').value=s.name+':'+s.address.split(':').pop();test()};d.appendChild(b);$('found').appendChild(d)})};
+ const b=document.createElement('button');b.textContent='Use';b.className='alt';b.onclick=()=>{$('addr').value=s.address;test()};d.appendChild(b);$('found').appendChild(d)})};
 $('trustbtn').onclick=async()=>{const r=await api().trust($('addr').value,$('typed').value);if(r.ok){test()}else show($('result'),r.message,'bad')};
 $('openbtn').onclick=async()=>{const r=await api().save_and_open($('addr').value);if(!r.ok)show($('result'),r.message,'bad')};
 window.addEventListener('pywebviewready',async()=>{const s=await api().start();if(s.prefill){$('addr').value=s.prefill;if(s.message)show($('status'),s.message,'bad');test()}});

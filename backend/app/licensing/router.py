@@ -14,6 +14,8 @@ core.deps.require_client. Answers use the app's usual {"success": ..., "error": 
 from __future__ import annotations
 
 import re
+import threading
+import logging
 from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, Request
@@ -30,8 +32,12 @@ from app.core.session import SessionData
 from app.database import get_db
 from app.licensing import localshop, verify
 from app.licensing.manager import LicenceError, LicenceManager
+from app.licensing.store import StoreProblem
 from app.models.tenant import TenantUser
 from app.models.platform import Client
+
+log = logging.getLogger(__name__)
+_activation_lock = threading.Lock()
 
 router = APIRouter(prefix="/api/license", tags=["licence (desktop)"])
 
@@ -173,6 +179,12 @@ def licence_details(request: Request, user: TenantUser = Depends(require_user), 
 
 @router.post("/activate")
 def activate(body: ActivateBody, request: Request, session: SessionData = Depends(get_session), db: Session = Depends(get_db)):
+    # Single-worker desktop service: serialize the entire read/activate/provision flow.
+    with _activation_lock:
+        return _activate(body, request, session, db)
+
+
+def _activate(body, request, session, db):
     m = _manager(request)
     client = localshop.local_client(db)
     shop = None
@@ -196,14 +208,23 @@ def activate(body: ActivateBody, request: Request, session: SessionData = Depend
         return _licence_error(exc)
     if client is None:
         try:
-            if localshop.local_client(db) is not None:      # someone else created the shop meanwhile
-                raise RuntimeError("shop exists")
+            # Publish verified credentials first. If provisioning fails, compensate
+            # both local state and remote activation; no unauthenticated shop exists.
+            m.commit_activation(pending, notify=False)
             localshop.provision_first_install(db, pending.payload, shop)
         except Exception:
             db.rollback()
+            try:
+                m.store.delete()
+            except Exception:
+                log.warning("Incomplete first activation cleanup; online activation must repair local licence state")
             m.abandon_activation(pending)
-            return _err("shop_create_failed", "The shop could not be created. Nothing was activated.", 500)
-    m.commit_activation(pending)
+            return _err("shop_create_failed", "Setup could not be saved. Check disk space and permissions, then retry activation. No shop login was created.", 503)
+    else:
+        try:
+            m.commit_activation(pending)
+        except (OSError, StoreProblem):
+            return _err("activation_save_failed", "Activation could not be saved. Check disk space and permissions, then retry.", 503)
     st = m.status(local_tenant=pending.payload["tenant_id"])
     return {"success": True, "activation": pending.status_word, **(st.full() if client is not None else st.public())}
 

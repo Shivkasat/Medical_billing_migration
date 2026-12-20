@@ -107,7 +107,8 @@ def test_trust_flow_with_the_right_fingerprint_pins_the_ca_and_asks_windows_for_
     r = lc.trust_ca(server.url, server.fingerprint[:20].lower(), tmp_path, run=fake_run(calls))
     assert r.ok and r.identity["hostname"] == "shop-pc"
     assert lc.ca_path(tmp_path).is_file() and lc.fingerprint_of_pem(lc.ca_path(tmp_path).read_bytes()) == server.fingerprint
-    assert calls == [["certutil", "-user", "-addstore", "-f", "Root", str(lc.ca_path(tmp_path))]]
+    assert len(calls) == 1 and calls[0][:5] == ["certutil", "-user", "-addstore", "-f", "Root"]
+    assert ".trust-" in calls[0][5]  # approval happens before publishing the final pin
     assert lc.probe(server.url, tmp_path).ok                                                         # now verified, no more warning
 
 

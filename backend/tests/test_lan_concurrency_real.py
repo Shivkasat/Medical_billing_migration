@@ -31,12 +31,11 @@ class _Db:
     def query(self, model): self.log.append(("query", model.__name__)); return _Q(self.log)
 
 
-def test_stock_lock_is_taken_in_desktop_modes_only(monkeypatch):
+def test_stock_lock_is_scoped_to_the_shop_in_all_modes():
     from app.core import stock_lock
     cloud = _Db()
     stock_lock.lock_shop_for_stock(cloud, 7)
-    assert cloud.log == []                                                     # cloud behaviour unchanged (K26 stays as documented)
-    monkeypatch.setattr(stock_lock, "settings", dataclasses.replace(stock_lock.settings, deploy_mode="lan_server"))
+    assert cloud.log == [("query", "Client"), ("filter_by", {"id": 7}), ("for_update",), ("first",)]
     desk = _Db()
     stock_lock.lock_shop_for_stock(desk, 7)
     assert desk.log == [("query", "Client"), ("filter_by", {"id": 7}), ("for_update",), ("first",)]

@@ -32,6 +32,17 @@ foreach ($entry in @('installer','release/medverse_release','backend/scripts/des
     New-Item -ItemType Directory -Path (Split-Path -Parent $destination) -Force | Out-Null
     Copy-Item -LiteralPath (Join-Path $repo $entry) -Destination $destination -Recurse
 }
+# Migration smoke tests can create Python bytecode inside the frozen service's
+# data folders. Package a clean snapshot, without modifying a running QA build.
+# Keep every other file so the release checker still rejects unexpected content.
+$cleanDist = Join-Path $work 'native'
+foreach ($component in @('service','launcher','updater')) {
+    $source = Join-Path $dist $component
+    $destination = Join-Path $cleanDist $component
+    & robocopy.exe $source $destination /E /XD __pycache__ /XF '*.pyc' '*.pyo' /NFL /NDL /NJH /NJS /NP | Out-Null
+    if ($LASTEXITCODE -ge 8) { throw "Could not stage the $component payload." }
+}
+$dist = $cleanDist
 $registryDirectory = Join-Path $work 'release/keys'
 New-Item -ItemType Directory -Path $registryDirectory -Force | Out-Null
 (Get-Content (Join-Path $SecretsDirectory 'update-public.json') -Raw | ConvertFrom-Json) | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $registryDirectory 'update_public_keys.json') -Encoding ASCII

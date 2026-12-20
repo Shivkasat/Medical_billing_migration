@@ -362,7 +362,7 @@ def create_app(frontend_dist: Optional[Path] = None, deploy_mode: Optional[str] 
 
     @app.get("/api/app-version", include_in_schema=False)
     def version_info():
-        return {"version": app_version() if desktop else RELEASE_VERSION}
+        return {"version": app_version() if desktop else RELEASE_VERSION, "mode": mode, "capabilities": {"sync": mode == runtime.SYNC, "lan": mode == runtime.LAN_SERVER}}
 
     return app
 

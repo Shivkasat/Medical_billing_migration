@@ -1,5 +1,9 @@
 """Throw-away endpoints used ONLY by the tests to exercise core/deps.py, sessions and tenancy."""
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Request
+from sqlalchemy.orm import Session
+from app.database import get_db
+from app.models.tenant import TenantUser
+from app.core import device_sessions
 
 from app.core import auth
 from app.core.deps import (
@@ -15,8 +19,12 @@ probe_router = APIRouter()
 
 # client portal (cookie: client_session)
 @probe_router.post("/api/_t/login")
-def client_login(body: dict, session: SessionData = Depends(get_session)):
+def client_login(body: dict, request: Request, session: SessionData = Depends(get_session), db: Session = Depends(get_db)):
     auth.start_client_session(session, body["user_id"], body["client_id"])
+    user = db.get(TenantUser, body["user_id"])
+    if user is not None:
+        device_sessions.register(db, request, session, user)
+    db.commit()
     return {"success": True}
 
 

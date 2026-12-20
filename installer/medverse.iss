@@ -8,7 +8,7 @@
 ; mode / licence / data kept, service stopped, program files replaced, service started).
 ;
 ; Silent switches (all optional): /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /LOG="C:\temp\setup.log"
-;   /MODE=single|lan_server|lan_client|sync     /SERVER=https://SHOP-PC:8470 (client)    /DEVICE="Counter 1" (sync)    /PAIRFILE=C:\temp\code.txt (sync; a FILE, never the code itself)
+;   /MODE=single|lan_server|lan_client|sync     /SERVER=https://SHOP-PC:8443 (client)    /DEVICE="Counter 1" (sync)    /PAIRFILE=C:\temp\code.txt (sync; a FILE, never the code itself)
 ;   Upgrade by the updater (S6b):  Medverse_Setup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /UPGRADE /LOG="..."   (refuses to run if there is nothing to upgrade)
 ; Uninstall: unins000.exe /VERYSILENT keeps the shop data. Only /REMOVEDATA=1 (or the ticked box in the normal uninstaller) deletes it.
 
@@ -102,7 +102,7 @@ Name: "schedcheck"; Description: "Look for new versions of Medverse once a day (
 
 [Run]
 ; Opens Medverse on the first screen (activation). Not run by a silent install.
-Filename: "{app}\launcher\medverse_launcher.exe"; Parameters: "{code:LauncherArgs}"; Description: "Open {#AppName} now"; Flags: postinstall nowait skipifsilent
+Filename: "{app}\launcher\medverse_launcher.exe"; Parameters: "{code:LauncherArgs}"; Description: "Open {#AppName} now"; Flags: postinstall nowait skipifsilent; Check: CanLaunchAfterSetup
 ; S6c: the daily check (only when the task was chosen). 13:00 local time, as SYSTEM, `check` only. An existing task is replaced (/F); an upgrade without the task chosen leaves it alone.
 Filename: "{sys}\schtasks.exe"; Parameters: "/Create /F /TN ""Medverse\Check for updates"" /SC DAILY /ST 13:00 /RU SYSTEM /RL HIGHEST /TR ""\""{app}\updater\medverse_updater.exe\"" check"""; Flags: runhidden waituntilterminated; Tasks: schedcheck; Check: HasBackend; StatusMsg: "Scheduling the daily update check..."
 
@@ -249,7 +249,7 @@ begin
   ModePage.SelectedValueIndex := 0;
 
   ServerPage := CreateInputQueryPage(ModePage.ID, 'Shop server', 'Which PC is the Medverse server?',
-    'Enter the name or IP address of the server PC, for example https://SHOP-PC:8470');
+    'Enter the name or IP address of the server PC, for example https://SHOP-PC:8443');
   ServerPage.Add('Server address:', False);
 
   SyncPage := CreateInputQueryPage(ServerPage.ID, 'Cloud Sync', 'Name this PC',
@@ -282,6 +282,35 @@ begin
   if PageID = SyncPage.ID then Result := ModeFromPage <> 'sync';
 end;
 
+function ValidDeviceName(Value: string): Boolean;
+var I: Integer;
+begin
+  Result := False;
+  if (Length(Value) < 2) or (Length(Value) > 60) then Exit;
+  if Pos(Value[1], 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789') = 0 then Exit;
+  for I := 1 to Length(Value) do
+    if Pos(Value[I], 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789 _.-') = 0 then Exit;
+  Result := True;
+end;
+
+function ValidPairingCode(Value: string): Boolean;
+var I: Integer;
+begin
+  Result := False;
+  if (Length(Value) < 6) or (Length(Value) > 64) then Exit;
+  for I := 1 to Length(Value) do
+    if (Ord(Value[I]) <= 32) or (Ord(Value[I]) = 133) or (Ord(Value[I]) = 160) or
+       (Ord(Value[I]) = 5760) or ((Ord(Value[I]) >= 8192) and (Ord(Value[I]) <= 8202)) or
+       (Ord(Value[I]) = 8232) or (Ord(Value[I]) = 8233) or (Ord(Value[I]) = 8239) or
+       (Ord(Value[I]) = 8287) or (Ord(Value[I]) = 12288) then Exit;
+  Result := True;
+end;
+
+function CanLaunchAfterSetup: Boolean;
+begin
+  Result := SetupFailureCode = 0;
+end;
+
 function NextButtonClick(CurPageID: Integer): Boolean;
 begin
   Result := True;
@@ -292,16 +321,16 @@ begin
     ServerUrl := WithScheme(ServerPage.Values[0]);
     if (ServerUrl = '') or (Pos(' ', ServerUrl) > 0) or (Pos('@', ServerUrl) > 0) then
     begin
-      MsgBox('Enter the server address without spaces, for example https://SHOP-PC:8470', mbError, MB_OK);
+      MsgBox('Enter the server address without spaces, for example https://SHOP-PC:8443', mbError, MB_OK);
       Result := False;
     end;
   end;
   if CurPageID = SyncPage.ID then
   begin
     DeviceName := Trim(SyncPage.Values[0]);
-    if (Length(DeviceName) < 2) or (Length(Trim(SyncPage.Values[1])) < 6) then
+    if (not ValidDeviceName(DeviceName)) or (not ValidPairingCode(Trim(SyncPage.Values[1]))) then
     begin
-      MsgBox('Enter a device name and the pairing code (at least 6 characters).', mbError, MB_OK);
+      MsgBox('Device name: 2 to 60 letters/digits/space/._-, starting with a letter or digit. Pairing code: 6 to 64 characters without spaces.', mbError, MB_OK);
       Result := False;
     end;
   end;
@@ -371,6 +400,7 @@ begin
   else
     Args := 'tool configure --home "' + DataRoot + '" --mode ' + Mode + ' --version {#AppVersion}';
   // The licence server address goes into a NEW medverse.env so the customer never types it (an existing file is never touched). A LAN client activates nothing itself.
+  if not IsClient then Args := Args + ' --pg-bin "' + Dir + '\pgsql\bin"';
   if not IsClient then Args := Args + ' --license-url "{#LicenseServerUrl}"';
   if UpgradeMode then Args := Args + ' --upgrade'
   else

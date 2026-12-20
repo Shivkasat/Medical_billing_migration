@@ -435,7 +435,8 @@ def test_status_file_is_written_atomically_and_never_raises_on_a_bad_path(tmp_pa
 
 # ── the command line (medverse_service) ─────────────────────────────────────────
 
-def test_cli_refuses_to_run_without_deploy_mode(monkeypatch, capsys):
+def test_cli_refuses_to_run_without_deploy_mode(monkeypatch, capsys, tmp_path):
+    monkeypatch.setenv("MEDVERSE_HOME", str(tmp_path / "unconfigured"))
     monkeypatch.delenv("DEPLOY_MODE", raising=False)
     with pytest.raises(SystemExit) as e:
         ms.main(["run"])

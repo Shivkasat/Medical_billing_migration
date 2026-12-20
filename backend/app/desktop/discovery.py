@@ -12,6 +12,9 @@ No store name, no user, no customer data, nothing secret. Anything else received
 from __future__ import annotations
 
 import json
+import os
+import ipaddress
+import subprocess
 import logging
 import socket
 import threading
@@ -115,6 +118,29 @@ class DiscoveryResponder:
                     pass
 
 
+def broadcast_targets() -> list[str]:
+    """Directed broadcasts on every Windows IPv4 subnet, plus legacy fallback.
+
+    The command is fixed (no user-supplied shell code) and returns only adapter
+    addresses/prefixes. Failure retains manual entry and limited broadcast.
+    """
+    targets = {"255.255.255.255"}
+    if os.name == "nt":
+        try:
+            executable = os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32", "WindowsPowerShell", "v1.0", "powershell.exe")
+            result = subprocess.run([executable, "-NoProfile", "-NonInteractive", "-Command",
+                "Get-NetIPAddress -AddressFamily IPv4 | Select-Object IPAddress,PrefixLength | ConvertTo-Json -Compress"],
+                capture_output=True, text=True, timeout=5, creationflags=subprocess.CREATE_NO_WINDOW)
+            rows = json.loads(result.stdout) if result.returncode == 0 else []
+            for row in ([rows] if isinstance(rows, dict) else rows):
+                address = ipaddress.ip_interface(f"{row['IPAddress']}/{row['PrefixLength']}")
+                if address.version == 4 and address.ip.is_private and not address.ip.is_loopback and not address.ip.is_link_local and address.network.prefixlen < 31:
+                    targets.add(str(address.network.broadcast_address))
+        except (OSError, ValueError, TypeError, KeyError, subprocess.TimeoutExpired):
+            log.info("Adapter discovery unavailable; using limited broadcast")
+    return sorted(targets)
+
+
 def discover(timeout: float = 2.0, *, port: int = DISCOVERY_PORT, targets: list[str] | None = None) -> list[dict]:
     """Client side (used by the S4b wizard). Returns the distinct servers that answered within `timeout` seconds."""
     found: dict[tuple, dict] = {}
@@ -122,7 +148,7 @@ def discover(timeout: float = 2.0, *, port: int = DISCOVERY_PORT, targets: list[
     try:
         s.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
         s.settimeout(0.3)
-        for t in targets or ["255.255.255.255"]:
+        for t in targets or broadcast_targets():
             try:
                 s.sendto(REQUEST, (t, port))
             except OSError:

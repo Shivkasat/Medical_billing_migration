@@ -13,6 +13,7 @@ from __future__ import annotations
 import hashlib
 import ipaddress
 import json
+import tempfile
 import os
 import re
 import socket
@@ -160,16 +161,28 @@ def judge_identity(doc: object) -> Probe:
     return Probe(True, "ok", "Connected.", doc)
 
 
+def _certificate_problem(exc) -> Probe:
+    code = getattr(exc, "verify_code", None)
+    if code in (9, 10):
+        return Probe(False, "certificate_expired", "The server certificate is expired or not yet valid. Check both PC clocks and restart Medverse on the server to renew it.")
+    if code in (62, 64):
+        return Probe(False, "certificate_name", "This address is not on the server certificate. Search again using the server PC name, or restart the server after an address change.")
+    return Probe(False, "untrusted_certificate", "This PC does not trust the server's certificate yet.")
+
+
 def probe(url: str, base: Path | None = None, *, timeout: float = PROBE_TIMEOUT, get=_get) -> Probe:
-    ctx = _context(ca_path(base) if base else None)
+    try:
+        ctx = _context(ca_path(base) if base else None)
+    except (OSError, ValueError):
+        return Probe(False, "untrusted_certificate", "The saved certificate could not be read. Compare the server fingerprint and approve Trust again.")
     try:
         status, body = get(url + "/api/lan/identity", ctx, timeout)
-    except ssl.SSLCertVerificationError:
-        return Probe(False, "untrusted_certificate", "This PC does not trust the server's certificate yet.")
+    except ssl.SSLCertVerificationError as exc:
+        return _certificate_problem(exc)
     except urllib.error.URLError as exc:
         reason = getattr(exc, "reason", None)
         if isinstance(reason, ssl.SSLCertVerificationError) or (isinstance(reason, ssl.SSLError) and "CERTIFICATE_VERIFY_FAILED" in str(reason)):
-            return Probe(False, "untrusted_certificate", "This PC does not trust the server's certificate yet.")
+            return _certificate_problem(reason)
         return Probe(False, "unreachable", "The server cannot be reached. Check that the server PC is on, on the same network, and that the address is right.")
     except (OSError, socket.timeout, ValueError):
         return Probe(False, "unreachable", "The server cannot be reached. Check that the server PC is on, on the same network, and that the address is right.")
@@ -225,17 +238,31 @@ def trust_ca(url: str, typed_fingerprint: str, base: Path, *, fetch=fetch_ca, ru
     except (ValueError, LanCertError):
         return Probe(False, "invalid_ca", "This CA does not have the required local-network constraints. Nothing was trusted.")
     p = ca_path(base)
-    p.parent.mkdir(parents=True, exist_ok=True)
-    p.write_bytes(pem)
-    check = probe(url, base, get=get)
-    if check.code == "untrusted_certificate":
-        p.unlink(missing_ok=True)
-        return Probe(False, "untrusted_certificate", "This certificate does not belong to that server. Nothing was saved.")
-    if os.name == "nt" or run is not subprocess.run:
-        r = run(add_to_user_roots_command(p), capture_output=True, text=True, timeout=60)
-        if r.returncode != 0:
-            return Probe(False, "store_failed", "Windows did not accept the certificate. If you saw a security question, answer Yes; then try again.", check.identity)
-    return check
+    # Validate a candidate without replacing the last successfully installed pin.
+    try:
+        p.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(prefix=".trust-", dir=p.parent) as staging:
+            candidate_base = Path(staging)
+            candidate = ca_path(candidate_base)
+            candidate.parent.mkdir(parents=True)
+            candidate.write_bytes(pem)
+            check = probe(url, candidate_base, get=get)
+            if not check.ok:
+                return check
+            if os.name == "nt" or run is not subprocess.run:
+                kwargs = dict(capture_output=True, text=True, timeout=60)
+                if os.name == "nt":
+                    kwargs["creationflags"] = subprocess.CREATE_NO_WINDOW
+                try:
+                    result = run(add_to_user_roots_command(candidate), **kwargs)
+                except (OSError, subprocess.TimeoutExpired):
+                    return Probe(False, "store_failed", "Windows could not complete certificate approval. Retry Trust and accept the Windows prompt.", check.identity)
+                if result.returncode != 0:
+                    return Probe(False, "store_failed", "Windows did not accept the certificate. Answer Yes to its security question, then try again.", check.identity)
+            os.replace(candidate, p)
+            return check
+    except OSError:
+        return Probe(False, "store_failed", "The certificate could not be saved. Check this PC's folder permissions and retry.")
 
 
 def save_server(url: str, base: Path, ca_sha256: str = "", now: datetime | None = None) -> None:
@@ -246,5 +273,5 @@ def save_server(url: str, base: Path, ca_sha256: str = "", now: datetime | None 
 def discover_servers(timeout: float = 2.0, *, find=discovery.discover) -> list[dict]:
     out = []
     for s in find(timeout=timeout):
-        out.append({"name": s["hostname"], "address": f"{s['hostname']}:{s['port']}", "ips": s.get("ips") or [], "version": s.get("app_version")})
+        out.append({"name": s["hostname"], "address": f"{s.get('address') or s['hostname']}:{s['port']}", "ips": s.get("ips") or [], "version": s.get("app_version")})
     return out

@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import http.server
 import json
+import os
 import subprocess
 import sys
 import threading
@@ -15,6 +16,14 @@ import pytest
 
 from app.desktop import launcher as lc
 from app.desktop import svc_files as sf
+
+
+@pytest.fixture(autouse=True)
+def isolated_install(tmp_path, monkeypatch):
+    monkeypatch.setenv("MEDVERSE_HOME", str(tmp_path))
+    monkeypatch.setenv("DEPLOY_MODE", "single")
+    monkeypatch.delenv("MEDVERSE_URL", raising=False)
+    monkeypatch.delenv("MEDVERSE_PORT", raising=False)
 
 
 def args(**kw):
@@ -180,7 +189,7 @@ def test_second_launcher_cannot_acquire_while_the_first_runs(tmp_path):
     b.release()
 
 
-def test_run_second_instance_exits_quietly_and_opens_nothing():
+def test_run_second_instance_explains_existing_window_and_opens_no_duplicate():
     class Busy:
         def acquire(self):
             return False
@@ -188,9 +197,9 @@ def test_run_second_instance_exits_quietly_and_opens_nothing():
         def release(self):
             raise AssertionError("must not release what it never got")
     opened = []
-    rc = lc.run(args(), instance=Busy(), wait=lambda *a, **k: (_ for _ in ()).throw(AssertionError("no wait")),
+    rc = lc.run(args(), activator=lambda: False, instance=Busy(), wait=lambda *a, **k: (_ for _ in ()).throw(AssertionError("no wait")),
                 opener=lambda *a, **k: opened.append(1), message=lambda *a: opened.append("msg"))
-    assert rc == lc.EXIT_OK and opened == []
+    assert rc == lc.EXIT_OK and opened == ["msg"]
 
 
 # ── run ─────────────────────────────────────────────────────────────────────────
@@ -274,3 +283,116 @@ def test_the_launcher_imports_no_database_or_web_framework_library():
 def test_the_status_file_the_launcher_reads_is_the_one_the_supervisor_writes():
     from app.desktop import supervisor as sv
     assert sv.StatusFile is sf.StatusFile and sv.status_path is sf.status_path and sv.STATUS_FILE_NAME == sf.STATUS_FILE_NAME
+
+
+def test_bare_launcher_uses_public_status_without_reading_private_config(monkeypatch):
+    monkeypatch.delenv("DEPLOY_MODE", raising=False)
+    monkeypatch.setattr(lc.runtime, "load_desktop_environment", lambda: (_ for _ in ()).throw(AssertionError("private config must not be read")))
+    monkeypatch.setattr(sf.StatusFile, "read", lambda path: {"mode": "lan_server", "port": 9443})
+    assert lc.resolve_url() == "https://127.0.0.1:9443"
+
+
+def test_launcher_configuration_error_is_reported(monkeypatch):
+    monkeypatch.setattr(lc, "resolve_url", lambda url: (_ for _ in ()).throw(PermissionError("folder unavailable")))
+    messages=[]
+    assert lc.run(args(), message=lambda title, text: messages.append(text)) == lc.EXIT_BAD_USAGE
+    assert "folder unavailable" in messages[0]
+
+
+def test_launcher_lock_error_is_reported_without_releasing_unowned_lock():
+    class Broken:
+        def acquire(self): raise RuntimeError("mutex unavailable")
+        def release(self): raise AssertionError("not owned")
+    messages=[]
+    assert lc.run(args(), instance=Broken(), message=lambda title, text: messages.append(text)) == lc.EXIT_NOT_READY
+    assert "mutex unavailable" in messages[0]
+
+
+def test_stale_service_error_does_not_abort_a_new_startup():
+    clk=Clock()
+    answers=iter([(None,None),(200,{"status":"ok"})])
+    result=lc.wait_for_health("http://x", timeout=3, fetch=lambda url: next(answers),
+        read_status=lambda: {"state":"error","updated_utc":"2000-01-01T00:00:00Z","message":"old install failed"}, sleep=clk.sleep, clock=clk)
+    assert result.ok
+
+
+def test_duplicate_launch_can_restore_existing_window_without_a_dialog():
+    calls=[]
+    class Busy:
+        def acquire(self): return False
+        def release(self): raise AssertionError("not owned")
+    assert lc.run(args(), instance=Busy(), activator=lambda: calls.append("focus") or True,
+        message=lambda *a: pytest.fail("no error when restored")) == lc.EXIT_OK
+    assert calls == ["focus"]
+
+
+def test_malformed_status_is_ignored(tmp_path):
+    path=tmp_path/"status.json"
+    path.write_text("[]")
+    assert sf.StatusFile.read(path) is None
+
+
+def test_https_health_uses_os_roots_when_private_ca_file_is_unreadable(tmp_path, monkeypatch):
+    from contextlib import contextmanager
+    from types import SimpleNamespace
+    ca=tmp_path/"tls"/"ca.pem"
+    ca.parent.mkdir();ca.write_text("fixture")
+    class Context:
+        def load_verify_locations(self, **kwargs): raise PermissionError("private config")
+    context=Context()
+    monkeypatch.setattr(lc.ssl, "create_default_context", lambda: context)
+    monkeypatch.setattr(lc.runtime, "resolve_paths", lambda: SimpleNamespace(config=tmp_path))
+    @contextmanager
+    def urlopen(url, **kwargs):
+        assert kwargs["context"] is context
+        yield SimpleNamespace(status=200,read=lambda size:b'{"status":"ok"}')
+    monkeypatch.setattr(lc.urllib.request, "urlopen", urlopen)
+    assert lc.fetch_health("https://127.0.0.1:8443") == (200,{"status":"ok"})
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows mutex handles")
+def test_native_windows_mutex_has_one_owner_and_releases_cleanly(monkeypatch):
+    import uuid
+    monkeypatch.setattr(lc, "MUTEX_NAME", "Local\\MedverseAudit-" + uuid.uuid4().hex)
+    first, second = lc.LauncherInstance(), lc.LauncherInstance()
+    try:
+        assert first.acquire()
+        assert not second.acquire()
+        first.release()
+        assert second.acquire()
+    finally:
+        first.release()
+        second.release()
+
+
+def test_restore_is_handled_when_windows_denies_foreground_focus(monkeypatch):
+    import ctypes
+    from types import SimpleNamespace
+
+    class Function:
+        def __init__(self, callback):
+            self.callback = callback
+        def __call__(self, *arguments):
+            return self.callback(*arguments)
+
+    calls = []
+    native_image = str(Path(sys.executable).parent / "medverse_launcher.exe")
+    user = SimpleNamespace(
+        FindWindowW=Function(lambda *_: 101),
+        GetWindowThreadProcessId=Function(lambda _, pid: setattr(pid._obj, "value", 123)),
+        ShowWindow=Function(lambda *args: calls.append(("restore", args)) or True),
+        SetForegroundWindow=Function(lambda *_: calls.append(("foreground_denied",)) or False),
+    )
+    def image_name(_, flags, buffer, size):
+        buffer.value = native_image
+        return True
+    kernel = SimpleNamespace(
+        OpenProcess=Function(lambda *_: 202),
+        QueryFullProcessImageNameW=Function(image_name),
+        GetModuleFileNameW=Function(lambda _, buffer, size: setattr(buffer, "value", native_image) or len(native_image)),
+        CloseHandle=Function(lambda *_: True),
+    )
+    monkeypatch.setattr(lc, "os", SimpleNamespace(name="nt", path=os.path))
+    monkeypatch.setattr(ctypes, "WinDLL", lambda name, **_: user if name == "user32" else kernel, raising=False)
+    assert lc.focus_existing_window()
+    assert calls == [("restore", (101, 9)), ("foreground_denied",)]

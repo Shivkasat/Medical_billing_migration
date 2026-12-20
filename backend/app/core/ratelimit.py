@@ -1,7 +1,8 @@
 """
 Rate limiting (port of Flask-Limiter) with slowapi.
 
-  * global default: settings.ratelimit_default ("200 per hour") per client IP, fixed window
+  * cloud default: settings.ratelimit_default ("200 per hour") per endpoint/IP, fixed window
+  * desktop: ordinary route defaults off; explicit login/recovery/identity limits remain
   * login endpoints add `@limiter.limit(settings.ratelimit_login)` ("10 per minute") in Step 4a/6
     (the endpoint must take a `request: Request` parameter — slowapi requirement)
   * /healthz is exempt
@@ -22,7 +23,9 @@ from app.config import Settings, settings
 def build_limiter(cfg: Settings = settings) -> Limiter:
     return Limiter(
         key_func=get_remote_address,
-        default_limits=[cfg.ratelimit_default],
+        # Desktop polling/billing is not an abuse quota. Explicit login/recovery
+        # decorators still apply; never disable the limiter itself in production.
+        default_limits=[] if cfg.deploy_mode in ("single", "sync", "lan_server") else [cfg.ratelimit_default],
         storage_uri=cfg.ratelimit_storage_url,
         strategy="fixed-window",
         enabled=cfg.ratelimit_enabled,

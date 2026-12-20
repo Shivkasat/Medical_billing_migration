@@ -8,6 +8,7 @@
  * response, so if it is missing (first visit) one cheap GET /healthz fetches it before the first
  * mutating call — otherwise the very first login POST would be rejected with 400.
  */
+import { readWithDeadline } from "./readDeadline.ts";
 import { NO_BRANCH_HEADER, getActiveBranchId } from "./branch";
 export { ApiError } from "./apiError";
 import { ApiError } from "./apiError";
@@ -27,7 +28,8 @@ function getCookie(name: string): string | null {
 async function ensureCsrfCookie(): Promise<void> {
   if (getCookie("csrf_token")) return;
   try {
-    await fetch("/healthz", { credentials: "include" });
+    if (__MEDVERSE_DESKTOP__) await readWithDeadline("/healthz", { credentials: "include" }, 6000);
+    else await fetch("/healthz", { credentials: "include" });
   } catch {
     /* backend unreachable: the real request below reports that error itself */
   }
@@ -48,15 +50,21 @@ async function request<T>(method: string, path: string, body?: JsonBody): Promis
       headers["X-Branch-Id"] = String(branchId); // D38: the backend validates it against the user's branches
     }
 
-    const res = await fetch(path, {
-      method,
-      headers,
-      credentials: "include",
+    const init: RequestInit = {
+      method, headers, credentials: "include",
       body: body === undefined ? undefined : JSON.stringify(body),
-    });
-
+    };
+    // Read deadlines cannot create an uncertain financial write. Mutation
+    // retries keep using the existing explicit idempotency/outcome rules.
+    let res: Response;
+    let text: string;
+    if (__MEDVERSE_DESKTOP__ && (method === "GET" || method === "HEAD")) {
+      ({ response: res, text } = await readWithDeadline(path, init));
+    } else {
+      res = await fetch(path, init);
+      text = await res.text();
+    }
     let data: { success?: boolean; error?: string; code?: string } | null = null;
-    const text = await res.text();
     if (text) {
       try {
         data = JSON.parse(text);

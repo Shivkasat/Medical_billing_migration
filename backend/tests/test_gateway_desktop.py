@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import ast
 import dataclasses
+import hashlib
 import json
 import logging
 import re
@@ -181,7 +182,8 @@ def test_email_through_the_gateway(gw):
     assert ep.send(mail()) == "re-desktop-1"
     call = gw.providers.to("api.resend.com")[0]
     sent = json.loads(call["body"])
-    assert sent["to"] == ["cust@example.com"] and sent["attachments"][0]["filename"] == "INV-1.pdf" and call["headers"]["Idempotency-Key"] == "inv:1:abc"
+    assert sent["to"] == ["cust@example.com"] and sent["attachments"][0]["filename"] == "INV-1.pdf"
+    assert call["headers"]["Idempotency-Key"] == hashlib.sha256((gw.desk.tenant + "\0inv:1:abc").encode()).hexdigest()
     assert call["headers"]["Authorization"] == "Bearer " + SECRETS["resend"]
 
 

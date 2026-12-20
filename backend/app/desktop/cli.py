@@ -39,12 +39,11 @@ from app.desktop.pg_manager import PgError, PgSettings, PostgresManager, redact_
 
 
 def _bootstrap(args) -> tuple[PostgresManager, runtime.Paths]:
-    if not (os.environ.get("DEPLOY_MODE") or "").strip():
-        os.environ["DEPLOY_MODE"] = runtime.SINGLE
-    mode = runtime.parse_mode(os.environ["DEPLOY_MODE"])
+    if (os.environ.get("DEPLOY_MODE") or "").strip() == runtime.CLOUD:
+        raise PgError("app.desktop is for desktop installs; DEPLOY_MODE=cloud is not allowed here.")
+    paths, mode = runtime.load_desktop_environment()
     if mode == runtime.CLOUD:
         raise PgError("app.desktop is for desktop installs; DEPLOY_MODE=cloud is not allowed here.")
-    paths = runtime.resolve_paths()
     paths.ensure()
     load_dotenv(paths.env_file)
     settings = PgSettings.from_environment(paths=paths, bin_dir=args.pg_bin)
@@ -196,7 +195,7 @@ def main(argv: list[str] | None = None) -> int:
     except DatabaseNewerThanProgram as exc:
         print(f"ERROR {exc}", file=sys.stderr)
         return 3
-    except PgError as exc:
+    except (PgError, OSError, RuntimeError) as exc:
         print(f"ERROR {exc}", file=sys.stderr)
         return 1
 

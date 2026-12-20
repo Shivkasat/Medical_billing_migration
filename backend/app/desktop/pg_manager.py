@@ -164,14 +164,11 @@ def check_identifier(name: str) -> str:
 # ── secret files ─────────────────────────────────────────────────────────────
 
 def _write_new_secret(path: Path) -> str:
-    """Create `path` atomically (O_EXCL, mode 0600 on POSIX) holding a new random password; return it."""
+    """Publish a complete new password without replacing an existing file; mode 0600 on POSIX."""
     path.parent.mkdir(parents=True, exist_ok=True)
     key = secrets.token_hex(32)
-    fd = os.open(str(path), os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-    with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as fh:
-        fh.write(key + "\n")
-        fh.flush()
-        os.fsync(fh.fileno())
+    from app.atomic_files import create_private_file
+    create_private_file(path, (key + "\n").encode("utf-8"))
     return key
 
 
@@ -231,6 +228,53 @@ def port_in_use(host: str, port: int) -> bool:
     return False
 
 
+def _no_postgres_processes() -> bool:
+    """Conservative crash recovery: an ambiguous/other postmaster prevents cleanup."""
+    if os.name == "nt":
+        import ctypes
+        from ctypes import wintypes
+        class Entry(ctypes.Structure):
+            _fields_ = [("dwSize", wintypes.DWORD), ("cntUsage", wintypes.DWORD),
+                        ("th32ProcessID", wintypes.DWORD), ("th32DefaultHeapID", ctypes.c_size_t),
+                        ("th32ModuleID", wintypes.DWORD), ("cntThreads", wintypes.DWORD),
+                        ("th32ParentProcessID", wintypes.DWORD), ("pcPriClassBase", wintypes.LONG),
+                        ("dwFlags", wintypes.DWORD), ("szExeFile", wintypes.WCHAR * 260)]
+        api = ctypes.WinDLL("kernel32", use_last_error=True)
+        api.CreateToolhelp32Snapshot.argtypes = [wintypes.DWORD, wintypes.DWORD]
+        api.CreateToolhelp32Snapshot.restype = wintypes.HANDLE
+        api.Process32FirstW.argtypes = api.Process32NextW.argtypes = [wintypes.HANDLE, ctypes.POINTER(Entry)]
+        api.CloseHandle.argtypes = [wintypes.HANDLE]
+        handle = api.CreateToolhelp32Snapshot(2, 0)
+        if handle == ctypes.c_void_p(-1).value:
+            return False
+        try:
+            entry = Entry(); entry.dwSize = ctypes.sizeof(entry)
+            if not api.Process32FirstW(handle, ctypes.byref(entry)):
+                return False
+            while True:
+                if entry.szExeFile.lower() in ("postgres.exe", "postmaster.exe"):
+                    return False
+                if not api.Process32NextW(handle, ctypes.byref(entry)):
+                    return ctypes.get_last_error() == 18  # ERROR_NO_MORE_FILES
+        finally:
+            api.CloseHandle(handle)
+    else:
+        processes = Path("/proc")
+        if not processes.is_dir():
+            return False
+        try:
+            for process in processes.iterdir():
+                if process.name.isdigit():
+                    try:
+                        if (process / "comm").read_text().strip() in ("postgres", "postmaster"):
+                            return False
+                    except FileNotFoundError:
+                        continue
+            return True
+        except OSError:
+            return False
+
+
 def read_pid_file_pid(pid_file: Path) -> int | None:
     try:
         first = pid_file.read_text(encoding="utf-8", errors="replace").splitlines()[0].strip()
@@ -261,6 +305,7 @@ class PostgresManager:
     def __init__(self, settings: PgSettings):
         self.s = settings
         self._secrets: set[str] = set()
+        self.cancel_requested = lambda: False
 
     # -- running programs ------------------------------------------------------
 
@@ -468,6 +513,14 @@ class PostgresManager:
             return PgStatus(True, read_pid_file_pid(self.s.pid_file), self.is_ready())
         if proc.returncode == 3:
             return PgStatus(False, None, False)
+        if (self.s.pid_file.exists() and read_pid_file_pid(self.s.pid_file) is None
+                and not port_in_use(self.s.host, self.s.port) and _no_postgres_processes()):
+            # Preserve evidence; never remove a PID while any postmaster may be alive.
+            import uuid
+            damaged = self.s.pid_file.with_name("postmaster.pid.damaged-" + uuid.uuid4().hex)
+            self.s.pid_file.rename(damaged)
+            log.warning("Quarantined an invalid postmaster.pid after confirming no PostgreSQL process is running")
+            return PgStatus(False, None, False)
         raise PgCommandError(f"pg_ctl status gave exit code {proc.returncode}: {self._scrub((proc.stderr or proc.stdout or '').strip())[-500:]}",
                              proc.returncode)
 
@@ -491,6 +544,8 @@ class PostgresManager:
         deadline, hard = start + timeout, start + max(timeout, self.RECOVERY_GRACE_SECONDS)
         self._recovering = False
         while True:
+            if self.cancel_requested():
+                raise PgStartError("Database startup was cancelled by the service stop request.")
             if self.is_ready():
                 return
             now = time.monotonic()
@@ -524,7 +579,7 @@ class PostgresManager:
         self.s.paths.logs.mkdir(parents=True, exist_ok=True)
         self._trim_start_log()
         opts = f"-c listen_addresses={self.s.host} -p {self.s.port} -c unix_socket_directories= -c fsync=on -c synchronous_commit=on -c full_page_writes=on"
-        proc = self._run([self.exe("pg_ctl"), "start", "-D", str(self.s.pgdata), "-l", str(self.s.start_log), "-w",
+        proc = self._run([self.exe("pg_ctl"), "start", "-D", str(self.s.pgdata), "-l", str(self.s.start_log), "-W",
                           "-t", str(int(timeout)), "-o", opts], timeout=timeout + 30, check=False)
         if proc.returncode != 0:
             # pg_ctl -w gives up after `timeout` seconds although the server it started keeps going (crash recovery): if the postmaster is alive,

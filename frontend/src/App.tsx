@@ -29,6 +29,7 @@ const WebsitePane = __MEDVERSE_DESKTOP__ ? null : lazy(() => import("./pages/Web
 // Desktop-only (S3c): first-run activation and the licence page. The cloud bundle never contains them or the /api/license calls.
 const ActivationPage = __MEDVERSE_DESKTOP__ ? lazy(() => import("./pages/ActivationPage")) : null;
 const LicencePage = __MEDVERSE_DESKTOP__ ? lazy(() => import("./pages/LicencePage")) : null;
+const LanPage = __MEDVERSE_DESKTOP__ ? lazy(() => import("./pages/LanPage")) : null;
 const SyncPage = __MEDVERSE_DESKTOP__ ? lazy(() => import("./pages/SyncPage")) : null;   // S5e
 const UpdatePage = __MEDVERSE_DESKTOP__ ? lazy(() => import("./pages/UpdatePage")) : null;   // S6b
 const MobileScannerPage = lazy(() => import("./pages/MobileScannerPage"));
@@ -81,6 +82,7 @@ function AppRoutes() {
             <Route path="suppliers" element={<Navigate to="/config?tab=stockists" replace />} />
             {LicencePage && <Route path="licence" element={<LicencePage />} />}
             {SyncPage && <Route path="sync" element={<SyncPage />} />}
+            {LanPage && <Route path="lan" element={<LanPage />} />}
             {UpdatePage && <Route path="update" element={<UpdatePage />} />}
             {NAV_BUTTONS.map((b) => (
               <Route

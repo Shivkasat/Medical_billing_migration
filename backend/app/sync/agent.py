@@ -97,9 +97,13 @@ class SyncAgent:
             self.last_error = "cooling down: the server asked for time (busy or failing); billing is not affected"
             return None
         for attempt in range(2):
+            if self.stop.is_set():
+                return None
             token, outcome = self.tokens.get()
             if token is None:
                 self._note_token_problem(outcome)
+                return None
+            if self.stop.is_set():
                 return None
             try:
                 reply = self.transport.request(method, path, token, json_body=body, params=params)

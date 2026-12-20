@@ -121,6 +121,7 @@ def migrate_to_head(manager: PostgresManager, backups: BackupService | None = No
 
     backups = backups or BackupService(manager)
     lock = manager.connect(role="app")
+    lock.autocommit = True  # Session advisory lock; no idle transaction during backup/Alembic.
     try:
         with lock.cursor() as cur:
             cur.execute("SELECT pg_try_advisory_lock(%s)", (_ADVISORY_LOCK_KEY,))

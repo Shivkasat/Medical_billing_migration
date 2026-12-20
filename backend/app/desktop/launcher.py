@@ -4,7 +4,7 @@ The Medverse launcher (local-first step S2c): the program a shop owner double-cl
     python -m app.desktop.launcher [--url URL] [--timeout SECONDS] [--browser] [--no-wait]
 
 1. Only ONE launcher per Windows user session (a named mutex on Windows, a file lock elsewhere). A second double-click
-   exits quietly.
+   restores the existing window, or shows a startup message if no window is ready.
 2. Waits until the service answers /healthz with status ok. While waiting it reads the service status file
    (<logs>\\service_status.json, readable by every user). If the service says "blocked" or "error" it stops waiting at
    once and shows that message instead of a spinner that never ends.
@@ -21,6 +21,7 @@ It never sends or logs a credential: it only does GET /healthz.
 from __future__ import annotations
 
 import argparse
+from datetime import datetime, timezone, timedelta
 import logging
 import logging.handlers
 import os
@@ -57,12 +58,22 @@ def resolve_url(explicit: Optional[str] = None, environ=None) -> str:
     env = os.environ if environ is None else environ
     url = (explicit or env.get("MEDVERSE_URL") or "").strip()
     if not url:
+        mode = (env.get("DEPLOY_MODE") or "").strip()
+        status = sv.StatusFile.read(sv.status_path(runtime.resolve_paths())) if environ is None else None
+        status_mode = (status or {}).get("mode")
+        if not mode and status_mode in ("single", "sync", "lan_server"):
+            mode = status_mode
         raw = (env.get("MEDVERSE_PORT") or "").strip()
+        if not raw and status_mode == mode:
+            value = (status or {}).get("port")
+            if isinstance(value, int) and not isinstance(value, bool) and 1024 <= value <= 65535:
+                raw = str(value)
         try:
-            port = int(raw) if raw else DEFAULT_PORT
+            port = int(raw) if raw else (8443 if mode == "lan_server" else DEFAULT_PORT)
         except ValueError:
             raise ValueError(f"MEDVERSE_PORT={raw!r} is not a number.") from None
-        url = f"http://127.0.0.1:{port}"
+        scheme = "https" if mode == "lan_server" else "http"
+        url = f"{scheme}://127.0.0.1:{port}"
     if not url.lower().startswith(("http://", "https://")):
         raise ValueError(f"The address {url!r} must start with http:// or https://")
     return url.rstrip("/")
@@ -80,11 +91,15 @@ def fetch_health(base_url: str, timeout: float = 2.0) -> "tuple[Optional[int], O
 
     ctx = None
     if base_url.lower().startswith("https://"):
+        # Windows roots remain authoritative when the protected config folder
+        # cannot be read by a normal launcher user. Never disable verification.
+        ctx = ssl.create_default_context()
         ca = runtime.resolve_paths().config / "tls" / "ca.pem"
         try:
-            ctx = ssl.create_default_context(cafile=str(ca) if ca.is_file() else None)
+            if ca.is_file():
+                ctx.load_verify_locations(cafile=str(ca))
         except OSError:
-            return None, None
+            log.debug("Local CA file unavailable; using the operating-system trust store")
     try:
         with urllib.request.urlopen(base_url + "/healthz", timeout=timeout, context=ctx) as r:
             raw = r.read(65536)
@@ -119,7 +134,15 @@ def wait_for_health(base_url: str, *, timeout: float = DEFAULT_TIMEOUT, interval
             return WaitResult(True, "ready")
         last_status = read_status() if read_status else None
         state = (last_status or {}).get("state")
-        if state in ("blocked", "error"):
+        recent = True
+        stamp = (last_status or {}).get("updated_utc")
+        if stamp:
+            try:
+                age = datetime.now(timezone.utc) - datetime.fromisoformat(stamp.replace("Z", "+00:00"))
+                recent = -timedelta(minutes=1) <= age <= timedelta(minutes=5)
+            except (TypeError, ValueError, AttributeError):
+                recent = False
+        if recent and state in ("blocked", "error"):
             return WaitResult(False, state, str(last_status.get("message") or "The Medverse service reported a problem."))
         if on_wait:
             on_wait(last_status)
@@ -186,12 +209,16 @@ class LauncherInstance:
     def acquire(self) -> bool:
         if os.name == "nt":
             import ctypes
-            kernel32 = ctypes.windll.kernel32           # type: ignore[attr-defined]
-            kernel32.CreateMutexW.restype = ctypes.c_void_p
+            from ctypes import wintypes
+            kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+            kernel32.CreateMutexW.argtypes = [ctypes.c_void_p, wintypes.BOOL, wintypes.LPCWSTR]
+            kernel32.CreateMutexW.restype = wintypes.HANDLE
+            kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
             handle = kernel32.CreateMutexW(None, False, MUTEX_NAME)
+            error = ctypes.get_last_error()
             if not handle:
-                return True                                # cannot tell: better to start than to refuse
-            if kernel32.GetLastError() == ERROR_ALREADY_EXISTS:
+                raise RuntimeError("The launcher could not reserve its window. Close existing Medverse windows and retry.")
+            if error == ERROR_ALREADY_EXISTS:
                 kernel32.CloseHandle(ctypes.c_void_p(handle))
                 return False
             self._handle = handle
@@ -208,6 +235,61 @@ class LauncherInstance:
         if self._file_lock is not None:
             self._file_lock.release()
             self._file_lock = None
+
+
+def focus_existing_window() -> bool:
+    """Restore only a window belonging to this launcher executable, never kill it."""
+    if os.name != "nt":
+        return False
+    try:
+        import ctypes
+        from ctypes import wintypes
+        user = ctypes.WinDLL("user32", use_last_error=True)
+        kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+        user.FindWindowW.argtypes = [wintypes.LPCWSTR, wintypes.LPCWSTR]
+        user.FindWindowW.restype = wintypes.HWND
+        user.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
+        user.ShowWindow.argtypes = [wintypes.HWND, ctypes.c_int]
+        user.SetForegroundWindow.argtypes = [wintypes.HWND]
+        kernel.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+        kernel.OpenProcess.restype = wintypes.HANDLE
+        kernel.QueryFullProcessImageNameW.argtypes = [wintypes.HANDLE, wintypes.DWORD, wintypes.LPWSTR, ctypes.POINTER(wintypes.DWORD)]
+        kernel.GetModuleFileNameW.argtypes = [wintypes.HMODULE, wintypes.LPWSTR, wintypes.DWORD]
+        kernel.GetModuleFileNameW.restype = wintypes.DWORD
+        kernel.CloseHandle.argtypes = [wintypes.HANDLE]
+        own_image = ctypes.create_unicode_buffer(32768)
+        if not kernel.GetModuleFileNameW(None, own_image, len(own_image)):
+            return False
+        own_path = os.path.normcase(os.path.realpath(own_image.value))
+        for title in (WINDOW_TITLE, "Medverse", "Mediverese"):
+            hwnd = user.FindWindowW(None, title)
+            if not hwnd:
+                continue
+            pid = wintypes.DWORD()
+            user.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+            handle = kernel.OpenProcess(0x1000, False, pid.value)
+            if not handle:
+                continue
+            try:
+                name = ctypes.create_unicode_buffer(32768)
+                size = wintypes.DWORD(len(name))
+                if not kernel.QueryFullProcessImageNameW(handle, 0, name, ctypes.byref(size)):
+                    continue
+                # A frozen Python runtime may expose an interpreter path as
+                # sys.executable. Compare OS-reported process images instead.
+                if os.path.normcase(os.path.realpath(name.value)) != own_path:
+                    continue
+                user.ShowWindow(hwnd, 9)
+                # Windows may refuse foreground activation even after restoring
+                # the window (foreground-lock policy). The existing instance
+                # handled this request; do not open a blocking warning dialog.
+                user.SetForegroundWindow(hwnd)
+                return True
+            finally:
+                kernel.CloseHandle(handle)
+    except (OSError, AttributeError):
+        log.warning("Existing Medverse window could not be restored")
+    return False
 
 
 def show_message(title: str, text: str) -> None:
@@ -241,16 +323,23 @@ def setup_logging(directory: Path) -> None:
 
 # ── main ──────────────────────────────────────────────────────────────────────
 
-def run(args, *, instance: Optional[LauncherInstance] = None, wait=wait_for_health, opener=open_app,
+def run(args, *, activator=None, instance: Optional[LauncherInstance] = None, wait=wait_for_health, opener=open_app,
         message: Callable[[str, str], None] = show_message, status_reader: Optional[Callable[[], Optional[dict]]] = None) -> int:
     try:
         url = resolve_url(args.url)
-    except ValueError as exc:
+    except (OSError, RuntimeError, ValueError) as exc:
         message("Medverse", str(exc))
         return EXIT_BAD_USAGE
     instance = instance or LauncherInstance()
-    if not instance.acquire():
-        log.info("Another Medverse launcher is already running; this one exits.")
+    try:
+        acquired = instance.acquire()
+    except (OSError, RuntimeError) as exc:
+        message("Medverse", f"Medverse could not start: {exc}")
+        return EXIT_NOT_READY
+    if not acquired:
+        log.info("Another Medverse launcher is running; requesting its window")
+        if not (activator or focus_existing_window)():
+            message("Medverse", "Medverse is already starting or open. Check its taskbar window. If it is still starting, wait for the startup result before opening it again.")
         return EXIT_OK
     try:
         if not args.no_wait:
@@ -276,7 +365,7 @@ def run(args, *, instance: Optional[LauncherInstance] = None, wait=wait_for_heal
         instance.release()
 
 
-def run_client(initial_url: Optional[str], *, base: Optional[Path] = None, instance: Optional[LauncherInstance] = None,
+def run_client(initial_url: Optional[str], *, base: Optional[Path] = None, instance: Optional[LauncherInstance] = None, activator=None,
                probe=None, shell=None, opener=open_app, message: Callable[[str, str], None] = show_message) -> int:
     """LAN client PC (S4b): saved server (or the installer's) -> verified check -> open it; otherwise the setup window. No backend, no database."""
     from app.desktop import lan_client as lc
@@ -286,8 +375,14 @@ def run_client(initial_url: Optional[str], *, base: Optional[Path] = None, insta
     shell = shell or lan_shell.open_shell
     base = base or user_data_dir()
     instance = instance or LauncherInstance()
-    if not instance.acquire():
-        log.info("Another Medverse launcher is already running; this one exits.")
+    try:
+        acquired = instance.acquire()
+    except (OSError, RuntimeError) as exc:
+        message("Medverse", f"Medverse could not start: {exc}")
+        return EXIT_NOT_READY
+    if not acquired:
+        if not (activator or focus_existing_window)():
+            message("Medverse", "Medverse is already starting or open. Check its taskbar window.")
         return EXIT_OK
     try:
         saved = lc.Settings.load(base).server_url
@@ -313,6 +408,10 @@ def run_client(initial_url: Optional[str], *, base: Optional[Path] = None, insta
             message("Medverse", (status.message if status else "This PC is not connected to a Medverse server yet.")
                     + "\n\nThe Medverse window could not be opened. Install the Microsoft Edge WebView2 runtime, or ask your Medverse support.")
             return EXIT_NOT_READY
+    except Exception as exc:
+        log.exception("LAN launcher failed")
+        message("Medverse", f"Medverse could not be opened: {exc}")
+        return EXIT_NOT_READY
     finally:
         instance.release()
 

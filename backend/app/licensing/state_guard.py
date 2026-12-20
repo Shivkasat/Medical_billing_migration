@@ -35,7 +35,7 @@ class DatabaseStateGuard:
             raise StoreProblem("Licence safety state is unavailable. Restore the database connection and try again.") from None
         raise StoreProblem("An older licence file was restored. Activate online again to confirm the current licence.")
 
-    def _change(self, record=None):
+    def _change(self, record=None, publish=None):
         try:
             with self.sf() as db:
                 insert = sqlite_insert if db.bind.dialect.name == "sqlite" else pg_insert
@@ -53,13 +53,18 @@ class DatabaseStateGuard:
                     state["last_trusted_time"] = record["state"].get("last_trusted_time")
                 state.update(revision=int(state["revision"]) + 1, deleted=record is None)
                 row.value = json.dumps(state, separators=(",", ":"))
-                db.commit()
                 if record is not None:
                     record["guard_revision"] = state["revision"]
-        except StoreProblem:
+                if publish is not None:
+                    publish(record)  # File error rolls back the reserved revision.
+                db.commit()
+        except (StoreProblem, OSError):
             raise
         except Exception:
-            raise StoreProblem("Could not persist licence safety state. No licence change was accepted.") from None
+            raise StoreProblem("Could not persist licence safety state. Check the database and retry; activate online again if state cannot be verified.") from None
+
+    def save(self, record, publish):
+        self._change(record, publish=publish)
 
     def reserve(self, record):
         self._change(record)

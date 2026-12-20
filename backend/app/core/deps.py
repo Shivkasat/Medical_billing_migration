@@ -105,7 +105,7 @@ def require_client(
         raise HTTPException(status_code=403, detail=DENIED)
 
     # Expired / suspended tenant = read-only (checked live on every write).
-    if request.method in WRITE_METHODS and (client.is_expired or client.status == "suspended"):
+    if request.method in WRITE_METHODS and ((not settings.is_desktop and client.is_expired) or client.status == "suspended"):
         raise HTTPException(status_code=403, detail="Subscription expired or account suspended. Read-only mode.")
     # Desktop installs (S3b): the signed licence decides too (expiry, offline grace, revoked, clock rollback). Cloud never enters this branch.
     if request.method in WRITE_METHODS and settings.is_desktop:

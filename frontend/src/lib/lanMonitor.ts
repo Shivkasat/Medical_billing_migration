@@ -1,3 +1,4 @@
+import { readWithDeadline } from "./readDeadline.ts";
 // S4b: the impure part of the connection monitor (timers, fetch). One instance per page, created lazily so the cloud bundle never contains it.
 import { initialConn, nextDelayMs, step, type Conn, type Identity } from "./connection.ts";
 
@@ -96,15 +97,16 @@ export function getLanMonitor(): LanMonitor {
   instance = new LanMonitor({
     probe: async (): Promise<ProbeResult> => {
       let res: Response;
+      let text: string;
       try {
-        res = await fetch("/api/lan/identity", { cache: "no-store", credentials: "include" });
+        ({ response: res, text } = await readWithDeadline("/api/lan/identity", { cache: "no-store", credentials: "include" }, 8000));
       } catch {
         return null;
       }
       if (res.status === 404) return "absent";
       if (!res.ok) return null;
       try {
-        const j = await res.json();
+        const j = JSON.parse(text);
         if (j && j.mode === "lan_server" && typeof j.api_version === "number") return { api_version: j.api_version, app_version: j.app_version ?? null };
       } catch {
         /* not JSON: a proxy page */

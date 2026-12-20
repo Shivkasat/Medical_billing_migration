@@ -18,6 +18,9 @@ from pathlib import Path
 
 os.environ.update(APP_ENV="testing", SECRET_KEY="test-secret-key-not-for-production", DATABASE_URL="sqlite:///:memory:", SENTRY_DSN="", WEBSITE_SERVING_ENABLED="false",
                   WEBSITE_BUILD_RUNNER="off", MEDVERSE_LEDGER="1", MEDVERSE_SYNC_CAPTURE="1", MEDVERSE_SYNC_NUMBERING="1")
+# Source subprocesses must never resolve this PC's installed shop configuration.
+# All three phases receive the same disposable test-world directory.
+os.environ["MEDVERSE_HOME"] = str(Path(sys.argv[2]).resolve() / "runtime")
 
 from sqlalchemy import create_engine, event, select, text  # noqa: E402
 from sqlalchemy.orm import sessionmaker  # noqa: E402

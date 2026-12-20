@@ -93,7 +93,7 @@ function Shell() {
   const hasCustomShopName = shopName.toLowerCase() !== DEFAULT_SHOP_NAME.toLowerCase();
   const { data: build } = useQuery({
     queryKey: ["app-version"],
-    queryFn: () => api.get<{ version: string }>("/api/app-version"),
+    queryFn: () => api.get<{ version: string; capabilities?: { sync: boolean; lan: boolean } }>("/api/app-version"),
     staleTime: Infinity,
   });
 
@@ -180,7 +180,8 @@ function Shell() {
                   Licence
                 </NavLink>
               )}
-              {__MEDVERSE_DESKTOP__ && !!user?.is_owner && (
+              {__MEDVERSE_DESKTOP__ && !!user?.is_owner && build?.capabilities?.lan && <NavLink to="/lan" className="btn btn-sm btn-outline-light">LAN details</NavLink>}
+              {__MEDVERSE_DESKTOP__ && !!user?.is_owner && build?.capabilities?.sync && (
                 <NavLink to="/sync" className="btn btn-sm btn-outline-light" title="Sync">
                   Sync
                 </NavLink>
@@ -324,7 +325,8 @@ function Shell() {
                 <span className="text-muted">›</span>
               </NavLink>
             )}
-            {__MEDVERSE_DESKTOP__ && !!user?.is_owner && (
+            {__MEDVERSE_DESKTOP__ && !!user?.is_owner && build?.capabilities?.lan && <NavLink to="/lan" className="mobile-account-item">LAN details</NavLink>}
+            {__MEDVERSE_DESKTOP__ && !!user?.is_owner && build?.capabilities?.sync && (
               <NavLink to="/sync" className={({ isActive }) => `mobile-account-item${isActive ? " active" : ""}`}>
                 <span>Sync</span>
                 <span className="text-muted">›</span>

@@ -44,5 +44,10 @@ def test_due_and_partial_still_show_due(client, db, make_tenant):
     d, row = _ledger(client)
     assert row["balance"] == 140.0 and row["total_paid"] == 100.0
     assert client.get(f"/api/sales/{sid}").json()["balance"] == 140.0
-    sid2 = _sale(client, pid, payment_mode="Split", payment_splits=[{"mode": "Cash", "amount": 100}, {"mode": "UPI", "amount": 40}])
+    # An underfunded Split is rejected; partial collections belong to a Due bill.
+    rejected = _bill(client, pid, 2, payment_mode="Split", payment_splits=[{"mode": "Cash", "amount": 100}, {"mode": "UPI", "amount": 40}])
+    assert rejected.status_code == 400
+    sid2 = _sale(client, pid, payment_mode="Due", is_due=True)
+    for mode, amount in (("Cash", 100), ("UPI", 40)):
+        assert client.post(f"/api/sales/{sid2}/payments", json={"amount": amount, "mode": mode}).status_code == 200
     assert client.get(f"/api/sales/{sid2}").json()["balance"] == 100.0

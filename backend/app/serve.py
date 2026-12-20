@@ -89,7 +89,7 @@ def build_uvicorn_kwargs(mode: str, environ=None) -> dict:
     return kwargs
 
 
-def _start_discovery(mode: str, env=None) -> None:
+def _start_discovery(mode: str, env=None):
     """lan_server only: answer the UDP broadcast of client PCs looking for this server (MEDVERSE_DISCOVERY=0 switches it off)."""
     e = os.environ if env is None else env
     if mode != runtime.LAN_SERVER or (e.get("MEDVERSE_DISCOVERY") or "1").strip() == "0":
@@ -99,17 +99,22 @@ def _start_discovery(mode: str, env=None) -> None:
 
     try:
         port = int((e.get("MEDVERSE_DISCOVERY_PORT") or "").strip() or DISCOVERY_PORT)
-        DiscoveryResponder(lambda: base_info(e), port=port).start()
+        responder = DiscoveryResponder(lambda: base_info(e), port=port)
+        responder.start()
+        return responder
     except (OSError, ValueError) as exc:      # discovery is a convenience: the server must still start (clients can type the address)
         print(f"Discovery is off ({type(exc).__name__}); clients must type the server address.", file=sys.stderr)
 
 
 def main() -> int:
     kwargs = build_uvicorn_kwargs(settings.deploy_mode)
-    _start_discovery(settings.deploy_mode)
+    responder = _start_discovery(settings.deploy_mode)
     import uvicorn
-
-    uvicorn.run(**kwargs)
+    try:
+        uvicorn.run(**kwargs)
+    finally:
+        if responder is not None:
+            responder.stop()
     return 0
 
 

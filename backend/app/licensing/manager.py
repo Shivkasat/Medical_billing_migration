@@ -226,7 +226,7 @@ class LicenceManager:
             raise LicenceError("bad_response", detail="tenant_id")
         return Pending(payload, token, str(kid or ""), device_id, str(data.get("status") or "activate"), secret)
 
-    def commit_activation(self, pending: Pending) -> None:
+    def commit_activation(self, pending: Pending, *, notify: bool = True) -> None:
         now = self.now()
         issued = rules.parse_dt(pending.payload.get("issued_at")) or now
         record = {
@@ -238,7 +238,8 @@ class LicenceManager:
         with self._lock:
             self.store.save(record)
         log.info("licence activated (%s) kid=%s device=%s", pending.status_word, pending.kid, pending.device_id[:8])
-        self._notify(pending.payload)
+        if notify:
+            self._notify(pending.payload)
 
     def abandon_activation(self, pending: Pending) -> None:
         """Best effort: give the slot back when the local shop could not be created after a successful activation."""
@@ -280,10 +281,14 @@ class LicenceManager:
                 if tenant:
                     body["tenant_id"] = tenant
                 reply = self._post("/v1/licences/refresh", body)
+                if self._stop.is_set() and threading.current_thread() is self._thread:
+                    return RefreshResult("cancelled")
                 if error_code(reply) == "nonce_replayed" and attempt == 0:
                     continue
                 break
         except LicenceError as exc:
+            if self._stop.is_set() and threading.current_thread() is self._thread:
+                return RefreshResult("cancelled")
             if exc.code == "not_configured":
                 return self._note_failure(lic["device_id"], "not_configured")
             return self._note_failure(lic["device_id"], "network", outcome="offline")
@@ -439,7 +444,8 @@ class LicenceManager:
         try:
             if self.due(startup=startup):
                 self.refresh()
-            self.touch()
+            if not self._stop.is_set():
+                self.touch()
         except Exception:
             log.exception("licence background check failed")
 
@@ -461,8 +467,11 @@ class LicenceManager:
     def stop_background(self) -> None:
         self._stop.set()
         if self._thread:
-            self._thread.join(timeout=5)
-            self._thread = None
+            self._thread.join(timeout=20)
+            if self._thread.is_alive():
+                log.warning("Licence transport is still draining; its cancelled response will not update local state")
+            else:
+                self._thread = None
 
 
 def json_kid(token: str) -> str:

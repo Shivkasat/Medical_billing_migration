@@ -2,10 +2,13 @@
 from __future__ import annotations
 
 import logging
+import asyncio
 import os
 from contextlib import asynccontextmanager
 
 from pathlib import Path
+
+from pydantic import BaseModel, Field
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Request
 from sqlalchemy.orm import Session
@@ -35,8 +38,8 @@ def _agent(request: Request):
 
 
 def _pairing_file():
-    home = os.environ.get("MEDVERSE_HOME")
-    return Path(home) / "config" / "sync_pairing.code" if home else None
+    from app import runtime
+    return runtime.resolve_paths().config / "sync_pairing.code"
 
 
 def _backup_service(request: Request):
@@ -69,6 +72,28 @@ def _err(exc: Exception, code: int = 409):
 @router.get("/onboarding")
 def onboarding_info(request: Request, user=Depends(require_owner)):
     return _onboarding(request).info()
+
+
+class PairingBody(BaseModel):
+    code: str = Field(min_length=6, max_length=64, repr=False)
+
+
+@router.post("/pairing")
+def save_pairing(body: PairingBody, request: Request, user=Depends(require_owner)):
+    from app import runtime
+    from app.desktop.installer_tool import _atomic_write
+    if any(c.isspace() for c in body.code):
+        raise HTTPException(status_code=422, detail="Pairing code must not contain spaces.")
+    agent = _agent(request)
+    with agent.lock:
+        if _onboarding(request).state() not in (None, "unpaired", "paired"):
+            raise HTTPException(status_code=409, detail="This PC has already registered. Use recovery for an existing device.")
+        path = runtime.resolve_paths().config / "sync_pairing.code"
+        try:
+            _atomic_write(path, body.code + "\n", 0o600)
+        except OSError:
+            raise HTTPException(status_code=503, detail="Pairing code could not be saved. Check folder permissions and retry.") from None
+        return {"success": True}
 
 
 @router.post("/onboarding/start")
@@ -329,11 +354,17 @@ def install(app, *, settings, session_factory) -> None:
         background = not settings.testing and os.environ.get("MEDVERSE_SYNC_BACKGROUND", "1") != "0"
         if background:
             a.state.sync_thread = agent.start()
-        try:
-            async with original(a) as state:
+        async with original(a) as state:
+            try:
                 yield state
-        finally:
-            if background:
-                agent.stop.set()
+            finally:
+                if background:
+                    agent.stop.set()
+                    thread = a.state.sync_thread
+                    await asyncio.to_thread(thread.join, 45)
+                    if thread.is_alive():
+                        # Bounded failure, never an infinite stop. The supervisor's
+                        # PostgreSQL fast stop rolls back unfinished transactions.
+                        raise RuntimeError("Sync worker did not stop within 45 seconds. See service.log before restarting.")
 
     app.router.lifespan_context = lifespan

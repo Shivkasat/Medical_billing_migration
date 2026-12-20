@@ -60,7 +60,7 @@ def check_server_url(raw: str) -> str:
     """The address a LAN client PC opens. Returns it normalised (scheme://host[:port]); raises Refused with a message the wizard can show."""
     value = (raw or "").strip()
     if not value:
-        raise Refused("Enter the address of the Medverse server PC, for example https://SHOP-PC:8470")
+        raise Refused("Enter the address of the Medverse server PC, for example https://SHOP-PC:8443")
     if "://" not in value:
         value = "https://" + value
     try:
