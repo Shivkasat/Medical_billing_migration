@@ -9978,6 +9978,19 @@
       "channel": "beta",
       "publicly_trusted_publisher": false,
       "resource_version": "ProductVersion 1.0.11 (Inno AppVersion); numeric FileVersion is not configured."
+    },
+    "existing_shop_acceptance": {
+      "status": "not_run",
+      "reason": "Windows UAC launch did not complete; Start-Process returned operation canceled before acceptance script started.",
+      "post_attempt_health": {
+        "status": "ok",
+        "version": "1.0.10",
+        "licence": "valid",
+        "writable": true,
+        "has_shop": true
+      },
+      "data_reset": false,
+      "fresh_backup_by_acceptance_script": false
     }
   }
 }

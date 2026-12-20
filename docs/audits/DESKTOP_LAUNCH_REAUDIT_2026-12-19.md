@@ -47,8 +47,12 @@ not a newly published website download or stable update feed.
 ProductVersion, takes and verifies a manual backup, restores it into a separate
 temporary database, checks the app is idle, then upgrades and compares the
 session/database keys, production licence and all 16 expected key-table counts.
-It never restores over or deletes the live shop. The administrator launch is
-currently awaiting Windows UAC; no successful real-shop upgrade is claimed yet.
+It never restores over or deletes the live shop. The administrator launch did
+not complete: Windows returned "The operation was canceled by the user" before
+the acceptance script started. No real-shop upgrade or fresh backup from that
+script is claimed. The existing service was checked afterwards: healthy 1.0.10,
+existing shop present, production licence valid and writable. The corrected
+setup was selected in Explorer for an interactive administrator launch.
 
 **Implementation follow-up:** the confirmed defects were subsequently addressed in the working tree. See [Fixes and validation](#fixes-and-validation) below. The original disposition table is the historical review of baseline `5f81380`, not the current remediation status. No customer installer or cloud deployment was published.
 
