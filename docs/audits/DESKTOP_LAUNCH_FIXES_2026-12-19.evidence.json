@@ -9980,17 +9980,36 @@
       "resource_version": "ProductVersion 1.0.11 (Inno AppVersion); numeric FileVersion is not configured."
     },
     "existing_shop_acceptance": {
-      "status": "not_run",
-      "reason": "Windows UAC launch did not complete; Start-Process returned operation canceled before acceptance script started.",
-      "post_attempt_health": {
+      "status": "passed",
+      "artifact": "backend/build/installed-upgrade-1.0.11-20.json",
+      "setup_log": "backend/build/installed-upgrade-1.0.11.log",
+      "result": {
+        "ok": true,
+        "version": "1.0.11",
+        "checks": [
+          "verified installer hash and pilot publisher",
+          "pre-upgrade backup checksum and separate-database restore drill passed",
+          "shipping installer exit zero; expected version healthy",
+          "existing session and database keys unchanged",
+          "existing shop and valid writable production licence retained",
+          "key-table row counts unchanged across shipping upgrade"
+        ],
+        "from_version": "1.0.10",
+        "backup": "medverse_20261220_090805_manual_r0034.dump",
+        "setup_exit": 0,
+        "compared_tables": 16
+      },
+      "post_upgrade_health": {
         "status": "ok",
-        "version": "1.0.10",
+        "version": "1.0.11",
+        "revision": "0034",
         "licence": "valid",
         "writable": true,
         "has_shop": true
       },
+      "uac": "Initial invisible prompt did not complete; user approved from visible interactive helper.",
       "data_reset": false,
-      "fresh_backup_by_acceptance_script": false
+      "desktop_and_start_menu_shortcuts": "Both point to installed native launcher with empty arguments; desktop shortcut launched."
     }
   }
 }

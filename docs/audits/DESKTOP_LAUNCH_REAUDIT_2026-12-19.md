@@ -24,7 +24,7 @@ Setup helper output capture uses the documented
 [Inno Setup ExecAndLogOutput API](https://jrsoftware.org/inno-setup/documentation/topic_isxfunc_execandlogoutput.htm)
 so a future refusal has its underlying message in the setup log.
 
-**Latest update: 20 December 2026.** The failed upgrade left 1.0.10 files installed; the service was safely recovered and its existing production licence remains valid and writable. The public download is still 1.0.8. Final 1.0.11 service binaries passed startup, graceful stop and restart in single-PC, LAN-server and sync modes against PostgreSQL revision 0034. The native virtual-account test passed both existing-log reconfiguration and retained-data uninstall/reinstall, preserving the session key. Final native WebView2 tests passed rendering, minimized-window restoration, close and rendered reopen. The historical 1.0.10 checks below did not catch the existing-log upgrade defect. Commercial sign-off still requires the explicitly listed clean-machine and physical-device checks.
+**Latest update: 20 December 2026.** The corrected shipping installer successfully upgraded the real existing shop from 1.0.10 to **1.0.11**, exit 0. Health and installation marker both report 1.0.11, PostgreSQL revision 0034. Backup verification and a separate-database restore drill passed before upgrading. Existing session/database keys and all 16 key-table counts are unchanged; the existing production licence remains valid and writable. The public download is still 1.0.8. Final 1.0.11 binaries also passed three-mode lifecycle, virtual-account existing-log and retained-data reinstall, and native WebView2 rendering/minimize/restore/close/reopen checks. The historical 1.0.10 checks below did not catch the existing-log upgrade defect. Commercial sign-off still requires the explicitly listed clean-machine and physical-device checks.
 
 All three final native targets compiled and passed their initial release checks.
 The combined build's last folder check failed because parallel mode QA generated
@@ -47,12 +47,17 @@ not a newly published website download or stable update feed.
 ProductVersion, takes and verifies a manual backup, restores it into a separate
 temporary database, checks the app is idle, then upgrades and compares the
 session/database keys, production licence and all 16 expected key-table counts.
-It never restores over or deletes the live shop. The administrator launch did
-not complete: Windows returned "The operation was canceled by the user" before
-the acceptance script started. No real-shop upgrade or fresh backup from that
-script is claimed. The existing service was checked afterwards: healthy 1.0.10,
-existing shop present, production licence valid and writable. The corrected
-setup was selected in Explorer for an interactive administrator launch.
+It never restores over or deletes the live shop. The first administrator launch
+did not complete because its UAC prompt was not visible. A visible interactive
+PowerShell helper let the user press Enter and approve Windows UAC. The actual
+acceptance then **passed**: backup `medverse_20261220_090805_manual_r0034.dump`,
+verified restore drill, setup exit 0, healthy installed 1.0.11, unchanged keys,
+valid writable production licence and equal counts across all 16 expected
+tables. Evidence: `backend/build/installed-upgrade-1.0.11-20.json` and
+`backend/build/installed-upgrade-1.0.11.log`. The setup log records successful
+execution-directory checks with `quarantined: []`; no protections were disabled.
+Desktop and Start Menu shortcuts both target the installed native launcher with
+no extra arguments. The desktop shortcut was launched after acceptance.
 
 **Implementation follow-up:** the confirmed defects were subsequently addressed in the working tree. See [Fixes and validation](#fixes-and-validation) below. The original disposition table is the historical review of baseline `5f81380`, not the current remediation status. No customer installer or cloud deployment was published.
 
