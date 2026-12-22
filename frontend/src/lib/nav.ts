@@ -2,7 +2,7 @@
 // navbar buttons L117-L121, main tabs L130-L139. `perms` = legacy data-perm (ANY of them; empty = always visible).
 //
 // ROUTES: the legacy page is one HTML file with JS tabs, so the paths below are new. The "Sales" tab is
-// /sales-history on purpose: /sales/* is the Sales Executive portal (tracker D10).
+// available in History (/history); /sales/* is the Sales Executive portal (tracker D10).
 
 export interface NavTab {
   to: string;

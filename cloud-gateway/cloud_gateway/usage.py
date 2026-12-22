@@ -17,7 +17,6 @@ from sqlalchemy.engine import Engine
 from . import errors as E
 from .models import UsageCounter
 
-PERIODS = ("minute", "day", "month")
 
 
 def _insert(engine: Engine):

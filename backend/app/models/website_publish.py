@@ -23,7 +23,6 @@ def _now():
     return datetime.now(timezone.utc)
 
 
-BUILD_STATUSES = ("queued", "building", "ready", "failed", "build_unavailable")
 
 
 class WebsiteBuild(Base, TenantMixin):

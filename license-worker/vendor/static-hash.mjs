@@ -1,26 +1,6 @@
-import wasm0 from "./module0.wasm";
-import wasm1 from "./module1.wasm";
-import wasm2 from "./module2.wasm";
-import wasm3 from "./module3.wasm";
-import wasm4 from "./module4.wasm";
-import wasm5 from "./module5.wasm";
-import wasm6 from "./module6.wasm";
-import wasm7 from "./module7.wasm";
-import wasm8 from "./module8.wasm";
-import wasm9 from "./module9.wasm";
-import wasm10 from "./module10.wasm";
-import wasm11 from "./module11.wasm";
-import wasm12 from "./module12.wasm";
-import wasm13 from "./module13.wasm";
-import wasm14 from "./module14.wasm";
-import wasm15 from "./module15.wasm";
-import wasm16 from "./module16.wasm";
-import wasm17 from "./module17.wasm";
-import wasm18 from "./module18.wasm";
-import wasm19 from "./module19.wasm";
-import wasm20 from "./module20.wasm";
-import wasm21 from "./module21.wasm";
-const staticModules={"adler32":wasm0,"argon2":wasm1,"blake2b":wasm2,"blake2s":wasm3,"blake3":wasm4,"crc32":wasm5,"crc64":wasm6,"md4":wasm7,"md5":wasm8,"sha1":wasm9,"sha3":wasm10,"sha256":wasm11,"sha512":wasm12,"xxhash32":wasm13,"xxhash64":wasm14,"xxhash3":wasm15,"xxhash128":wasm16,"ripemd160":wasm17,"scrypt":wasm18,"bcrypt":wasm19,"whirlpool":wasm20,"sm3":wasm21};
+import wasm0 from "./argon2.wasm";
+import wasm1 from "./blake2b.wasm";
+const staticModules={"argon2":wasm0,"blake2b":wasm1};
 /*!
  * hash-wasm (https://www.npmjs.com/package/hash-wasm)
  * (c) Dani Biro
@@ -2692,4 +2672,4 @@ function createSM3() {
     });
 }
 
-export { adler32, argon2Verify, argon2d, argon2i, argon2id, bcrypt, bcryptVerify, blake2b, blake2s, blake3, crc32, crc64, createAdler32, createBLAKE2b, createBLAKE2s, createBLAKE3, createCRC32, createCRC64, createHMAC, createKeccak, createMD4, createMD5, createRIPEMD160, createSHA1, createSHA224, createSHA256, createSHA3, createSHA384, createSHA512, createSM3, createWhirlpool, createXXHash128, createXXHash3, createXXHash32, createXXHash64, keccak, md4, md5, pbkdf2, ripemd160, scrypt, sha1, sha224, sha256, sha3, sha384, sha512, sm3, whirlpool, xxhash128, xxhash3, xxhash32, xxhash64 };
+export { argon2Verify, argon2id };

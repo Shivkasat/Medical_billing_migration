@@ -8,7 +8,9 @@ Multi-tenant SaaS billing for medical stores (FastAPI backend + React frontend),
 
 **Backup and recovery:** [Owner workflow, coverage, recovery commands and acceptance checks](docs/local-first/BACKUP_RECOVERY.md). This replaces the retired incomplete JSON import/export workflow.
 
-**Installed-file security:** [Installed audit, hardening checklist and 22 December implementation status](docs/audits/INSTALLED_STORAGE_SECURITY_2026-12-21.md). Source includes startup ACL checks, signed release-file verification, safe upgrade asset cleanup, verified rollback and release-stage obfuscation. The 1.0.13 candidate still requires its recorded native/clean-machine release acceptance; the installed shop has not been replaced by this work.
+**Installed-file security:** [Installed audit, hardening checklist and dated validation](docs/audits/INSTALLED_STORAGE_SECURITY_2026-12-21.md). Source includes startup ACL checks, signed release-file verification, safe upgrade asset cleanup, verified rollback and release-stage obfuscation. The 1.0.13 pilot passed local native/installer acceptance and was published; separate clean-machine and public-publisher limitations remain recorded. The installed shop was not replaced by this work.
+
+**Dead-code cleanup:** [Verified findings, removed files and retained integrations](docs/audits/DEAD_CODE_REVIEW_2026-12-23.md). API contracts, database columns, current films, QR helpers and manually invoked support tools are retained.
 
 | Folder | What |
 |---|---|

@@ -8,4 +8,3 @@ PLANS: dict[str, dict[str, int]] = {
     "pro": {"device_limit": 5, "max_users": 50, "max_branches": 5},
 }
 DEFAULT_OFFLINE_GRACE_DAYS = 10     # PLAN S3b: default 10, range 7..15
-GRACE_RANGE = (7, 15)

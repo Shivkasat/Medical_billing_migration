@@ -175,9 +175,6 @@ def branch_scope(request: Request, ctx: ClientContext = Depends(require_client),
     return Scope((wanted,), default_id)
 
 
-def optional_branch_id(scope: Scope = Depends(branch_scope)) -> int | None:
-    """Kept for callers that only need one id: the chosen branch, else None (= no single branch)."""
-    return scope.single
 
 
 def can_access_branch(db: Session, ctx: ClientContext, branch_id: int | None) -> bool:
@@ -187,12 +184,6 @@ def can_access_branch(db: Session, ctx: ClientContext, branch_id: int | None) ->
     return branch_id in allowed_branch_ids(db, ctx.user)
 
 
-def sees_every_branch(db: Session, ctx: ClientContext) -> bool:
-    """True for the owner, and for staff assigned to ALL branches of the shop (always true in a single-branch shop)."""
-    if ctx.user.is_owner:
-        return True
-    total = db.query(Branch.id).filter_by(client_id=ctx.user.client_id).count()
-    return len(allowed_branch_ids(db, ctx.user)) >= max(total, 1)
 
 
 def assert_branch_access(db: Session, ctx: ClientContext, branch_id: int | None) -> None:

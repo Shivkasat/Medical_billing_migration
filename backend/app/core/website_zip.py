@@ -41,7 +41,6 @@ MAX_RATIO = 200                              # uncompressed / compressed, only j
 SCAN_BYTES = 2 * 1024 * 1024                 # text kept per file for the advisory scans
 MAX_REPORTED = 40                            # errors / warnings kept in the report
 
-DETECTED_TYPES = ("built_static", "static_site", "react_vite_source", "next_unsupported")
 # Old rows written before Next.js was dropped keep this value. They are never deleted, but they can no longer be built or re-published.
 LEGACY_NEXT_TYPE = "next_source"
 UNSUPPORTED_TYPES = ("next_unsupported", LEGACY_NEXT_TYPE)

@@ -60,7 +60,7 @@ export default function App() {
       </header>
       <main>
         {needMfa && <Msg kind="error">This server requires two-step sign-in. Set it up below; nothing else works until then.</Msg>}
-        {page === "overview" && <Overview role={session.role} />}
+        {page === "overview" && <Overview />}
         {page === "customers" && <Customers role={session.role} id={route.id} />}
         {page === "licences" && <Licences role={session.role} id={route.id} />}
         {page === "devices" && <Devices role={session.role} />}

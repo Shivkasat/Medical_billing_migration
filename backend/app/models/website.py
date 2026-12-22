@@ -25,7 +25,6 @@ def _now():
     return datetime.now(timezone.utc)
 
 
-VERSION_STATUSES = ("validated", "rejected")
 DEPLOYMENT_NOT_DEPLOYED = "not_deployed"
 
 

@@ -33,9 +33,6 @@ export async function adminLogin(request, env) {
       .bind(new Date(Date.now() + 15 * 60000).toISOString(), user.id).run();
     return problem(401, "login_failed", "Wrong username or password.");
   }
-  if (user.locked_until && new Date(user.locked_until) > new Date()) {
-    return problem(423, "account_locked", "Too many failed sign-ins. Try again later.");
-  }
   if (!user.mfa_secret_encrypted) {
     const token = "mvadm_" + btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32))))
       .replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "");

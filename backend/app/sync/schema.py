@@ -5,7 +5,6 @@ foreign keys to anything else (clients, storefront assets) and user ids (`create
 """
 from __future__ import annotations
 
-import json
 import uuid
 from datetime import date, datetime, timezone
 from decimal import Decimal
@@ -44,7 +43,6 @@ SIMPLE_DOCS = {"purchase_returns": "purchase_return.created", "stock_transfers":
 # the tables whose rows an event creates, for "is this row part of a document event?"
 CHILD_TABLES = {c[0]: (parent, c[1]) for parent, kids in DOCS.items() for c in kids}
 
-_META = sa.MetaData()
 
 
 def table_of(obj) -> str:
@@ -114,7 +112,3 @@ def from_json_value(col: sa.Column, v):
     if isinstance(t, sa.Uuid):
         return uuid.UUID(str(v))
     return v
-
-
-def parse_payload(text: str) -> dict:
-    return json.loads(text)

@@ -6,7 +6,7 @@ import json
 import os
 import re
 import subprocess
-from typing import Callable, Protocol
+from typing import Callable
 
 _THUMB = re.compile(r"^[0-9A-Fa-f]{40}$")
 PS_SCRIPT = ("$s = Get-AuthenticodeSignature -LiteralPath $env:MEDVERSE_VERIFY_PATH; "
@@ -17,8 +17,6 @@ class AuthenticodeError(Exception):
     pass
 
 
-class Verifier(Protocol):
-    def verify(self, path: str) -> None: ...
 
 
 def check_result(doc: dict, trusted_thumbprints: list[str]) -> None:

@@ -42,7 +42,7 @@ src/
   lib/format.ts, lib/queries.ts  # fc / todayStr / expiry helpers; shared supplier + product lists
   ui/InvoiceModal.tsx, ui/PaymentModal.tsx  # invoice view / print / WhatsApp / refund + record-payment (shared by Billing, Sales, Ledger, Dashboard)
   lib/sales.ts        # sales / payments / customers / drafts types, saleBalance
-  pages/              # LoginPage, DashboardPage (8l), ProductsPage (8e), BillingPage (8h), SalesPage (8i), LedgerPage (8j), SuppliersPage (8d), PurchasesPage (8f), ReportsPage (8g Expiry + returns, 8l SalesReportPanes), ComingSoon (stand-ins for employees / audit logs), StatusPage (/status), Placeholder
+  pages/              # LoginPage, DashboardPage, ProductsPage, BillingPage, SalesPage (inside History), LedgerPage, StockistsPane (inside Config), PurchasesPage, ReportsPage, StatusPage, Placeholder
 ```
 Login: backend (`uvicorn`, port 8000) chalu rakho, `npm run dev`, http://localhost:5173/login kholo. Koi frontend test tooling nahi hai (sirf `npm run typecheck` + `npm run build`).
 8h–8l: user ki machine par typecheck + build + browser chal chuke (koi error nahi, `e953889`).

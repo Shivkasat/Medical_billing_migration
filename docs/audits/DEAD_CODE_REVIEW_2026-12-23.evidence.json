@@ -1,0 +1,322 @@
+{
+  "removed_files": [
+    {
+      "path": "frontend/src/pages/MarketingPage.tsx",
+      "bytes": 49962,
+      "sha256": "fb0f9c8e9caccf23fa7569f0c16b8163389abc057d85fdb06652d6a25fc02284"
+    },
+    {
+      "path": "frontend/src/marketing/CardTemplates.tsx",
+      "bytes": 54426,
+      "sha256": "77b46a120e9e8e6d61d0c4b1ad2f97966a251d15a058ce5ee50e50409c05ac9a"
+    },
+    {
+      "path": "frontend/src/marketing/cardExport.ts",
+      "bytes": 5783,
+      "sha256": "6e4f9716fdbd7c00b0a21e23ed4031d0903ad5540122b616bb65c5a82132acb4"
+    },
+    {
+      "path": "frontend/src/marketing/marketing.css",
+      "bytes": 3344,
+      "sha256": "054b4cadaa231931590d88b0fce11e4667d3e43849e4eb8ae5f997bf7f87785e"
+    },
+    {
+      "path": "frontend/src/pages/SuppliersPage.tsx",
+      "bytes": 8635,
+      "sha256": "6f29a37550c688316de2515e23b560ade224c633755684df3c23d9556e219891"
+    },
+    {
+      "path": "MOBILE_SCANNER_GUIDE.md",
+      "bytes": 3947,
+      "sha256": "ecc932934f8b35a126710ace0a9b5c1287767c4705347fcf179dd1206e03044b"
+    },
+    {
+      "path": "msg.txt",
+      "bytes": 2661,
+      "sha256": "0666d3108c5212cc86c2e5380587834fb66bd5af4c91d958356f91336f18f083"
+    },
+    {
+      "path": "website/src/components/Connected.tsx",
+      "bytes": 4995,
+      "sha256": "d4e745da2cc687360b56ff62e9b4804854de409fbeb0de62c831416e654904a3"
+    },
+    {
+      "path": "website/src/components/Features.tsx",
+      "bytes": 8602,
+      "sha256": "011bdac8eec0d5026f8e6ac0a2939b64518e7d1c8ed6131270a1d4a580c020ce"
+    },
+    {
+      "path": "website/src/components/Hero.tsx",
+      "bytes": 3519,
+      "sha256": "30b44bd44a3c124e4827f0fac2bc4d2549ae0d5d86072a6413b7486b06db9724"
+    },
+    {
+      "path": "website/src/components/PurchaseFlow.tsx",
+      "bytes": 6495,
+      "sha256": "35eaa580cadf930dd429d2c983af641cc4736b8b910c0a1096cf9b047eaccbc3"
+    },
+    {
+      "path": "website/src/components/RealScreens.tsx",
+      "bytes": 9838,
+      "sha256": "2d8f5e7bb006644900e5dc669fa900fd78c75a80345e9127dabf06d036de230e"
+    },
+    {
+      "path": "website/src/components/Showcase.tsx",
+      "bytes": 2224,
+      "sha256": "6f7f3796f680731e176bf13aa239b2bdf6b453f9b74f73263e58b6191635cdff"
+    },
+    {
+      "path": "website/src/components/Statement.tsx",
+      "bytes": 2220,
+      "sha256": "b884de80d57099396cb351c6913bd2a8f827365cf76eb23db637c1cc1f05fc1a"
+    },
+    {
+      "path": "website/src/components/mockups.tsx",
+      "bytes": 36002,
+      "sha256": "8f15ddcd6044adf1615c2ba6b511061a17be95f9030e5c034c4edb9404965030"
+    },
+    {
+      "path": "website/src/assets/screenshots/billing.png",
+      "bytes": 284126,
+      "sha256": "1151bbb260d70e1234a9651c5a2fc5f4ce053e60e4641ecef2502fcc8395bd6d"
+    },
+    {
+      "path": "website/src/assets/screenshots/dashboard.png",
+      "bytes": 986224,
+      "sha256": "29676d6d3b0d68e108b675ac8b4da437779d86c7a6ec0c187b3154ae92644a3a"
+    },
+    {
+      "path": "website/src/assets/screenshots/inventory.png",
+      "bytes": 385232,
+      "sha256": "ef3c1ed21f94671e67311c76b109ec337381b56edb5d28dd0057355102c49a1e"
+    },
+    {
+      "path": "website/src/assets/screenshots/purchases.png",
+      "bytes": 361023,
+      "sha256": "0ea0811f1b06738ae2bf5e6cd39fd46902063f8a384b9f942f395269b6d89e8f"
+    },
+    {
+      "path": "website/src/assets/screenshots/reminders.png",
+      "bytes": 283565,
+      "sha256": "8153a4692a36ad3eda9c28deca2b404f8dd253cac91588d51c7193443c69df08"
+    },
+    {
+      "path": "website/src/assets/screenshots/reports.png",
+      "bytes": 337082,
+      "sha256": "626121f2914963d6c6e75aad42d676f9b0ec9d71fb6f5ad2e06d1f7bb3de05a4"
+    },
+    {
+      "path": "website/src/assets/screenshots/storefront-desktop.png",
+      "bytes": 1023941,
+      "sha256": "fd286a4bd4446496f79da5374d2c2ef33d3e019acea2a7670cfa9079c28f3c72"
+    },
+    {
+      "path": "website/src/assets/screenshots/storefront-mobile.png",
+      "bytes": 366413,
+      "sha256": "1e6a82eafd46464f877fac3063ad0e2f49003b7b2db048ff14f516e702c3430b"
+    },
+    {
+      "path": "website/src/assets/screenshots/voice-billing.png",
+      "bytes": 314154,
+      "sha256": "4cd81842aa9d91e6ced51d72722fa3330771be1040a54b90196932148ba4b213"
+    },
+    {
+      "path": "website/public/product/billing-workflow.webm",
+      "bytes": 1011050,
+      "sha256": "6526e7d92afa6a1b7698b1cdb3a06ad3bf15bf5fc3db41aa78da9027b021dc66"
+    },
+    {
+      "path": "website/public/product/dashboard-workflow.webm",
+      "bytes": 602583,
+      "sha256": "6649dd0946e91d9bf8cd24f1e1985009a57a3013fc7c656ce2d16c78cada5c89"
+    },
+    {
+      "path": "website/public/product/expenses-workflow.webm",
+      "bytes": 443614,
+      "sha256": "0f8dd63b57fe99146d7521f502edf6ef3d28c078b403c1c162138ea1ef6385f9"
+    },
+    {
+      "path": "website/public/product/history-workflow.webm",
+      "bytes": 803888,
+      "sha256": "52645b9ce6f4fb54b466309232a02fc19b292cf72055ef2883eebb3c0084809f"
+    },
+    {
+      "path": "website/public/product/inventory-workflow.webm",
+      "bytes": 583145,
+      "sha256": "8491edaf876209e40968229736524d86102c1b91d0b960697a281e871e7a0537"
+    },
+    {
+      "path": "website/public/product/ledger-workflow.webm",
+      "bytes": 680061,
+      "sha256": "54813f5e991973c633cc83e25e8cdfa80e113d881fac7d002f65805a99cfea79"
+    },
+    {
+      "path": "website/public/product/print-workflow.webm",
+      "bytes": 814013,
+      "sha256": "e4a5e2e8ea1e74dbd07bf9154cb10964fa6ed11ea3afa59e9e943aed91b2bdad"
+    },
+    {
+      "path": "website/public/product/purchases-workflow.webm",
+      "bytes": 678781,
+      "sha256": "40fea7ad2c01e487fa9a4c732bae24e0d9904b952fcd25684f9261a7dcb8f3a7"
+    },
+    {
+      "path": "website/public/product/reminders-workflow.webm",
+      "bytes": 624517,
+      "sha256": "cd1c5b42a1ecee7c68622645a6e9d388a22707737537638742ec33be90528a72"
+    },
+    {
+      "path": "website/public/product/reports-workflow.webm",
+      "bytes": 600650,
+      "sha256": "a58082de6298684ba221b2ff67967f5f181d67d151d74d050d4998560f8cc219"
+    },
+    {
+      "path": "website/public/product/website-workflow.webm",
+      "bytes": 559517,
+      "sha256": "956b2cb7dd717b13c69868e1643d7bd7fd71b85279a15a9e896676b33b8c8315"
+    },
+    {
+      "path": "website/public/product/expenses.png",
+      "bytes": 111188,
+      "sha256": "94dfa492747921d8150722e5027ebf085b09d941b64681961dfa82a545a831cf"
+    },
+    {
+      "path": "website/public/product/history.png",
+      "bytes": 128094,
+      "sha256": "fffa6afe5a4b786e1ee444bdae212d369cfc1e332dfc3c4a6b43d328c0bd21bd"
+    },
+    {
+      "path": "website/public/product/ledger.png",
+      "bytes": 108007,
+      "sha256": "802c5ed737fe586a53182b1c5aa2c1cac13a0d21c528b611976c782f9ebcaf31"
+    },
+    {
+      "path": "website/public/product/print.png",
+      "bytes": 105796,
+      "sha256": "5bc0e0b5610f0a7c1a7de3e89e42107b71dcc881dd13132fb0940031626f8b03"
+    },
+    {
+      "path": "website/public/product/website.png",
+      "bytes": 257658,
+      "sha256": "85dcf38fa6b776104c4616274ce595392c789ed535ed4e9be12b6b5e14a9a2b4"
+    },
+    {
+      "path": "website/public/product/films/billing.mp4",
+      "bytes": 3352989,
+      "sha256": "a261f7c08de1077d6f7b132c765c66f14d4cb64c2231c5411c5a34a4c962bbe6"
+    },
+    {
+      "path": "website/public/product/films/billing.jpg",
+      "bytes": 117612,
+      "sha256": "25e9b513472a4cae7617bcd6ce337f55bf61af3b4596a9feee0545a89937e790"
+    }
+  ],
+  "removed_bytes": 16127576,
+  "note": "Exact tracked files only; no DB schema, API endpoint, live deployment or published installer modified.",
+  "date_ist": "2026-12-23",
+  "baseline": "ada5588",
+  "api_endpoints_removed": 0,
+  "database_columns_removed": 0,
+  "live_deployments_changed": false,
+  "published_installer_changed": false,
+  "frontend_tests": {
+    "passed": 80
+  },
+  "builds": {
+    "frontend_cloud": true,
+    "frontend_desktop": true,
+    "website": true,
+    "admin_dashboard": true,
+    "worker_dry_run": true
+  },
+  "worker_tests": {
+    "passed": 9,
+    "password_interoperability": "Static adaptation and upstream hash-wasm mutually verify at m=65536,t=3,p=4"
+  },
+  "website_gallery": {
+    "widths": [
+      1440,
+      390
+    ],
+    "films_per_width": 11,
+    "playback_seek_posters": true,
+    "overflow_and_browser_errors": "PASS with Vite preview"
+  },
+  "dangling_deleted_imports": 0,
+  "changed_python_syntax": "PASS",
+  "known_preexisting_findings": [
+    {
+      "finding": "Dashboard local/UTC midnight mismatch",
+      "test": "test_staff_dashboard_is_their_branch_even_without_a_header",
+      "baseline_failure_reproduced": true,
+      "baseline_report": "backend/build/dead-code-baseline-failure-23.xml"
+    },
+    {
+      "finding": "release_waiting_upgrade has tests but no live agent caller",
+      "action": "Retained helper; no sync policy change"
+    }
+  ],
+  "python_tests": [
+    {
+      "tests": 156,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 2,
+      "report": "backend/build/dead-code-updater-23.xml",
+      "passed": 154
+    },
+    {
+      "tests": 128,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0,
+      "report": "backend/build/dead-code-gateway-23.xml",
+      "passed": 128
+    },
+    {
+      "tests": 16,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0,
+      "report": "backend/build/dead-code-sync-verified-23.xml",
+      "passed": 16
+    },
+    {
+      "tests": 28,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0,
+      "report": "backend/build/dead-code-license-final-23.xml",
+      "passed": 28
+    },
+    {
+      "tests": 344,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 61,
+      "report": "backend/build/dead-code-backend-final-23.xml",
+      "passed": 283,
+      "deselected": 1
+    }
+  ],
+  "retained_wasm": [
+    {
+      "name": "argon2.wasm",
+      "upstream_bytes_unchanged": true,
+      "sha256": "7a25eff94eb7bc559acb7305d8352ed24470670a9ae653d79d86f92f8a395c3d",
+      "bytes": 7148
+    },
+    {
+      "name": "blake2b.wasm",
+      "upstream_bytes_unchanged": true,
+      "sha256": "2aa7f33c4ece502997304672bc8defa348a7a30ef9a191e8648d317830e50afd",
+      "bytes": 7449
+    }
+  ],
+  "backend_skip_reasons": {
+    "set SYNC_TEST_PG_BIN to a PostgreSQL bin folder to run the real-server tests": 55,
+    "fake POSIX toolchain": 5,
+    "needs the POSIX sandbox": 1
+  },
+  "verification_complete": true
+}

@@ -49,7 +49,6 @@ TRANSITIONS = {
     "confirmed": {"ready", "cancelled"},
     "ready":     {"cancelled"},
 }
-OWNER_STATUS_TARGETS = {"confirmed", "rejected", "ready", "cancelled"}
 PUBLIC_LABELS = {
     "placed": "Order received", "confirmed": "Confirmed by the store", "ready": "Ready for pickup / out for delivery",
     "completed": "Completed", "rejected": "Rejected by the store", "cancelled": "Cancelled",

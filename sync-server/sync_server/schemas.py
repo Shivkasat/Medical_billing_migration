@@ -55,8 +55,3 @@ class StatusIn(In):
 class PolicyIn(In):
     entities: dict[str, bool] = Field(default_factory=dict)       # entity group -> enabled
     categories: dict[str, bool] = Field(default_factory=dict)     # "synced-ledger" / "synced-master" -> enabled (applied first, then `entities`)
-
-
-def event_envelope_example() -> dict[str, Any]:
-    return {"event_uuid": str(uuid.uuid4()), "device_id": str(uuid.uuid4()), "event_type": "sale.created", "entity_type": "sale",
-            "entity_uuid": str(uuid.uuid4()), "schema_version": 1, "occurred_at": "2026-11-21T10:15:00Z", "payload": {}}

@@ -25,7 +25,6 @@ def _now():
 
 
 # Order statuses (see core/storefront_orders.py for the allowed transitions).
-ORDER_STATUSES = ("placed", "confirmed", "ready", "completed", "rejected", "cancelled")
 ACTIVE_ORDER_STATUSES = ("placed", "confirmed", "ready")   # these RESERVE stock
 
 

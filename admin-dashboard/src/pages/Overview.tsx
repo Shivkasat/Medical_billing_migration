@@ -10,7 +10,7 @@ function Stat({ n, label, tone }: { n: number; label: string; tone?: "warn" | "b
   return <div className="stat"><b className={n > 0 && tone ? tone : ""}>{n}</b><span className="muted small">{label}</span></div>;
 }
 
-export default function Overview({ role }: { role: string }) {
+export default function Overview() {
   const s = useLoad<Summary>("/summary"), o = useLoad<Over>("/fleet/overview"), v = useLoad<Vers>("/fleet/versions");
   return (
     <>
@@ -36,7 +36,6 @@ export default function Overview({ role }: { role: string }) {
             <table><thead><tr><th>Version</th><th>Computers</th><th>Status</th></tr></thead>
               <tbody>{d.items.map((i) => <tr key={String(i.version)}><td>{i.version ?? "(not reported)"}</td><td>{i.devices}</td><td><Badge tone={standingTone(i.standing)}>{standingLabel(i.standing)}</Badge></td></tr>)}</tbody></table>
             {d.items.length === 0 && <p className="muted">No active computers yet.</p>}
-            {role !== "owner" && null}
           </>
         )}</Loaded>
       </div>

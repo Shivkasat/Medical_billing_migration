@@ -14,7 +14,6 @@ const ConfigPage = lazy(() => import("./pages/ConfigPage"));
 const DashboardPage = lazy(() => import("./pages/DashboardPage"));
 const EmployeesPage = lazy(() => import("./pages/EmployeesPage"));
 const LedgerPage = lazy(() => import("./pages/LedgerPage"));
-const SalesPage = lazy(() => import("./pages/SalesPage"));
 const ProductsPage = lazy(() => import("./pages/ProductsPage"));
 const PurchasesPage = lazy(() => import("./pages/PurchasesPage"));
 const ReminderPage = lazy(() => import("./pages/RemindersPage"));
@@ -41,7 +40,6 @@ const PAGES: Record<string, ReactNode> = {
   "/inventory": <ProductsPage />,
   "/billing": <BillingPage />,
   "/print": <PrintPage />,
-  "/sales-history": <SalesPage />,
   "/history": <HistoryPage />,
   "/ledger": <LedgerPage />,
   "/purchases": <PurchasesPage />,
@@ -56,7 +54,7 @@ const PAGES: Record<string, ReactNode> = {
 };
 
 function screen(path: string): ReactNode {
-  return PAGES[path] ?? <Placeholder title="Page not found" step="" />;
+  return PAGES[path] ?? <Placeholder title="Page not found" />;
 }
 
 function guarded(path: string, perms: readonly string[]): ReactNode {
@@ -96,7 +94,7 @@ function AppRoutes() {
 
         {SuperAdminApp && <Route path="/superadmin/*" element={<SuperAdminApp />} />}
         {SalesApp && <Route path="/sales/*" element={<SalesApp />} />}
-        <Route path="*" element={<Placeholder title="Page not found" step="" />} />
+        <Route path="*" element={<Placeholder title="Page not found" />} />
       </Routes>
     </Suspense>
   );

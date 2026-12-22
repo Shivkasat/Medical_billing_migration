@@ -33,7 +33,6 @@ from sqlalchemy.orm import Session
 from app.models.sync import SyncInbox, SyncMerge, SyncOutbox
 from app.sync import capture, merge, snapshot
 
-STATES = ("unpaired", "paired", "registered", "role_decided", "snapshot", "pulling", "holding", "merge_pending", "merging", "live")
 WAITING = {"merge_pending"}                       # waits for a human, not a failure
 
 

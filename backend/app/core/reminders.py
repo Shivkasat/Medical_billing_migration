@@ -201,7 +201,6 @@ def customer_rows(t: TenantScope, rs: ReminderSettings, now: datetime, f: dict) 
         total, overdue = c.total, c.max_days_overdue
         if q and not any(q in hay for hay in (c.name.lower(), phone.lower(), (ct.email or "").lower() if ct else "")):
             continue
-            continue
         if f.get("min_balance") is not None and total < f["min_balance"]: continue
         if f.get("max_balance") is not None and total > f["max_balance"]: continue
         if f.get("min_overdue") is not None and overdue < f["min_overdue"]: continue
