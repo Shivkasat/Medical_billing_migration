@@ -45,7 +45,23 @@ foreach ($component in @('service','launcher','updater')) {
 $dist = $cleanDist
 $registryDirectory = Join-Path $work 'release/keys'
 New-Item -ItemType Directory -Path $registryDirectory -Force | Out-Null
-(Get-Content (Join-Path $SecretsDirectory 'update-public.json') -Raw | ConvertFrom-Json) | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $registryDirectory 'update_public_keys.json') -Encoding ASCII
+$signedRegistry = Join-Path $dist 'updater/update_public_keys.json'
+if (-not (Test-Path -LiteralPath $signedRegistry)) { $signedRegistry = Join-Path $SecretsDirectory 'update-public.json' }
+Copy-Item -LiteralPath $signedRegistry -Destination (Join-Path $registryDirectory 'update_public_keys.json')
+$env:MEDVERSE_UPDATE_PUBLIC_KEYS_FILE = $signedRegistry
+# Authenticated components must still match the exact tools/runtime going into
+# this installer. Do not re-sign a stale native build to conceal source drift.
+if (Test-Path -LiteralPath (Join-Path $dist 'service/.medverse-files.json')) {
+    Push-Location (Join-Path $repo 'backend')
+    try {
+        foreach ($component in @('service','launcher','updater')) {
+            $catalogArgs = @('-m','scripts.desktop_build','catalog','--verify','--dist',(Join-Path $dist $component),'--role',$component,'--version',$Version)
+            if ($component -eq 'service') { $catalogArgs += @('--pg-root',$postgres,'--winsw',$WinSw) }
+            & $python @catalogArgs
+            if ($LASTEXITCODE) { throw "Signed $component payload or packaging dependency changed; rebuild the candidate." }
+        }
+    } finally { Pop-Location }
+}
 
 $certificate = Get-Item "Cert:/CurrentUser/My/$PublisherThumbprint"
 $pfx = Join-Path $pilotDir ('code-signing-' + [guid]::NewGuid() + '.pfx')

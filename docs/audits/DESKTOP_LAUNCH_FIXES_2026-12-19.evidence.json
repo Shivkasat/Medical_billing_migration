@@ -10011,5 +10011,188 @@
       "data_reset": false,
       "desktop_and_start_menu_shortcuts": "Both point to installed native launcher with empty arguments; desktop shortcut launched."
     }
+  },
+  "backup_recovery_2026_12_21": {
+    "baseline": "ae63b34545560a58c214c7b62ad1fdbabc23b65d",
+    "candidate_version": "1.0.12",
+    "installed_version_unchanged": "1.0.11",
+    "public_download_unchanged": "1.0.8",
+    "source_provenance": "backend/build/backup-source-frozen-21b.json",
+    "affected_desktop_regression": {
+      "artifact": "backend/build/backup-final-21b.xml",
+      "passed": 258,
+      "skipped": 3,
+      "failures": 0,
+      "errors": 0,
+      "skip_reasons": [
+        "POSIX mode bits",
+        "uses os.kill with SIGTERM",
+        "POSIX permission bits"
+      ]
+    },
+    "owner_permissions_retired_contracts": {
+      "artifact": "backend/build/backup-focused-21h.log",
+      "passed": 88,
+      "skipped": 1
+    },
+    "atomic_publication_regression": {
+      "artifact": "backend/build/backup-state-21.log",
+      "passed": 2
+    },
+    "browser_acceptance": {
+      "artifact": "backend/build/backup-ui-21d/report.json",
+      "ok": true,
+      "pages": 16,
+      "checks": [
+        "owner login",
+        "recovery key file download",
+        "encrypted bundle",
+        "isolated restore drill",
+        "supervisor restore to selected point",
+        "old sessions invalidated",
+        "offline reads and boot"
+      ],
+      "javascript_errors": [],
+      "server_errors": [],
+      "scratch_stopped": true
+    },
+    "frontend_builds": {
+      "cloud": "backend/build/backup-frontend-cloud-21-final2.log",
+      "desktop": "backend/build/backup-frontend-desktop-21-final2.log",
+      "ok": true
+    },
+    "discarded_runs": [
+      {
+        "artifact": "backend/build/backup-full-21f.xml",
+        "reason": "Sources changed during the run; mixed-module errors invalidate this as final-source evidence."
+      },
+      {
+        "artifact": "backend/build/backup-final-21a.xml",
+        "reason": "256 passed, 3 skipped, one transient Windows state-file publication failure, corrected and rerun in backup-final-21b."
+      }
+    ],
+    "native_candidate": {
+      "status": "packaged and locally verified; not installed or published",
+      "root": "backend/build/pilot-1.0.12-20261221-212153",
+      "installer": "backend/build/pilot-1.0.12-20261221-212153/releases/v1.0.12/Medverse_Setup.exe",
+      "size_bytes": 95294816,
+      "sha256": "7b5c062052446583095492af054110e3496992b85316ab74ee047d886a291435",
+      "product_version": "1.0.12",
+      "publisher": "CN=Medverse Local Pilot",
+      "publisher_thumbprint": "41D7CE849DCAD02F547D9460FF622D3434141A03",
+      "authenticode_on_build_machine": "Valid",
+      "public_publisher_reputation": false,
+      "release_verify_exit": 0,
+      "packaging_artifact": "backend/build/package-1.0.12-21.log",
+      "update_channel": "beta",
+      "public_download_changed": false
+    },
+    "live_shop_data_restored_or_deleted": false,
+    "paid_service_enabled": false,
+    "manual_acceptance_remaining": [
+      "physical external drive under shipped service identity",
+      "clean replacement Windows PC recovery using only bundle and separately saved key",
+      "integration reconnection and business totals"
+    ],
+    "postgres_snapshot_and_sqlite_prejoin": {
+      "artifact": "backend/build/backup-concurrency-21.xml",
+      "passed": 53,
+      "skipped": 33,
+      "failures": 0,
+      "skip_reasons": {
+        "sync_postgres_cases_require_separate_SYNC_TEST_PG_BIN": 32,
+        "POSIX_signal_case_on_Windows": 1
+      },
+      "sync_postgres_followup": "backend/build/sync-backup-21.xml"
+    },
+    "sync_postgres_followup": {
+      "artifact": "backend/build/sync-backup-21.xml",
+      "passed": 32,
+      "deselected_sqlite_already_exercised": 32,
+      "failures": 0,
+      "errors": 0
+    },
+    "native_modes": {
+      "artifact": "backend/build/backup-compiled-modes-21/report.json",
+      "ok": true,
+      "executable_sha256": "2abef5d433d8776dbb1745a88075860d9638d08102235591f401e879569990e4",
+      "modes": [
+        {
+          "mode": "single",
+          "ok": true
+        },
+        {
+          "mode": "lan_server",
+          "ok": true
+        },
+        {
+          "mode": "sync",
+          "ok": true
+        }
+      ]
+    },
+    "native_windows_service": {
+      "artifact": "backend/build/native-service-1.0.12-21.json",
+      "ok": true,
+      "service_removed": true,
+      "service_sha256": "2ABEF5D433D8776DBB1745A88075860D9638D08102235591F401E879569990E4",
+      "checks": [
+        "registered unique virtual service account",
+        "frozen production service started under virtual account",
+        "scheduled catalog/content backup and encrypted external copy verified under virtual service identity",
+        "graceful stop completed",
+        "service reconfiguration accepts existing runtime logs",
+        "restart healthy with existing database",
+        "uninstall with data retained, reinstall and startup preserve existing key"
+      ],
+      "external_destination": "isolated folder with virtual-service ACL, not a physical USB drive"
+    },
+    "native_launcher": {
+      "artifact": "backend/build/backup-native-launcher-21/report.json",
+      "ok": true,
+      "cleanup_ok": true,
+      "native_webview": true,
+      "launcher_sha256": "d75dd74a57b867b5cc6cbb41d9d8385ae351ea02d3e68135f7a1ec4bd788483b",
+      "checks": [
+        {
+          "name": "native_webview_render",
+          "ok": true,
+          "url": "http://127.0.0.1:59297/"
+        },
+        {
+          "name": "repeat_launch_restores_minimized_window",
+          "ok": true
+        },
+        {
+          "name": "native_window_close",
+          "ok": true
+        },
+        {
+          "name": "reopen_after_close",
+          "ok": true
+        }
+      ]
+    },
+    "native_build": {
+      "artifact": "backend/build/build-1.0.12-21b.log",
+      "report": "backend/build/build-report.txt",
+      "components": [
+        "service",
+        "launcher",
+        "updater"
+      ],
+      "nuitka_results": "each exited 0",
+      "payload_release_checks": "zero failures for all three",
+      "compiled_smoke": "backend/build/smoke-report.txt",
+      "smoke_failed_steps": 0,
+      "version": "1.0.12",
+      "migration_head": "0034",
+      "logging_wrapper_note": "Outer redirected PowerShell session reported exit 1 after native stderr warnings; child build reached Done/exit 0. Component outputs and independent native checks verified; no rebuild inferred necessary."
+    },
+    "source_freeze": {
+      "files": 353,
+      "manifest_sha256": "3a704f7c6cd945b92d6e45d385c51e659dfa002f3621b459c6379dabdc85144e",
+      "unchanged_after_validation_and_packaging": true
+    }
   }
 }

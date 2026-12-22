@@ -43,8 +43,10 @@ def _pairing_file():
 
 
 def _backup_service(request: Request):
-    """The mandatory pre-join backup. SQLite databases use the sqlite3 backup API; PostgreSQL uses pg_dump from MEDVERSE_PG_BIN. With neither the join stops
-    at `role_decided` with `backup_failed` (nothing is published). Wiring the desktop BackupService (Windows) is a pending manual test (PROGRESS)."""
+    """Mandatory prejoin safety: the installed desktop reuses managed BackupService.
+    SQLite protocol/development fixtures retain their sqlite3 backup adapter.
+    Without a managed PostgreSQL service the join fails before publishing work.
+    """
     from app.config import settings
     from app.database import engine
     from app.sync import onboarding as OB
@@ -52,8 +54,22 @@ def _backup_service(request: Request):
     url = str(settings.database_url or "")
     if url.startswith("sqlite"):
         return OB.SqliteBackup(engine, folder)
-    pg = (os.environ.get("MEDVERSE_PG_BIN") or "").strip()
-    return OB.PgBackup(url, pg, folder) if pg else None
+    from app.desktop.backup_jobs import current
+    managed = current()
+    if managed is None:
+        return None  # No unmanaged second PostgreSQL backup engine on desktop.
+    class ManagedBackup:
+        def backup(self, label="prejoin"):
+            try:
+                info = managed.service.create_backup("prejoin")
+                return {"path": str(info.file), "sha256": info.sha256, "bytes": info.size_bytes,
+                        "counts": info.row_counts, "kind": "managed-postgresql"}
+            except Exception as exc:
+                log.exception("Managed prejoin backup failed")
+                raise OB.OnboardingError("Managed prejoin backup failed; join was not started.") from exc
+        def restore(self, info):
+            raise OB.OnboardingError("Use Settings > Backup & Recovery to preview and restore the prejoin backup with owner reauthentication.")
+    return ManagedBackup()
 
 
 def _onboarding(request: Request):
@@ -351,20 +367,23 @@ def install(app, *, settings, session_factory) -> None:
     @asynccontextmanager
     async def lifespan(a):
         agent = ensure()
-        background = not settings.testing and os.environ.get("MEDVERSE_SYNC_BACKGROUND", "1") != "0"
+        from app.desktop.backup_jobs import current
+        maintenance = current() is not None and current().maintenance
+        background = not maintenance and not settings.testing and os.environ.get("MEDVERSE_SYNC_BACKGROUND", "1") != "0"
         if background:
             a.state.sync_thread = agent.start()
         async with original(a) as state:
             try:
                 yield state
             finally:
-                if background:
+                thread = getattr(a.state, "sync_thread", None)
+                if thread is not None and thread.is_alive():
                     agent.stop.set()
-                    thread = a.state.sync_thread
                     await asyncio.to_thread(thread.join, 45)
                     if thread.is_alive():
                         # Bounded failure, never an infinite stop. The supervisor's
                         # PostgreSQL fast stop rolls back unfinished transactions.
                         raise RuntimeError("Sync worker did not stop within 45 seconds. See service.log before restarting.")
+                holder.pop("a", None)
 
     app.router.lifespan_context = lifespan

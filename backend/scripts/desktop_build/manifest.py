@@ -162,7 +162,7 @@ UPDATER_FORBIDDEN_STRINGS: tuple[str, ...] = (
 UPDATER_SOURCE_ONLY_FORBIDDEN_STRINGS: tuple[str, ...] = ("load_private_key",)
 
 ENTRY_SOURCES: dict[str, str] = {
-    "entry_service.py": "import sys\nfrom app.desktop.medverse_service import main\n\nif __name__ == \"__main__\":\n    sys.exit(main())\n",
-    "entry_launcher.py": "import sys\nfrom app.desktop.launcher import main\n\nif __name__ == \"__main__\":\n    sys.exit(main())\n",
-    "entry_updater.py": "import sys\nfrom medverse_updater.__main__ import main\n\nif __name__ == \"__main__\":\n    sys.exit(main())\n",
+    "entry_service.py": "import sys\nsys.dontwritebytecode = True\nfrom app.desktop.medverse_service import main\n\nif __name__ == \"__main__\":\n    sys.exit(main())\n",
+    "entry_launcher.py": "import sys\nsys.dontwritebytecode = True\nfrom app.desktop.launcher import main\n\nif __name__ == \"__main__\":\n    sys.exit(main())\n",
+    "entry_updater.py": "import sys\nsys.dontwritebytecode = True\nfrom medverse_updater.__main__ import main\n\nif __name__ == \"__main__\":\n    sys.exit(main())\n",
 }

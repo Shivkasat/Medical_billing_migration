@@ -203,9 +203,35 @@ def _production_registry() -> dict:
     return document
 
 
+def integrity_registry() -> dict:
+    import base64
+    try:
+        filename = os.environ['MEDVERSE_UPDATE_PUBLIC_KEYS_FILE']
+        document = json.loads(Path(filename).read_text(encoding='utf-8-sig'))
+        if (document.get('purpose') != 'update' or document.get('environment') != 'prod'
+                or set(document) - {'schema', 'purpose', 'environment', 'token_alg', 'token_typ', 'keys'}):
+            raise ValueError()
+        result = {}
+        for entry in document['keys']:
+            if set(entry) - {'kid', 'alg', 'status', 'public_key_b64'} or entry['alg'] != 'Ed25519':
+                raise ValueError()
+            if entry['status'] != 'active':
+                continue
+            kid, public = entry['kid'], entry['public_key_b64']
+            if not isinstance(kid, str) or not kid or kid in result or len(base64.b64decode(public, validate=True)) != 32:
+                raise ValueError()
+            result[kid] = public
+        if not result:
+            raise ValueError()
+        return result
+    except (OSError, ValueError, TypeError, KeyError) as exc:
+        raise StageError('Set MEDVERSE_UPDATE_PUBLIC_KEYS_FILE to a valid production UPDATE public-key registry (public material only).') from None
+
+
 def stage(backend_dir: Path, out_dir: Path, version: str = "0.0.0-spike", *, updater_src: Path | None = None, require_updater: bool = False, production: bool = False) -> dict:
     backend_dir, out_dir = Path(backend_dir), Path(out_dir)
     registry = _production_registry() if production else None
+    integrity_keys = integrity_registry() if production else None
     if out_dir.exists():
         shutil.rmtree(out_dir)
     out_dir.mkdir(parents=True)
@@ -231,6 +257,12 @@ def stage(backend_dir: Path, out_dir: Path, version: str = "0.0.0-spike", *, upd
         applied.append(f"{M.UPDATER_PACKAGE}/ copied from {'/'.join(M.UPDATER_SOURCE_REL)} ({sum(1 for _ in (out_dir / M.UPDATER_PACKAGE).rglob('*.py'))} files)")
     elif require_updater:
         raise StageError(f"the updater source {usrc} was not found (it is needed for the updater target)")
+    if production:
+        content = 'PRODUCTION = True\nVERSION = ' + repr(version) + '\nKEYS = ' + pprint.pformat(integrity_keys) + '\n'
+        for package in ('app/desktop', M.UPDATER_PACKAGE):
+            if (out_dir / package).is_dir():
+                (out_dir / package / 'embedded_integrity_keys.py').write_text(content, encoding='utf-8')
+        applied.append('embedded production release-integrity public keys and version')
     for module in M.EXCLUDED_MODULES:
         f = out_dir / _module_file(module)
         if not f.exists():
@@ -259,6 +291,20 @@ def stage(backend_dir: Path, out_dir: Path, version: str = "0.0.0-spike", *, upd
             n_doc += 1
     applied.append(f"docstrings removed from {n_doc} files")
 
+    obfuscation = {'functions': 0, 'identifiers': 0, 'mode': 'production-local-bindings'}
+    if production:
+        from .obfuscate import transform
+        roots = [out_dir / 'app', out_dir / M.UPDATER_PACKAGE]
+        for root in roots:
+            for file in sorted(root.rglob('*.py')) if root.is_dir() else []:
+                original = file.read_bytes()
+                transformed, counts = transform(original, module=file.relative_to(out_dir).as_posix(), release=version)
+                if transformed != original:
+                    file.write_bytes(transformed)
+                obfuscation['functions'] += counts['functions']
+                obfuscation['identifiers'] += counts['identifiers']
+        applied.append(f"release-only local identifier obfuscation: {obfuscation['functions']} helpers, {obfuscation['identifiers']} bindings; public contracts preserved")
+
     (out_dir / "app" / "_build_info.py").write_bytes(
         (f'VERSION = {version!r}\r\nBUILD_KIND = "desktop"\r\nPRODUCTION_LICENSING = {production!r}\r\n').encode("utf-8"))
     applied.append(f"app/_build_info.py written (VERSION={version})")
@@ -268,7 +314,7 @@ def stage(backend_dir: Path, out_dir: Path, version: str = "0.0.0-spike", *, upd
     files = {}
     for f in sorted(p for p in out_dir.rglob("*") if p.is_file()):
         files[str(f.relative_to(out_dir)).replace("\\", "/")] = hashlib.sha256(f.read_bytes()).hexdigest()
-    info = {"version": version, "nuitka": M.NUITKA_VERSION, "transforms": applied, "files": files}
+    info = {"version": version, "nuitka": M.NUITKA_VERSION, "transforms": applied, "files": files, "obfuscation": obfuscation if production else None}
     (out_dir / "stage_manifest.json").write_text(json.dumps(info, indent=1), encoding="utf-8")
     return info
 

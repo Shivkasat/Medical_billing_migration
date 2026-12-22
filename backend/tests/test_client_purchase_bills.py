@@ -231,13 +231,13 @@ def test_parse_payment_unit():
     assert parse_payment({"payment_mode": "Cash"}, 0).rows == []
 
 
-def test_backup_import_wipes_bills_of_this_shop_only(db, shop, make_tenant):
+def test_retired_backup_import_preserves_bills_of_both_shops(db, shop, make_tenant):
     c, oc, sup = shop
     _bill(oc, sup, "Split", payment_splits=[{"mode": "Cash", "amount": 100}])
     o, _ = make_tenant(shop_name="Other 2", username="pb_other2")
     osup = Supplier(client_id=o.id, agency_name="Theirs"); db.add(osup); db.flush()
     ob = PurchaseBill(client_id=o.id, supplier_id=osup.id, invoice_no="X", total=5, amount_paid=0, status="due"); db.add(ob); db.flush()
     db.add(PurchasePayment(client_id=o.id, bill_id=ob.id, amount=1)); db.commit()
-    assert oc.post("/api/backup/import", json={"products": [{"name": "x", "purchase_price": 1, "selling_price": 2, "stock_qty": 1}]}).status_code == 200
-    assert db.query(PurchaseBill).filter_by(client_id=c.id).count() == 0 and db.query(PurchasePayment).filter_by(client_id=c.id).count() == 0
+    assert oc.post("/api/backup/import", json={"products": [{"name": "x", "purchase_price": 1, "selling_price": 2, "stock_qty": 1}]}).status_code == 410
+    assert db.query(PurchaseBill).filter_by(client_id=c.id).count() == 1 and db.query(PurchasePayment).filter_by(client_id=c.id).count() == 1
     assert db.query(PurchaseBill).filter_by(client_id=o.id).count() == 1 and db.query(PurchasePayment).filter_by(client_id=o.id).count() == 1

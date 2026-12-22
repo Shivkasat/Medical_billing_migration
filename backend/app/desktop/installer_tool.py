@@ -296,6 +296,8 @@ def _parser() -> argparse.ArgumentParser:
     security.add_argument("--home", required=True)
     security.add_argument("--policy-only", action="store_true")
     security.add_argument("--service-account", default="NT SERVICE\\Medverse")
+    integrity = sub.add_parser('verify-release')
+    integrity.add_argument('--prune-assets', action='store_true')
     return p
 
 
@@ -305,7 +307,26 @@ def main(argv: list[str] | None = None) -> int:
     except SystemExit as exc:
         return 2 if exc.code else 0
     try:
-        if args.command == "secure-execution":
+        if args.command == 'verify-release':
+            from app.desktop import release_integrity as integrity
+            from app.desktop import windows_security
+            try:
+                if integrity.trust.PRODUCTION:
+                    root = integrity.running_executable().parent
+                    # Inno still owns writable uninstall metadata at ssPostInstall.
+                    # Inspect ACLs/links here; the signed component scan separately
+                    # verifies stable file contents. Runtime/updater locks stay strict.
+                    windows_security.check_tree(root.parent, deny_writers=False)
+                    role = 'service' if root.name == 'service' else 'launcher'
+                    from app.desktop.release_cleanup import prune_obsolete_assets
+                    removed = prune_obsolete_assets(root, role) if args.prune_assets else 0
+                    integrity.verify_component(root, role)
+                    print(json.dumps({'verified': True, 'obsolete_assets_removed': removed}))
+                else:
+                    print(json.dumps({'verified': False, 'development_only': True}))
+            except (OSError, RuntimeError) as exc:
+                raise Refused(str(exc)) from None
+        elif args.command == "secure-execution":
             from app.desktop.windows_security import prepare_execution_dirs, protect_policy_files, UnsafePath
             try:
                 quarantined = [] if args.policy_only else prepare_execution_dirs(args.home, service_account=args.service_account)

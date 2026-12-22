@@ -39,6 +39,9 @@
 #ifndef UpdateChannel
   #define UpdateChannel "stable"
 #endif
+#ifndef UpdateKeysFile
+  #define UpdateKeysFile RepoRoot + "\release\keys\update_public_keys.json"
+#endif
 
 [Setup]
 AppId={{6E1C3B0A-5B7D-4C58-9D2A-3F1D5C8A7E41}
@@ -76,17 +79,17 @@ Name: "{app}\tools"
 [Files]
 Source: "{#RepoRoot}\installer\service_setup.ps1"; DestName: "service_setup_upgrade.ps1"; Flags: dontcopy noencryption
 ; every install type: the launcher (the program the shop owner double-clicks) and the installer helper files
-Source: "{#LauncherDist}\*"; DestDir: "{app}\launcher"; Flags: recursesubdirs ignoreversion
+Source: "{#LauncherDist}\*"; DestDir: "{app}\launcher"; Flags: recursesubdirs createallsubdirs ignoreversion
 Source: "{#RepoRoot}\installer\service_setup.ps1"; DestDir: "{app}\tools"; Flags: ignoreversion
 Source: "{#RepoRoot}\installer\trust_lan_certificate.ps1"; DestDir: "{app}\tools"; Flags: ignoreversion
 Source: "{#RepoRoot}\backend\scripts\service\medverse-service-installed.xml.template"; DestDir: "{app}\tools"; Flags: ignoreversion
 ; S6c: the updater program and the PUBLIC update key. Installed for every type (a LAN client gets the files but no updater.json, no shortcut, no schedule: it is inert there).
 ; It is never started from this folder for an update: `apply` copies itself to <home>\updates\runner first, so this folder can be replaced by the next upgrade (D21 A).
-Source: "{#UpdaterDist}\*"; DestDir: "{app}\updater"; Flags: recursesubdirs ignoreversion
-Source: "{#RepoRoot}\release\keys\update_public_keys.json"; DestDir: "{app}\updater"; Flags: ignoreversion
+Source: "{#UpdaterDist}\*"; DestDir: "{app}\updater"; Flags: recursesubdirs createallsubdirs ignoreversion
+Source: "{#UpdateKeysFile}"; DestDir: "{app}\updater"; Flags: ignoreversion
 ; ONLY a PC that has a database (single / lan_server / sync). A LAN CLIENT gets none of these: no backend, no PostgreSQL.
-Source: "{#ServiceDist}\*"; DestDir: "{app}\service"; Flags: recursesubdirs ignoreversion; Check: HasBackend
-Source: "{#PgDist}\*"; DestDir: "{app}\pgsql"; Flags: recursesubdirs ignoreversion; Check: HasBackend
+Source: "{#ServiceDist}\*"; DestDir: "{app}\service"; Flags: recursesubdirs createallsubdirs ignoreversion; Check: HasBackend
+Source: "{#PgDist}\*"; DestDir: "{app}\pgsql"; Flags: recursesubdirs createallsubdirs ignoreversion; Check: HasBackend
 Source: "{#WinSwExe}"; DestDir: "{app}\winsw"; DestName: "WinSW-x64.exe"; Flags: ignoreversion; Check: HasBackend
 
 [Icons]
@@ -397,6 +400,13 @@ begin
   end;
 
   // 1) marker + env + folders (the authoritative validation of the answers happens here, in tested Python)
+  if IsClient then Tool := Dir + '\launcher\medverse_launcher.exe';
+  if (not RunHidden(Tool, 'tool verify-release --prune-assets', Code)) or (Code <> 0) then
+  begin
+    SuppressibleMsgBox('Release file verification failed. Shop data was preserved. See the setup log and use the official repair installer.', mbError, MB_OK, IDOK);
+    SetupFailureCode := 14;
+    Exit;
+  end;
   if IsClient then
   begin
     // a client has no service exe: the same helper runs from the launcher exe ("tool" subcommand)

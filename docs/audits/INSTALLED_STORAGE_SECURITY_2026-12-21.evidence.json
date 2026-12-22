@@ -1,0 +1,403 @@
+{
+  "date_ist": "2026-12-21",
+  "scope": "Installed Medverse storage, ACLs, service, update path, payload comparison and related host observations. Read-only; not a full application penetration test.",
+  "installed_version": "1.0.11",
+  "source_candidate_version": "1.0.12",
+  "no_application_or_host_security_settings_changed": true,
+  "secrets_or_database_contents_exported": false,
+  "roots": [
+    {
+      "path": "C:\\ProgramData\\Medverse",
+      "items": 5237,
+      "acl_errors": 0,
+      "unexpected_writers": 0,
+      "unexpected_owners": 0,
+      "private_readers": 0,
+      "reparse_points": 0
+    },
+    {
+      "path": "C:\\Program Files\\Medverse",
+      "items": 3415,
+      "acl_errors": 0,
+      "unexpected_writers": 0,
+      "unexpected_owners": 0,
+      "private_readers": 0,
+      "reparse_points": 0
+    }
+  ],
+  "normal_token": {
+    "paths": 15,
+    "handle_only_probes": 60,
+    "write_delete_change_acl_denied": 45,
+    "file_contents_read": false
+  },
+  "payload_reference_comparison": [
+    {
+      "component": "service",
+      "equal_files": 824,
+      "different_files": [],
+      "missing_installed": [],
+      "installed_extras": [
+        "frontend/assets/ActivationPage-B8QWk4_R.js",
+        "frontend/assets/AuditLogsPage-Cgx_Ak28.js",
+        "frontend/assets/BarcodeCameraScanner-DUg1HJbL.js",
+        "frontend/assets/BillingPage-QyG7rlwN.js",
+        "frontend/assets/BranchesPage-CMbX5qOS.js",
+        "frontend/assets/CategoriesPane-BKceozSk.js",
+        "frontend/assets/CategoryPicker-CEtX77Pn.js",
+        "frontend/assets/ConfigPage-Cs5KC8Hs.js",
+        "frontend/assets/ConfirmDeleteModal-DVtRwlC9.js",
+        "frontend/assets/ConnectScannerModal-CkOMZMKu.js",
+        "frontend/assets/ConnectionBanner-CzNUY4Jt.js",
+        "frontend/assets/CustomersPane-B_3zomE1.js",
+        "frontend/assets/DashboardPage-1aRl54Ym.js",
+        "frontend/assets/DoctorsPane-b0AKstCz.js",
+        "frontend/assets/EmployeesPage-BIP-Wv6x.js",
+        "frontend/assets/ExpensesPage-BqG7i-dV.js",
+        "frontend/assets/HistoryPage-CQpq30Da.js",
+        "frontend/assets/InvoiceModal-BQZoElo3.js",
+        "frontend/assets/InvoicePrintModal-Ck41UITZ.js",
+        "frontend/assets/InvoiceRenderer-4jXR4aRo.js",
+        "frontend/assets/InvoiceTemplatesPane-B5tXjKdZ.js",
+        "frontend/assets/LedgerPage-D6TVOQ6a.js",
+        "frontend/assets/LicenceBanner-B8RuVN3h.js",
+        "frontend/assets/LicencePage-LvEPhIvi.js",
+        "frontend/assets/ManufacturersPane-Cx5zMWW5.js",
+        "frontend/assets/MedicinesPane-CJr5F0Wd.js",
+        "frontend/assets/MobileScannerPage-CZWyB0BY.js",
+        "frontend/assets/PaymentModal-CYO3pwTJ.js",
+        "frontend/assets/PrintPage-BW2qslh_.js",
+        "frontend/assets/ProductAutocomplete-Ca060VDg.js",
+        "frontend/assets/ProductsPage-BgcalpuZ.js",
+        "frontend/assets/PurchaseBillForm-RSpp90Nx.js",
+        "frontend/assets/PurchasePaymentModal-a_AjNxti.js",
+        "frontend/assets/PurchasesPage-Co8RA6pZ.js",
+        "frontend/assets/RemindersPage-CqCuuvDO.js",
+        "frontend/assets/ReportControls-CroKSZCy.js",
+        "frontend/assets/ReportsPage-DwjTtVTW.js",
+        "frontend/assets/SalesPage-BLgOGgKV.js",
+        "frontend/assets/StatusPage-B9Har-u7.js",
+        "frontend/assets/StockistsPane-NzsxLI9R.js",
+        "frontend/assets/SyncPage-DJWvOud0.js",
+        "frontend/assets/TypeAhead-D83-KLP_.js",
+        "frontend/assets/UpdateBanner-CJybt0vQ.js",
+        "frontend/assets/UpdatePage-D0balW-F.js",
+        "frontend/assets/WhatsAppPane-D-6yAZDF.js",
+        "frontend/assets/hooks-BWr1BeHf.js",
+        "frontend/assets/index-rEjPMZVn.js",
+        "frontend/assets/queries-D2avEzBn.js",
+        "frontend/assets/useMutation-Cx94zwtR.js"
+      ],
+      "reference": "local build, not independent vendor attestation"
+    },
+    {
+      "component": "launcher",
+      "equal_files": 648,
+      "different_files": [],
+      "missing_installed": [],
+      "installed_extras": [],
+      "reference": "local build, not independent vendor attestation"
+    },
+    {
+      "component": "updater",
+      "equal_files": 22,
+      "different_files": [],
+      "missing_installed": [],
+      "installed_extras": [
+        "update_public_keys.json"
+      ],
+      "reference": "local build, not independent vendor attestation"
+    }
+  ],
+  "validator_reproduction": [
+    {
+      "path": "C:\\Program Files\\Medverse",
+      "outcome": "rejected",
+      "error": "Execution files are writable by an untrusted account; rerun the full installer.",
+      "trustedinstaller_write_present": true
+    },
+    {
+      "path": "C:\\Program Files\\Medverse\\updater\\update_public_keys.json",
+      "outcome": "accepted",
+      "error": null,
+      "trustedinstaller_write_present": false
+    }
+  ],
+  "service": {
+    "Name": "Medverse",
+    "State": "Running",
+    "StartMode": "Auto",
+    "StartName": "NT SERVICE\\Medverse",
+    "PathName": "\"C:\\ProgramData\\Medverse\\service\\Medverse.exe\"",
+    "ProcessId": 28232
+  },
+  "service_security": {
+    "sid_type": "[SC] QueryServiceConfig2 SUCCESS\r\n\r\nSERVICE_NAME: Medverse\r\nSERVICE_SID_TYPE:  NONE",
+    "required_privileges": "[SC] QueryServiceConfig2 SUCCESS\r\n\r\nSERVICE_NAME: Medverse\r\n        PRIVILEGES       :",
+    "sddl": "D:(A;;CCLCSWRPWPDTLOCRRC;;;SY)(A;;CCDCLCSWRPWPDTLOCRSDRCWDWO;;;BA)(A;;CCLCSWLOCRRC;;;IU)(A;;CCLCSWLOCRRC;;;SU)S:(AU;FA;CCDCLCSWRPWPDTLOCRSDRCWDWO;;;WD)"
+  },
+  "related_firewall_rules": [
+    {
+      "id": "TCP Query User{A3D3498B-083F-412D-BA98-FE065D11B956}C:\\billing software mediverese\\medical_billing_migration\\backend\\build\\dist-cloud-1.0.10\\service\\medverse_service.exe",
+      "display_name": "Medverse service",
+      "enabled": "True",
+      "profile": "Private",
+      "program": "C:\\billing software mediverese\\medical_billing_migration\\backend\\build\\dist-cloud-1.0.10\\service\\medverse_service.exe"
+    },
+    {
+      "id": "UDP Query User{0F390891-4E2C-4682-A6E5-F17E3848A6A7}C:\\billing software mediverese\\medical_billing_migration\\backend\\build\\dist-cloud-1.0.10\\service\\medverse_service.exe",
+      "display_name": "Medverse service",
+      "enabled": "True",
+      "profile": "Private",
+      "program": "C:\\billing software mediverese\\medical_billing_migration\\backend\\build\\dist-cloud-1.0.10\\service\\medverse_service.exe"
+    },
+    {
+      "id": "TCP Query User{637E66DB-49B6-4AD0-8ACD-EA5B889B00CB}C:\\billing software mediverese\\medical_billing_migration\\backend\\build\\dist-cloud-1.0.11\\service\\medverse_service.exe",
+      "display_name": "Medverse service",
+      "enabled": "True",
+      "profile": "Private",
+      "program": "C:\\billing software mediverese\\medical_billing_migration\\backend\\build\\dist-cloud-1.0.11\\service\\medverse_service.exe"
+    },
+    {
+      "id": "UDP Query User{CBDC527B-504D-4C3C-B900-1CBFBB684689}C:\\billing software mediverese\\medical_billing_migration\\backend\\build\\dist-cloud-1.0.11\\service\\medverse_service.exe",
+      "display_name": "Medverse service",
+      "enabled": "True",
+      "profile": "Private",
+      "program": "C:\\billing software mediverese\\medical_billing_migration\\backend\\build\\dist-cloud-1.0.11\\service\\medverse_service.exe"
+    },
+    {
+      "id": "TCP Query User{6C67A17D-B088-4CCA-A643-8CFF60E9525E}C:\\billing software mediverese\\medical_billing_migration\\backend\\build\\backup-native-21\\service\\medverse_service.exe",
+      "display_name": "Medverse service",
+      "enabled": "True",
+      "profile": "Public",
+      "program": "C:\\billing software mediverese\\medical_billing_migration\\backend\\build\\backup-native-21\\service\\medverse_service.exe"
+    },
+    {
+      "id": "UDP Query User{BAB2ADCC-42A0-48E0-B80F-93F2CB8E7D6F}C:\\billing software mediverese\\medical_billing_migration\\backend\\build\\backup-native-21\\service\\medverse_service.exe",
+      "display_name": "Medverse service",
+      "enabled": "True",
+      "profile": "Public",
+      "program": "C:\\billing software mediverese\\medical_billing_migration\\backend\\build\\backup-native-21\\service\\medverse_service.exe"
+    }
+  ],
+  "related_postgres_listeners": [
+    {
+      "LocalAddress": "::",
+      "LocalPort": 5432,
+      "OwningProcess": 7060
+    },
+    {
+      "LocalAddress": "127.0.0.1",
+      "LocalPort": 54329,
+      "OwningProcess": 39928
+    },
+    {
+      "LocalAddress": "0.0.0.0",
+      "LocalPort": 5432,
+      "OwningProcess": 7060
+    }
+  ],
+  "separate_postgres_5432_service": "postgresql-x64-16, NetworkService, Program Files/PostgreSQL/16; not Medverse managed PostgreSQL",
+  "host_posture": {
+    "defender": {
+      "AntivirusEnabled": true,
+      "RealTimeProtectionEnabled": true,
+      "IsTamperProtected": true
+    },
+    "disk_encryption": {
+      "VolumeStatus": 1,
+      "ProtectionStatus": 1,
+      "EncryptionMethod": 6
+    }
+  },
+  "raw_artifacts": [
+    "backend/build/installed-storage-audit-20261221.json",
+    "backend/build/installed-storage-normal-token-20261221.json",
+    "backend/build/installed-storage-validator-20261221.json",
+    "backend/build/installed-storage-binary-comparison-20261221.json",
+    "backend/build/installed-storage-payload-comparison-20261221.json",
+    "backend/build/installed-storage-firewall-identities-20261221.json",
+    "backend/build/installed-storage-postgres-listeners-20261221.json"
+  ],
+  "limitations": [
+    "Local build reference is not independent vendor attestation.",
+    "No malware/rootkit or arbitrary administrator-resistance claim.",
+    "No actual updater, installer, restore or tamper attempt was executed against live installation.",
+    "Current filtered interactive token was tested; a clean separate standard-user Windows acceptance remains before customer release.",
+    "5432 remote reachability and authentication were not tested.",
+    "Live filesystem metadata scan is not an atomic database snapshot."
+  ],
+  "application_frontend_source_unchanged_during_audit": true,
+  "shared_security_modules_identical": true,
+  "implementation_status": "Source hardening in progress as of 2026-12-22; original installed audit remains historical. No new security installer installed or published.",
+  "priority_items": [
+    "S01 TrustedInstaller validator false positive",
+    "S02 startup ACL preflight and drift reporting",
+    "S03 authenticated file inventory",
+    "S04 per-file rollback snapshot verification",
+    "S05 exact stale QA firewall rule review/cleanup",
+    "H01 separate PostgreSQL 5432 exposure review",
+    "S06 stale frontend asset cleanup",
+    "S07 reviewed rollback storage/status"
+  ],
+  "implementation_checkpoint": {
+    "date_ist": "2026-12-22",
+    "source_implemented": [
+      "Exact TrustedInstaller SID in mirrored ACL validators",
+      "Production frozen startup ACL preflight",
+      "Per-file rollback snapshot and restore verification",
+      "Preserve legacy/damaged/locked recovery sets during cleanup",
+      "Bounded atomic inventory replace retries",
+      "Healthy update remains successful if housekeeping is locked",
+      "Conservative release-stage local-binding obfuscation",
+      "Vendor-signed component catalogues with embedded production public trust keys",
+      "Catalogue verification in frozen service, launcher and updater",
+      "Exact signed public registry preserved during packaging",
+      "Packaging verifies runtime/tools against signed catalogue",
+      "Verified obsolete hashed frontend and migration bytecode cleanup",
+      "Read-only recovery-storage support inventory"
+    ],
+    "tests": [
+      {
+        "report": "backend/build/security-22-cleanup-c.xml",
+        "passed": 67
+      },
+      {
+        "report": "backend/build/security-22-stage.xml",
+        "passed": 11,
+        "warnings": 1
+      },
+      {
+        "report": "backend/build/security-22-regression.xml",
+        "passed": 244,
+        "skipped": 6,
+        "warnings": 1
+      },
+      {
+        "report": "backend/build/hardening-release-22d.xml",
+        "passed": 162,
+        "skipped": 4,
+        "warnings": 1
+      },
+      {
+        "report": "backend/build/licensing-hardening-22.xml",
+        "passed": 128,
+        "warnings": 1
+      },
+      {
+        "report": "backend/build/updater-all-22.xml",
+        "passed": 154,
+        "skipped": 2
+      },
+      {
+        "command": "npm.cmd test (license-worker)",
+        "passed": 8
+      },
+      {
+        "command": "npm.cmd run build:desktop (frontend)",
+        "passed": true
+      }
+    ],
+    "powershell_qa_syntax_checked": true,
+    "native_security_candidate_tested": false,
+    "security_installer_built_or_published": false,
+    "signed_release_catalog_implemented": true,
+    "host_firewall_changed": true,
+    "shop_data_changed": false,
+    "remaining": [
+      "Native signed-catalogue candidate acceptance in progress",
+      "Clean replacement Windows install/upgrade/rollback acceptance",
+      "Pilot Windows publisher remains untrusted by default; no public reputation claim"
+    ],
+    "host_firewall_change": {
+      "operation": "disabled exact six obsolete QA rules",
+      "evidence": "backend/build/qa-firewall-cleanup-22.json",
+      "installed_LAN_rules_unchanged": true,
+      "unrelated_PostgreSQL_unchanged": true
+    },
+    "candidate_version": "1.0.13",
+    "native_build_in_progress": true,
+    "live_license_health": {
+      "evidence": "backend/build/cloud-license-health-22.json",
+      "status": "ok",
+      "customer_or_admin_mutation": false
+    }
+  },
+  "verification_checkpoint_2026_12_23": {
+    "candidate_version": "1.0.13",
+    "dist": "backend/build/dist-secure-1.0.13-r5",
+    "native_build_complete": true,
+    "native_acceptance": [
+      {
+        "report": "backend/build/native-security-gui-23-r5.json",
+        "ok": true
+      },
+      {
+        "report": "backend/build/native-security-lan_server-23-r5.json",
+        "ok": true
+      },
+      {
+        "report": "backend/build/native-security-sync-23-r5.json",
+        "ok": true
+      }
+    ],
+    "backend_tests": {
+      "report": "backend/build/final-hardening-23-r5.xml",
+      "passed": 373,
+      "skipped": 6
+    },
+    "updater_tests": {
+      "report": "backend/build/updater-final-22-r4.xml",
+      "passed": 154,
+      "skipped": 2
+    },
+    "installer_layout_fix": "createallsubdirs preserves authenticated PostgreSQL empty directories",
+    "old_install_layout_review": "backend/build/installed-upgrade-layout-review-23.json",
+    "shop_data_changed": false,
+    "public_release_published": false,
+    "remaining_external_gates": [
+      "Clean replacement Windows and physical removable-drive recovery acceptance",
+      "Publicly trusted publisher; current certificate is local pilot only"
+    ],
+    "installer_roundtrip": {
+      "report": "backend/build/installer-roundtrip-23-r5b/roundtrip-report.json",
+      "ok": true,
+      "fresh_install": true,
+      "retained_data_upgrade": true,
+      "retained_data_uninstall_reinstall": true,
+      "service_removed": true,
+      "all_installer_exit_codes": 0,
+      "isolation": "Unique QA AppId, service, ports and roots; same signed native payloads, QA-labelled outer installer"
+    },
+    "packaged_setup": {
+      "path": "C:\\Billing Software Mediverese\\Medical_billing_migration\\backend\\build\\pilot-1.0.13-20261223-005224\\releases\\v1.0.13\\Medverse_Setup.exe",
+      "size": 95503808,
+      "sha256": "4A2A60CA84D8A075323ADC183777579F279E493249CDD964D9F328E83D7C02F3",
+      "signature_status": "Valid",
+      "publisher": "CN=Medverse Local Pilot",
+      "thumbprint": "41D7CE849DCAD02F547D9460FF622D3434141A03",
+      "published": false,
+      "channel": "beta",
+      "production_licensing_manifest": false
+    },
+    "packaging_and_release_verify_exit_code": 0,
+    "public_publisher_trust_note": "Authenticode Valid on this build PC does not establish default trust on new customer PCs.",
+    "inno_licensing_review": {
+      "date_ist": "2026-12-23",
+      "mandatory_paid_license_blocker": false,
+      "prior_banner_interpretation_corrected": true,
+      "vendor_faq": "https://jrsoftware.org/inno-setup/purchase",
+      "vendor_faq_question": "Are commercial users required to purchase a license?",
+      "vendor_faq_answer_excerpt": "It is not strictly required.",
+      "installed_license_path": "C:\\Program Files\\Inno Setup 7\\LICENSE.TXT",
+      "installed_license_sha256": "2e5346868c2a18434489824e11d65c3031620f792fefc415d05f19cd441abf5c",
+      "installed_license_permits_commercial_applications": true,
+      "compiler_authenticode_status": "Valid",
+      "compiler_publisher": "Pyrsys B.V.",
+      "license_or_compiler_modified": false,
+      "purchase_made": false,
+      "setup_rebuild_required_for_this_correction": false,
+      "conditions": "Preserve applicable copyright/web notices; do not misrepresent origin; mark modified versions."
+    }
+  }
+}

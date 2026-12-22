@@ -7,6 +7,8 @@ and a cloud sync server with a device sync agent (events, inventory ledger, merg
 Steps are named S0 to S7 (done in the sandbox); the next step is chosen in [plan/PLAN.md](plan/PLAN.md). Current state: [status/PROGRESS.md](status/PROGRESS.md).
 
 ## Reading order
+For desktop backups and replacement-PC recovery, use [BACKUP_RECOVERY.md](BACKUP_RECOVERY.md).
+
 1. [status/PROGRESS.md](status/PROGRESS.md): where we are (one screen).
 2. [plan/ARCHITECTURE.md](plan/ARCHITECTURE.md), then [decisions/DECISIONS.md](decisions/DECISIONS.md) (index at the top).
 3. [plan/DATA_CATEGORIES.md](plan/DATA_CATEGORIES.md) (what syncs and what does not), [sync/SYNC_EVENTS.md](sync/SYNC_EVENTS.md), [risks/SYNC_RISKS.md](risks/SYNC_RISKS.md).

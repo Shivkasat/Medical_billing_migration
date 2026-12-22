@@ -70,7 +70,7 @@ def seed_offline(monkeypatch, fn):
 def backup_for(d: Desk, tmp_path, pgx):
     if pgx is None:
         return OB.SqliteBackup(d.engine, tmp_path / f"bk-{d.name}")
-    return OB.PgBackup(pgx.url(d.db_name), sync_pg_harness.pg_bin(), tmp_path / f"bk-{d.name}")
+    return sync_pg_harness.PgBackup(pgx.url(d.db_name), sync_pg_harness.pg_bin(), tmp_path / f"bk-{d.name}")
 
 
 def onboard(d: Desk, tmp_path, pgx, code=True, hook=None) -> OB.Onboarding:

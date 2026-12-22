@@ -4,7 +4,11 @@ Multi-tenant SaaS billing for medical stores (FastAPI backend + React frontend),
 
 **Current desktop launch and migration reference:** [Cloudflare desktop pilot runbook](docs/local-first/runbooks/CLOUDFLARE_DESKTOP_PILOT.md). Start here for the live website, licence service, Windows 1.0.8, build/publish commands, backups and moving to another host. This is an internal operator guide, not customer-facing website content.
 
-**Current release checks:** [13-14 December validation record](docs/local-first/testing/RELEASE_VALIDATION_2026-12-13.md) covers the 1.0.9 candidate, reproducible tests, fixes, evidence and remaining release gates. The public pilot remains 1.0.8 until those gates are cleared.
+**Current desktop checks:** [Desktop re-audit and dated follow-ups](docs/audits/DESKTOP_LAUNCH_REAUDIT_2026-12-19.md). Public distribution and locally tested candidates are recorded separately.
+
+**Backup and recovery:** [Owner workflow, coverage, recovery commands and acceptance checks](docs/local-first/BACKUP_RECOVERY.md). This replaces the retired incomplete JSON import/export workflow.
+
+**Installed-file security:** [Installed audit, hardening checklist and 22 December implementation status](docs/audits/INSTALLED_STORAGE_SECURITY_2026-12-21.md). Source includes startup ACL checks, signed release-file verification, safe upgrade asset cleanup, verified rollback and release-stage obfuscation. The 1.0.13 candidate still requires its recorded native/clean-machine release acceptance; the installed shop has not been replaced by this work.
 
 | Folder | What |
 |---|---|

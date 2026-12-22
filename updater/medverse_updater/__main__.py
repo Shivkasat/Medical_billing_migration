@@ -61,6 +61,8 @@ def _number(doc: dict, key: str, default: float, bounds: tuple[float, float]) ->
 
 
 def build(home: Path, channel_override: str | None = None):
+    from .release_integrity import check_running
+    check_running('updater')
     with trusted_file(home / "config" / "updater.json"):
         cfgd = json.loads((home / "config" / "updater.json").read_text(encoding="utf-8"))
     app_dir = Path(cfgd["app_dir"])

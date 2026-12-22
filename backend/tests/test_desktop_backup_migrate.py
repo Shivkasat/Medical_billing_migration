@@ -27,6 +27,8 @@ T0 = datetime(2026, 11, 1, 10, 0, tzinfo=timezone.utc)
 
 
 def _svc(tmp_path, **mgr_attrs):
+    mgr_attrs.setdefault("exe", lambda name: name)
+    mgr_attrs.setdefault("_run", lambda *a, **kw: SimpleNamespace(returncode=0, stdout="", stderr=""))
     mgr = SimpleNamespace(s=SimpleNamespace(app_db="medverse", paths=SimpleNamespace(data=tmp_path, backups=tmp_path / "b")), **mgr_attrs)
     return BackupService(mgr, tmp_path / "b")
 
@@ -110,6 +112,7 @@ def test_retention_never_deletes_the_newest_backup_overall(tmp_path):
 def test_backup_if_due_skips_a_young_backup_and_makes_one_when_old(tmp_path, monkeypatch):
     svc = _svc(tmp_path)
     _fake_backup(svc, T0, "pre-migrate")
+    monkeypatch.setattr(svc, "verify_backup", lambda path: [])
     made = []
     monkeypatch.setattr(svc, "create_backup", lambda reason, now=None: made.append((reason, now)) or SimpleNamespace(path="x"))
     monkeypatch.setattr(svc, "apply_retention", lambda *a, **k: [])
@@ -174,6 +177,7 @@ class Rec:
 
 
 def _restore_svc(tmp_path, rec, monkeypatch, *, restore_ok=True):
+    rec.s.paths.data = tmp_path
     svc = BackupService(rec, tmp_path / "b")
     monkeypatch.setattr(svc, "verify_backup", lambda d: [])
     monkeypatch.setattr(svc, "create_backup", lambda reason, now=None: rec.events.append(("backup", reason)) or SimpleNamespace(path="safety.dump"))
@@ -192,8 +196,10 @@ def test_restore_to_live_takes_a_safety_backup_first_then_restores_then_swaps(tm
     rec = Rec()
     res = _restore_svc(tmp_path, rec, monkeypatch).restore_to_live(Path("x.dump"), now=T0)
     assert [e[0] for e in rec.events] == ["backup", "restore", "swap"] and rec.events[0] == ("backup", "pre-restore")
-    assert rec.events[2] == ("swap", "medverse_restore_20261101_100000", "medverse_before_restore_20261101_100000")
-    assert res.database == "medverse" and res.previous_database == "medverse_before_restore_20261101_100000" and res.safety_backup == "safety.dump"
+    assert rec.events[2][0] == "swap"
+    assert rec.events[2][1].startswith("medverse_restore_20261101_100000_")
+    assert rec.events[2][2].startswith("medverse_before_restore_20261101_100000_")
+    assert res.database == "medverse" and res.previous_database == rec.events[2][2] and res.safety_backup == "safety.dump"
 
 
 def test_a_failed_restore_leaves_the_live_database_untouched(tmp_path, monkeypatch):
@@ -218,7 +224,7 @@ def test_a_failed_swap_drops_the_restored_copy(tmp_path, monkeypatch):
     rec.swap_databases = lambda *a: (_ for _ in ()).throw(PgError("rename failed"))
     with pytest.raises(PgError):
         svc.restore_to_live(Path("x.dump"), now=T0)
-    assert rec.events[-1] == ("drop", "medverse_restore_20261101_100000")
+    assert rec.events[-1] == ("drop", next(e[1] for e in rec.events if e[0] == "restore"))
 
 
 def test_restore_to_live_refuses_a_damaged_backup_before_doing_anything(tmp_path, monkeypatch):
@@ -232,6 +238,7 @@ def test_restore_to_live_refuses_a_damaged_backup_before_doing_anything(tmp_path
 
 def test_restore_into_a_new_database_refuses_the_live_name(tmp_path, monkeypatch):
     rec = Rec()
+    rec.s.paths.data = tmp_path
     svc = BackupService(rec, tmp_path / "b")
     monkeypatch.setattr(svc, "verify_backup", lambda d: [])
     with pytest.raises(BackupError, match="never writes into the live database"):

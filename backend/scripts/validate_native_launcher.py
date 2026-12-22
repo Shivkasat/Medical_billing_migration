@@ -7,6 +7,8 @@ import ctypes
 from ctypes import wintypes as W
 import json
 import hashlib
+import os
+from types import SimpleNamespace
 from pathlib import Path
 import subprocess
 import time
@@ -74,7 +76,15 @@ def run(options):
     if work.exists():
         raise RuntimeError("Use a fresh QA directory")
     work.mkdir(parents=True)
-    install = FrozenInstall(work / "home", str(options.pg_bin.resolve()), options.service.resolve())
+    external = bool(getattr(options, 'server_url', None))
+    if external:
+        if not options.home:
+            raise RuntimeError('Protected external service testing requires --home.')
+        install = SimpleNamespace(base_url=options.server_url,
+                                  env={**os.environ, 'MEDVERSE_HOME': str(options.home.resolve())},
+                                  start=lambda: None, graceful_stop=lambda: None, cleanup=lambda: None)
+    else:
+        install = FrozenInstall(work / "home", str(options.pg_bin.resolve()), options.service.resolve())
     install.env.update(DEPLOY_MODE="single", LOCALAPPDATA=str(work / "user-profile"))
     debug_port = free_port()
     install.env["WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS"] = f"--remote-debugging-port={debug_port} --no-first-run"
@@ -186,7 +196,8 @@ def run(options):
                     process.kill()
                     process.wait(10)
         install.cleanup()
-        report["cleanup_ok"] = not install.manager().status().running
+        report["cleanup_ok"] = all(process is None or process.poll() is not None for process in (duplicate, launcher)) if external else not install.manager().status().running
+        report['external_service_untouched'] = external
         if not report["cleanup_ok"]:
             report["ok"] = False
         (work / "report.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
@@ -198,4 +209,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     for option in ("service", "launcher", "pg-bin", "work"):
         parser.add_argument("--" + option, required=True, type=Path)
+    parser.add_argument('--server-url', help='Use an already running isolated protected QA service; never starts/stops it')
+    parser.add_argument('--home', type=Path, help='Protected QA ProgramData directory, for external service mode')
     run(parser.parse_args())

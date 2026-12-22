@@ -138,3 +138,42 @@ class ScratchPg:
         self.started = False
         say("stopped")
         return not (self.dir / "postmaster.pid").exists() or self.pid() is None
+
+
+# Isolated protocol/crash tests use their own non-managed scratch clusters.
+# The installed product uses desktop.BackupService instead of this test adapter.
+from datetime import datetime, timezone
+from app.sync.onboarding import OnboardingError, _sha
+
+class PgBackup:
+    """pg_dump -Fc / pg_restore --clean --if-exists. `url` is a postgresql:// URL (never logged). The desktop product passes the app's own BackupService instead (backup_fn)."""
+
+    def __init__(self, url: str, pg_bin: str, folder: Path):
+        import re
+        self.url, self.bin, self.folder = re.sub(r"^postgresql\+\w+://", "postgresql://", str(url)), pg_bin, Path(folder)      # libpq wants the plain scheme
+
+    def _connection(self):
+        from sqlalchemy.engine import make_url
+        url = make_url(self.url)
+        env = dict(os.environ, PGPASSWORD=url.password or "")
+        return ["--dbname", url.set(password=None).render_as_string(hide_password=False)], env
+
+    def backup(self, label: str = "prejoin") -> dict:
+        self.folder.mkdir(parents=True, exist_ok=True)
+        dest = self.folder / f"{label}-{datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S%f')}.dump"
+        args, env = self._connection()
+        r = subprocess.run([os.path.join(self.bin, "pg_dump"), "-Fc", "-f", str(dest), *args], env=env, capture_output=True, text=True, timeout=3600)
+        if r.returncode != 0:
+            raise OnboardingError("pg_dump failed: " + r.stderr.strip()[-300:])
+        lst = subprocess.run([os.path.join(self.bin, "pg_restore"), "-l", str(dest)], capture_output=True, text=True, timeout=600)
+        if lst.returncode != 0 or "TABLE DATA" not in lst.stdout:
+            raise OnboardingError("The backup could not be listed back (pg_restore -l failed).")
+        return {"path": str(dest), "sha256": _sha(dest), "bytes": dest.stat().st_size, "kind": "pg"}
+
+    def restore(self, info: dict) -> None:
+        if _sha(Path(info["path"])) != info["sha256"]:
+            raise OnboardingError("The backup file changed since it was taken; refusing to restore it.")
+        args, env = self._connection()
+        r = subprocess.run([os.path.join(self.bin, "pg_restore"), "--clean", "--if-exists", "--no-owner", *args, info["path"]], env=env, capture_output=True, text=True, timeout=3600)
+        if r.returncode not in (0, 1):                 # 1 = warnings only (e.g. a missing object to drop)
+            raise OnboardingError("pg_restore failed: " + r.stderr.strip()[-300:])

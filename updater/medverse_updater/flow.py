@@ -13,11 +13,12 @@ import re
 import shutil
 import time
 import tempfile
+import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
 
-from . import net, state, disk_budget
+from . import net, state, disk_budget, payload_inventory
 from . import verify as V
 from .authenticode import AuthenticodeError
 
@@ -174,7 +175,11 @@ class Updater:
             self._rollback(res, inst, backup, snap, reason=str(exc)[:200])
             return
         res.update(state="success", message=f"Updated {inst['version']} -> {payload['version']}.")
-        self._cleanup(snap)
+        try:
+            self._cleanup(snap)
+        except OSError:
+            # Housekeeping is not an installation failure after health passed.
+            self.log.event("cleanup_deferred", reason="Recovery/download files remain; review on the next maintenance run.")
 
     # ── download ────────────────────────────────────────────────
     def _download_and_verify(self, payload: dict) -> Path:
@@ -249,16 +254,18 @@ class Updater:
         except Exception as exc:
             self.p.service.start()
             raise UpdateAbort("failed_no_change", "backup_failed", f"The safety backup failed ({str(exc)[:150]}). Nothing was changed.") from None
-        snap = self.cfg.updates / "previous_app" / inst["version"]
+        # A new recovery set never overwrites the last known-good one mid-copy.
+        snap = self.cfg.updates / "previous_app" / (inst["version"] + '-' + uuid.uuid4().hex)
+        inventory_file = snap.with_name(snap.name + '.inventory.json')
         try:
-            if snap.exists():
-                shutil.rmtree(snap)
+            expected = payload_inventory.inventory(app)
             shutil.copytree(app, snap, symlinks=True)
-            if _tree_size(snap) != size:
-                raise OSError("copy size differs")
+            payload_inventory.verify(snap, expected)
+            payload_inventory.save(inventory_file, expected)
             self._previous_install_marker = (self.cfg.home / "config" / "install.json").read_bytes()
-        except OSError as exc:
+        except (OSError, payload_inventory.InventoryError) as exc:
             shutil.rmtree(snap, ignore_errors=True)
+            inventory_file.unlink(missing_ok=True)
             self.p.service.start()
             raise UpdateAbort("failed_no_change", "snapshot_failed", f"Could not keep a copy of the old program ({exc}). Nothing was changed.") from None
         self.log.event("rollback_ready", backup=backup, snapshot=str(snap))
@@ -291,6 +298,8 @@ class Updater:
         app = self.cfg.app_dir
         try:
             self.p.service.stop()
+            expected = payload_inventory.load(snap.with_name(snap.name + '.inventory.json'))
+            payload_inventory.verify(snap, expected)
             close_launcher = getattr(self.p.service, "close_launcher", None)
             if close_launcher is not None:
                 close_launcher(app)
@@ -300,6 +309,7 @@ class Updater:
             if app.exists():
                 app.rename(failed)
             shutil.copytree(snap, app, symlinks=True)
+            payload_inventory.verify(app, expected)
             # The service is stopped, so nobody writes while the safety backup goes back. Restoring is always done: after a failed upgrade the database may be
             # half migrated, and nothing was written by the shop since the backup (the installer stopped the service for the upgrade).
             self.p.backup.restore(backup)
@@ -323,7 +333,17 @@ class Updater:
     def _cleanup(self, keep: Path) -> None:
         root = self.cfg.updates / "previous_app"
         for d in root.iterdir() if root.exists() else []:
-            if d != keep:
-                shutil.rmtree(d, ignore_errors=True)
+            if d == keep or not d.is_dir() or d.is_symlink():
+                continue
+            # Only retire complete, verified recovery sets created by this flow.
+            # Legacy or damaged sets may be the only useful support evidence.
+            manifest = d.with_name(d.name + '.inventory.json')
+            try:
+                payload_inventory.verify(d, payload_inventory.load(manifest))
+                shutil.rmtree(d)
+            except (OSError, payload_inventory.InventoryError):
+                self.log.event("recovery_set_preserved", snapshot=d.name)
+                continue
+            manifest.unlink(missing_ok=True)
         for f in (self.cfg.updates / "downloads").glob("*.exe"):
             f.unlink(missing_ok=True)

@@ -32,7 +32,8 @@ def test_success_updates_program_and_database_and_keeps_data(world, server, key)
     assert (world.app / "VERSION").read_text() == "1.1" and world.db_revision == "0028" and world.running_version == "1.1"
     assert notes == ["Faster billing."]
     assert protected(world) == before                                   # config, data, logs, licence: byte for byte the same
-    assert last(cfg)["state"] == "success" and (cfg.updates / "previous_app" / "1.0" / "VERSION").read_text() == "1.0"
+    snapshots = [p for p in (cfg.updates / "previous_app").glob("1.0-*") if p.is_dir()]
+    assert last(cfg)["state"] == "success" and len(snapshots) == 1 and (snapshots[0] / "VERSION").read_text() == "1.0"
     assert not list((cfg.updates / "downloads").glob("*.exe"))
     order = world.calls
     assert order.index("backup.create") < order.index("backup.verify") < order.index("authenticode") or True
@@ -46,7 +47,8 @@ def test_the_installer_is_called_with_nothing_changed_before_backup(world, serve
     orig = ports.installer.run
     def spy(exe, log):
         seen["backup_existed"] = (world.home / "backups" / "medverse_manual_1.dump").exists()
-        seen["snapshot"] = (cfg.updates / "previous_app" / "1.0" / "VERSION").read_text()
+        snapshot = next(p for p in (cfg.updates / "previous_app").glob("1.0-*") if p.is_dir())
+        seen["snapshot"] = (snapshot / "VERSION").read_text()
         return orig(exe, log)
     ports.installer.run = spy
     up.run()

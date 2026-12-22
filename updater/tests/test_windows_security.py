@@ -26,6 +26,18 @@ def test_explicit_user_ace_cannot_be_hidden_by_admin_full_control():
         security.validate_acl('S-1-5-21-123', [(0, 0, 0x1f01ff, security.ADMIN)])
 
 
+@pytest.mark.parametrize('owner', [security.ADMIN, security.TRUSTED_INSTALLER])
+def test_windows_servicing_acl_accepts_trustedinstaller_without_trusting_users(owner):
+    inherited = [(0, 16, 0x1f01ff, security.TRUSTED_INSTALLER),
+                 (0, 16, 0x1f01ff, security.SYSTEM),
+                 (0, 16, 0x1f01ff, security.ADMIN),
+                 (0, 16, 0x1200a9, 'S-1-5-32-545')]
+    security.validate_acl(owner, inherited)
+    for sid in ('S-1-5-11', 'S-1-5-32-545', 'S-1-5-80-123-456'):
+        with pytest.raises(security.UnsafePath, match='writable'):
+            security.validate_acl(owner, inherited + [(0, 0, 2, sid)])
+
+
 def test_read_only_and_inherit_only_aces_are_safe():
     security.validate_acl(security.ADMIN, [(0, 0, 0x1200a9, 'S-1-5-11'), (0, 8, 0x1f01ff, 'S-1-3-0')])
 

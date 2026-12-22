@@ -16,7 +16,7 @@ from app.models.tenant import AuditLog, Permission, Role, RolePermission, Tenant
 PW = "correct-horse-battery"
 H = lambda b: {"X-Branch-Id": str(b)}
 ALL = {"X-Branch-Id": "all"}
-PERMS = ["billing.create", "billing.edit", "billing.delete", "export.use", "backup.export", "backup.import", "purchase.create",
+PERMS = ["billing.create", "billing.edit", "billing.delete", "export.use", "purchase.create",
          "purchase.view", "notifications.invoice_email", "billing.whatsapp_invoice", "inventory.edit"]
 
 
@@ -145,14 +145,14 @@ def test_sales_csv_follows_the_selector_and_staff_scope(client, db, make_tenant)
     assert staff.get("/api/export/sales-csv", headers=ALL).status_code == 403
 
 
-def test_full_backup_is_for_staff_who_see_every_branch_only(client, db, make_tenant):
+def test_retired_json_backup_never_becomes_available_by_adding_branches(client, db, make_tenant):
     c, main, civil, p, staff, ids = _world(client, db, make_tenant)
     assert staff.get("/api/backup/export").status_code == 403                      # Civil only
     assert staff.post("/api/backup/import", json={"products": [{"name": "x"}]}).status_code == 403
-    assert client.get("/api/backup/export").status_code == 200                     # owner
+    assert client.get("/api/backup/export").status_code == 410                     # owner
     emp = db.query(TenantUser).filter_by(username="cash").one()
     client.put(f"/api/branches/{main}/users", json={"user_ids": [emp.id]})         # now Main + Civil = every branch
-    assert staff.get("/api/backup/export").status_code == 200
+    assert staff.get("/api/backup/export").status_code == 403
 
 
 # ── drafts + audit log ───────────────────────────────────────────────────────

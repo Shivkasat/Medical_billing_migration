@@ -429,6 +429,12 @@ def main(argv: Optional[list] = None) -> int:
     p.add_argument("--no-wait", action="store_true", help="do not wait for the service (development)")
     p.add_argument("--lan-client", action="store_true", help="LAN client PC: connect to the shop's server (saved address, or --url the first time)")
     args = p.parse_args(argv)
+    from app.desktop import startup_guard
+    try:
+        startup_guard.begin('launcher')
+    except (OSError, RuntimeError) as exc:
+        show_message('Medverse', f'Installation security check failed. Ask support to repair the installation.\n\n{exc}')
+        return EXIT_NOT_READY
     setup_logging(user_data_dir())
     if args.lan_client:
         return run_client(args.url)

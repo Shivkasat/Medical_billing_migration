@@ -115,7 +115,7 @@ def onboard(d, tag):
     f.write_text("PAIR-CODE-123456", encoding="utf-8")
     if PG is not None:
         from tests import sync_pg_harness
-        backup = OB.PgBackup(PG.url(d.db_name), sync_pg_harness.pg_bin(), DIR / f"bk-{tag}")
+        backup = sync_pg_harness.PgBackup(PG.url(d.db_name), sync_pg_harness.pg_bin(), DIR / f"bk-{tag}")
     else:
         backup = OB.SqliteBackup(d.engine, DIR / f"bk-{tag}")
     ob = OB.Onboarding(d.sf, d.agent, pairing_file=f, backup=backup)

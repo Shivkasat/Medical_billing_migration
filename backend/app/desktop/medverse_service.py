@@ -38,11 +38,18 @@ def _paths_and_mode(require_mode: bool) -> tuple[runtime.Paths, str]:
 
 
 def cmd_run(args) -> int:
+    from app.desktop import startup_guard
+    try:
+        startup_guard.begin('service')
+    except (OSError, RuntimeError) as exc:
+        print(f"ERROR Installation security check failed; no shop data changed: {exc}", file=sys.stderr)
+        return sv.EXIT_CONFIG
     paths, mode = _paths_and_mode(require_mode=True)
     try:
+        startup_guard.finish(paths, args.pg_bin)
         paths.ensure()
         sv.setup_logging(paths, console=args.console)
-    except OSError as exc:        # a folder that cannot be created / written: say so plainly instead of a traceback
+    except (OSError, RuntimeError) as exc:        # include permission/path drift; no silent repair
         print(f"ERROR Medverse cannot use its folders under {paths.root}: {exc}", file=sys.stderr)
         return sv.EXIT_CONFIG
     load_dotenv(paths.env_file)               # non-secret settings (ports, PG bin ...); real environment variables win

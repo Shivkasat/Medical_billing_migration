@@ -694,7 +694,7 @@ def test_backup_export_does_not_contain_manufacturers_A104(client, db, make_tena
     _mfr(db, c.id, "ALK", "Alkem")
     _login(client)
     r = client.get("/api/backup/export")
-    assert r.status_code == 200
+    assert r.status_code == 410
     assert "manufacturers" not in r.json()
 
 
@@ -705,7 +705,7 @@ def test_backup_import_neither_wipes_nor_restores_manufacturers_A104(client, db,
     _mfr(db, b.id, "BBB", "B-only")
     _login(client, "ownerA")
     r = client.post("/api/backup/import", json={"products": [{"name": "New medicine"}], "manufacturers": [{"code": "ZZZ", "name": "Ignored"}]})
-    assert r.status_code == 200
+    assert r.status_code == 410
     assert _codes(client.get("/api/manufacturers")) == ["ALK"]   # not wiped, and the file's "manufacturers" is ignored
     db.expire_all()
     assert db.query(Manufacturer).count() == 2

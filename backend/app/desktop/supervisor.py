@@ -191,7 +191,9 @@ class Supervisor:
 
     def make_scheduler(self):
         from app.desktop.backup import BackupScheduler, BackupService
-        return BackupScheduler(BackupService(self.manager))
+        from app.desktop.backup_jobs import BackupJobs
+        self.backup_jobs = BackupJobs(BackupService(self.manager)).register()
+        return BackupScheduler(self.backup_jobs)
 
     def dispose_engine(self) -> None:
         from app.database import engine
@@ -271,6 +273,7 @@ class Supervisor:
         # 2. the application
         try:
             self.status.write("starting", "Starting the application.")
+            self.scheduler = self.make_scheduler()
             self.server = self.build_server()
         except RuntimeError as exc:        # bad MEDVERSE_PORT, lan_server without certificate, WEB_CONCURRENCY > 1, bad config
             log.error("The application cannot start: %s", exc)
@@ -282,9 +285,9 @@ class Supervisor:
             return EXIT_ERROR
         from app import serve
         self.discovery = serve._start_discovery(self.mode)
-        self.start_background_jobs()
-        self.scheduler = self.make_scheduler()
-        self.scheduler.start()
+        if not getattr(getattr(self, "backup_jobs", None), "maintenance", False):
+            self.start_background_jobs()
+            self.scheduler.start()
         self.status.write("running", "Medverse is running.")
         log.info("Medverse is running (port %s).", self.status.port)
 
@@ -334,6 +337,11 @@ class Supervisor:
             if self._stop_requested():
                 log.info("Stop requested through the stop file.")
                 return EXIT_OK
+            jobs = getattr(self, "backup_jobs", None)
+            if jobs and jobs.restore_request:
+                self._restore(jobs)
+                next_pg_check = time.monotonic() + self.pg_check_seconds
+                continue
             self._maintain_tls()
             if not self.server.is_alive():
                 log.error("The web server stopped by itself (%s).", self.server.error() or "no reason given")
@@ -357,6 +365,93 @@ class Supervisor:
                         return EXIT_ERROR
         log.info("Stop signal received.")
         return EXIT_OK
+
+    def _restore(self, jobs):
+        """Run outside HTTP: stop every writer, swap safely, migrate, then restart.
+
+        On any failure keep maintenance enabled and the durable job evidence;
+        never resume background writers on an uncertain recovery result.
+        """
+        from app.desktop.backup_state import operation_lock, utc_now
+        job = jobs.restore_request
+        job.update(state="running", stage="quiescing", started_utc=utc_now())
+        jobs.write(job)
+        error = None
+        try:
+            if self.scheduler:
+                self.scheduler.stop(120)
+                thread = getattr(self.scheduler, "_thread", None)
+                if thread and thread.is_alive():
+                    raise RuntimeError("Backup scheduler did not stop; recovery refused.")
+            if jobs.thread and jobs.thread.is_alive():
+                jobs.thread.join(120)
+                if jobs.thread.is_alive():
+                    raise RuntimeError("Backup job did not stop; recovery refused.")
+            if self.discovery:
+                self.discovery.stop()
+                self.discovery = None
+            self.server.stop(60)
+            if self.server.is_alive():
+                raise RuntimeError("Web/sync writers did not stop; recovery refused.")
+            from app import main
+            sync_thread = getattr(main.app.state, "sync_thread", None)
+            if sync_thread is not None and sync_thread.is_alive():
+                raise RuntimeError("Sync writer is still running; recovery refused.")
+            self._worker_stop.set()
+            if self._worker_thread:
+                self._worker_thread.join(60)
+                if self._worker_thread.is_alive():
+                    raise RuntimeError("Email worker did not stop; recovery refused.")
+            self.dispose_engine()
+            connection = self.manager.connect("postgres", role="admin")
+            try:
+                with connection.cursor() as cursor:
+                    cursor.execute("SELECT count(*) FROM pg_stat_activity WHERE datname=%s AND backend_type='client backend'", (self.manager.s.app_db,))
+                    if cursor.fetchone()[0]:
+                        raise RuntimeError("Database still has connected applications; recovery refused.")
+            finally:
+                connection.close()
+            with operation_lock(jobs.service):
+                job.update(stage="restoring")
+                jobs.write(job)
+                info = jobs.resolve(job["backup_id"])
+                from app.desktop.migrate import alembic_config, revision_checker
+                known = revision_checker(alembic_config(self.manager.database_url()))
+                restored = jobs.service.restore_to_live(info.file, revision_ok=known)
+                job.update(stage="migrating", previous_database=restored.previous_database)
+                jobs.write(job)
+                self.prepare_database()
+                from app.desktop.backup_state import invalidate_restored_sessions
+                invalidate_restored_sessions(jobs.service)
+                job["sessions_invalidated"] = True
+            job.update(stage="restarting")
+            jobs.write(job)
+            # No external writers restart until the restored service is healthy.
+            self.server = self.build_server()
+            if not self._wait_started():
+                raise RuntimeError("Restored application did not start.")
+        except Exception as exc:
+            error = exc
+            log.exception("Recovery failed; maintenance remains enabled")
+            if self.server is None or not self.server.is_alive():
+                self.server = self.build_server()
+                if not self._wait_started():
+                    raise RuntimeError("Recovery failed and maintenance UI could not start") from exc
+        finally:
+            jobs.finish_restore(job, error)
+        if error is None:
+            # Sync lifespan skips automatic start during maintenance. Restart it
+            # explicitly only after backup validation and migration have passed.
+            from app import main
+            ensure = getattr(main.app.state, "sync_ensure", None)
+            if ensure:
+                agent = ensure()
+                main.app.state.sync_thread = agent.start()
+            self.start_background_jobs()
+            from app import serve
+            self.discovery = serve._start_discovery(self.mode)
+            self.scheduler.start()
+            self.status.write("running", "Recovery completed; Medverse is running.")
 
     # ---- stopping ---------------------------------------------------------------------------
 
@@ -399,6 +494,13 @@ class Supervisor:
             steps.append(("background jobs", stop_worker))
         if self.scheduler is not None:
             steps.append(("backup scheduler", lambda: self.scheduler.stop(SCHEDULER_STOP_TIMEOUT)))
+        backup_jobs = getattr(self, "backup_jobs", None)
+        if backup_jobs and backup_jobs.thread is not None:
+            def stop_backup_job():
+                backup_jobs.thread.join(120)
+                if backup_jobs.thread.is_alive():
+                    raise RuntimeError("Backup job did not finish before shutdown; its durable result must be reviewed after restart.")
+            steps.append(("owner backup job", stop_backup_job))
         if self.server is not None:
             steps.append(("database connections", self.dispose_engine))
         steps.append(("PostgreSQL", self._stop_database))

@@ -117,6 +117,11 @@ def test_desktop_routes_are_cloud_minus_cloud_only_features_in_the_same_order(mo
     # S6b: the updater's two endpoints exist in every desktop mode (never in cloud); removed here and pinned, the counts below are unchanged
     assert [r[1] for r in desktop_all if r[1].startswith("/api/update/")] == ["/api/update/safe", "/api/update/last-result"]
     desktop_all = [r for r in desktop_all if not r[1].startswith("/api/update/")]
+    backup_routes = [r[1] for r in desktop_all if r[1].startswith("/api/desktop-backups")]
+    assert backup_routes == ["/api/desktop-backups/status", "/api/desktop-backups", "/api/desktop-backups/jobs", "/api/desktop-backups/jobs/{job_id}",
+                             "/api/desktop-backups/destinations", "/api/desktop-backups/destination", "/api/desktop-backups/recovery-key",
+                             "/api/desktop-backups/{backup_id}/portable", "/api/desktop-backups/restore-preview", "/api/desktop-backups/restore"]
+    desktop_all = [r for r in desktop_all if not r[1].startswith("/api/desktop-backups")]
     # S3b: the licence endpoints exist in desktop modes only (never in cloud); everything else must stay cloud minus cloud-only
     desktop = [r for r in desktop_all if not r[1].startswith("/api/license/")]
     assert [r[1] for r in desktop_all if r[1].startswith("/api/license/")] == [

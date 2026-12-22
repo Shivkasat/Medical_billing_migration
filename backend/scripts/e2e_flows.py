@@ -224,7 +224,7 @@ def flow_tenant_isolation_and_portal_separation(w: World):
     expect(ba.get(f"/api/suppliers/{sup}"), 200, "A's supplier still there (B's delete did nothing)")
 
     assert "iso-a Owner" not in expect(bb.get("/api/audit-logs"), 200, "B audit log").text, "A's audit rows leaked into B"
-    assert secret not in expect(bb.get("/api/backup/export"), 200, "B backup export").text, "A's product leaked into B's backup"
+    assert secret not in expect(bb.get("/api/backup/export"), 410, "B incomplete backup export is retired").text, "A's product leaked into B's retired backup response"
 
     sx_user = make_exec(w, sa, "iso-exec")[1]
     x = exec_login(w, sx_user)

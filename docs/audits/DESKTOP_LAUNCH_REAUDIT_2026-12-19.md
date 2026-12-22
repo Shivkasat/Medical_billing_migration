@@ -1,5 +1,61 @@
 # Desktop launch report: independent re-audit
 
+**Latest storage-security review:** [21 December installed-file audit](INSTALLED_STORAGE_SECURITY_2026-12-21.md).
+The existing normal-user file boundary passed, but a legitimate TrustedInstaller
+ACL false positive was reproduced in the updater's shared validator. Its fix and
+the listed integrity/host-cleanup work remain planned. Earlier build/functional
+passes below do not imply that those later security findings are resolved.
+
+## 21 December: backup and recovery follow-up
+
+Source now targets **1.0.12**. This does not change the installed 1.0.11 or the
+public 1.0.8 download. The current owner workflow and support commands are in
+[Backup and recovery](../local-first/BACKUP_RECOVERY.md); do not use historical
+JSON import/export instructions as a recovery procedure.
+
+- Reuses the existing PostgreSQL engine; removes the duplicate production
+  prejoin adapter and retires destructive/incomplete JSON backup endpoints.
+- Adds full catalog/content verification, encrypted portable bundles, external
+  copy verification, owner status/history and supervised maintenance restores.
+- Dedicated-shop scope, owner reauthentication, exact restore confirmation,
+  durable failure records and invalidated restored sessions are enforced.
+- A transient Windows file-lock failure found during regression was fixed with
+  bounded atomic-publication retries; permanent failure preserves prior state.
+- Corrected affected desktop regression: **258 passed, 3 skipped**. Dedicated
+  owner/permission/deployment/retired-contract checks: **88 passed, 1 skipped**.
+  These are affected-area runs, not a claim of a fresh full-repository test run.
+- Real browser acceptance passed: 16 screens, recovery-key download, encrypted
+  bundle, separate-database drill, explicit live restore on a disposable shop,
+  forced re-login, selected-point data and offline loopback reads. No JavaScript
+  exceptions or API server errors were recorded. Cloud and desktop builds pass.
+- Real PostgreSQL snapshot/SQLite prejoin regression: **53 passed**; the
+  separately enabled PostgreSQL sync/prejoin cases: **32 passed**. One POSIX
+  signal scenario remains Windows-inapplicable.
+- Native 1.0.12 service starts, stops and restarts in single, LAN and sync modes.
+  Its actual virtual Windows service identity created a scheduled catalog/content
+  backup and a verified encrypted external copy in an isolated ACL-controlled
+  folder. Existing-log reconfiguration and retained-data uninstall/reinstall
+  preserved the key; the temporary service registration was removed.
+- Native WebView2 rendering, repeat-click restoration of a minimized window,
+  close/reopen and scratch cleanup passed. Service/launcher/updater builds and
+  payload release checks passed; compiled smoke verified version 1.0.12, schema
+  0034, protected portal exclusions, clean stop and stopped PostgreSQL.
+
+The locally packaged **1.0.12 beta/pilot installer** passed release verification:
+`backend/build/pilot-1.0.12-20261221-212153/releases/v1.0.12/Medverse_Setup.exe`.
+It is 95,294,816 bytes, signed by the existing **Medverse Local Pilot** certificate.
+SHA-256: `7b5c062052446583095492af054110e3496992b85316ab74ee047d886a291435`.
+The signed update manifest, exact test artifacts and source fingerprint are in
+the accompanying evidence JSON. Build-machine signature validity does not imply
+public publisher reputation. No paid signing service is required or enabled here.
+
+The installer was **not installed on the real shop or publicly published**.
+No live shop restore/deletion, customer email,
+paid cloud service or public release is part of this verification. Physical USB
+and clean replacement-PC acceptance remain distinct from isolated test folders.
+
+## Historical 19–20 December launch findings
+
 **Upgrade blocker reproduced after the candidate test:** the shipping 1.0.10
 installer rejected an existing legitimate service-writable `logs` tree as unsafe
 execution content and attempted to quarantine it; Windows refused the rename

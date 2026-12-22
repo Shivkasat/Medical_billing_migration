@@ -17,7 +17,6 @@ TODAY = date(2026, 10, 12)
 @pytest.fixture(autouse=True)
 def _pin(monkeypatch):
     monkeypatch.setattr("app.routers.dashboard._today", lambda: TODAY)
-    monkeypatch.setattr("app.routers.export._today", lambda: TODAY)
 
 
 def _s(db, tid, inv, when, total, profit=0.0, **kw):
@@ -200,93 +199,38 @@ def test_export_permissions(client, db, make_tenant):
     assert client.get("/api/backup/export").status_code == 403
     assert client.post("/api/backup/import", json={"products": [{"name": "x"}]}).status_code == 403
     client.get("/api/auth/logout")
-    _employee(db, tenant, ["export.use", "backup.export"], username="exp")
+    _employee(db, tenant, ["export.use"], username="exp")
     _login(client, "exp", EMPLOYEE_PW)
     assert client.get("/api/export/sales-csv").status_code == 200
-    assert client.get("/api/backup/export").status_code == 200
+    assert client.get("/api/backup/export").status_code == 403  # retired permissions cannot be newly granted
     assert client.post("/api/backup/import", json={"products": [{"name": "x"}]}).status_code == 403   # import needs backup.import
 
 
-def test_backup_export_shape(client, db, make_tenant):
-    tenant, _ = make_tenant()
-    tid = tenant.id
-    db.add_all([ShopSetting(client_id=tid, key="shopName", value="S"), Supplier(client_id=tid, agency_name="Sup"),
-                Product(client_id=tid, name="P", stock_qty=3), DraftBill(client_id=tid, label="d", items_json="[]")])
-    db.commit()
-    _login(client)
-    r = client.get("/api/backup/export")
-    assert r.status_code == 200 and r.headers["content-type"].startswith("application/json")
-    assert r.headers["content-disposition"] == "attachment; filename=mobileshop-backup-2026-10-12.json"
-    data = json.loads(r.text)
-    assert data["version"] == 3 and isinstance(data["exported"], str)
-    assert set(data) == {"version", "exported", "settings", "suppliers", "products", "purchases", "sales", "sale_items",
-                         "sale_payments", "draft_bills"}
-    assert data["settings"] == [{"key": "shopName", "value": "S"}]
-    assert data["suppliers"][0]["agency_name"] == "Sup" and data["products"][0]["name"] == "P"
-    assert data["draft_bills"][0]["label"] == "d" and data["sales"] == []
-
-
-def test_backup_import_rejects_files_without_sales_or_products(client, db, make_tenant):
-    tenant, _ = make_tenant()
-    db.add(Product(client_id=tenant.id, name="keep"))
-    db.commit()
-    _login(client)
-    for body in ({}, {"settings": []}, {"sales": [], "products": []}):
-        r = client.post("/api/backup/import", json=body)
-        assert r.status_code == 400 and r.json() == {"success": False, "error": "Invalid backup file."}
-    assert db.query(Product).count() == 1
-
-
-def test_backup_import_wipes_this_shop_only_and_restores_products_suppliers_settings(client, db, make_tenant):
+@pytest.mark.parametrize("body", [{}, {"products": [{"name": "replacement"}]}, {"sales": [{"invoice_no": "x"}]}, [], "invalid"])
+def test_retired_json_restore_preserves_all_existing_shop_records(client, db, make_tenant, body):
     a, _ = make_tenant("Shop A", "ownerA")
     b, _ = make_tenant("Shop B", "ownerB")
-    pa = Product(client_id=a.id, name="Old")
-    pb = Product(client_id=b.id, name="Other shop")
-    db.add_all([pa, pb, Supplier(client_id=a.id, agency_name="OldSup"), DraftBill(client_id=a.id, label="d"),
-                ShopSetting(client_id=a.id, key="old", value="1"), Supplier(client_id=b.id, agency_name="BSup")])
+    pa = Product(client_id=a.id, name="Keep A")
+    db.add_all([pa, Product(client_id=b.id, name="Keep B"), Supplier(client_id=a.id, agency_name="Keep supplier")])
     db.commit()
-    sid = _s(db, a.id, "INV-1", datetime(2026, 10, 12, 9, 0), 10.0)
-    db.add(Purchase(client_id=a.id, product_id=pa.id, product_name="Old", quantity=1))
-    db.add(SaleItem(client_id=a.id, sale_id=sid, product_name="Old", quantity=1, unit_price=1.0, purchase_price=1.0, total_price=1.0))
+    sid = _s(db, a.id, "INV-KEEP", datetime(2026, 10, 12, 9), 10)
+    db.add(SaleItem(client_id=a.id, sale_id=sid, product_name="Keep", quantity=1, unit_price=10, purchase_price=5, total_price=10))
+    db.add(Purchase(client_id=a.id, product_id=pa.id, product_name="Keep A", quantity=1))
     db.commit()
     _login(client, "ownerA")
-    body = {
-        "settings": [{"key": "shopName", "value": "Restored"}],
-        "suppliers": [{"agency_name": "NewSup", "mobile": "99"}],
-        "products": [{"name": "New", "barcode": "B9", "stock_qty": 4, "selling_price": 9.5}, {}],
-        "sales": [{"invoice_no": "ignored"}],
-    }
     r = client.post("/api/backup/import", json=body)
-    assert r.status_code == 200 and r.json() == {"success": True, "message": "Backup restored (products & settings)."}
+    assert r.status_code == 410
     db.expire_all()
-    assert [p.name for p in db.query(Product).filter_by(client_id=a.id).order_by(Product.id)] == ["New", ""]
-    new = db.query(Product).filter_by(client_id=a.id, name="New").one()
-    assert (new.barcode, new.stock_qty, new.selling_price, new.low_stock_threshold) == ("B9", 4, 9.5, 5)
-    assert [s.agency_name for s in db.query(Supplier).filter_by(client_id=a.id)] == ["NewSup"]
-    assert [(s.key, s.value) for s in db.query(ShopSetting).filter_by(client_id=a.id)] == [("shopName", "Restored")]
-    assert db.query(Sale).filter_by(client_id=a.id).count() == 0 and db.query(SaleItem).filter_by(client_id=a.id).count() == 0
-    assert db.query(Purchase).filter_by(client_id=a.id).count() == 0 and db.query(DraftBill).filter_by(client_id=a.id).count() == 0
-    assert [p.name for p in db.query(Product).filter_by(client_id=b.id)] == ["Other shop"]
-    assert [s.agency_name for s in db.query(Supplier).filter_by(client_id=b.id)] == ["BSup"]
+    assert sorted(p.name for p in db.query(Product)) == ["Keep A", "Keep B"]
+    assert db.query(Sale).count() == 1 and db.query(SaleItem).count() == 1
+    assert db.query(Purchase).count() == 1 and db.query(Supplier).count() == 1
+    assert db.query(AuditLog).filter_by(action="backup.import").count() == 0
 
 
-def test_d20_backup_import_audit_row_is_persisted(client, db, make_tenant):
+def test_incomplete_json_export_is_retired(client, make_tenant):
     make_tenant()
     _login(client)
-    client.post("/api/backup/import", json={"products": [{"name": "x"}]})
-    rows = db.query(AuditLog).filter_by(action="backup.import").all()
-    assert len(rows) == 1 and rows[0].details.startswith("Restored backup")
-
-
-def test_backup_import_error_rolls_everything_back(client, db, make_tenant):
-    tenant, _ = make_tenant()
-    db.add(Product(client_id=tenant.id, name="keep"))
-    db.commit()
-    _login(client)
-    r = client.post("/api/backup/import", json={"products": [{"name": "x"}], "settings": [{"value": "no key"}]})
-    assert r.status_code == 500 and r.json() == GENERIC
-    assert [p.name for p in db.query(Product).filter_by(client_id=tenant.id)] == ["keep"]
-    assert db.query(AuditLog).filter_by(action="backup.import").count() == 0
+    assert client.get("/api/backup/export").status_code == 410
 
 
 def test_suspended_tenant_cannot_import_but_can_export(client, db, make_tenant):
@@ -296,5 +240,5 @@ def test_suspended_tenant_cannot_import_but_can_export(client, db, make_tenant):
     db.add(tenant)
     db.commit()
     assert client.post("/api/backup/import", json={"products": [{"name": "x"}]}).status_code == 403
-    assert client.get("/api/backup/export").status_code == 200
+    assert client.get("/api/backup/export").status_code == 410
     assert client.get("/api/export/sales-csv").status_code == 200

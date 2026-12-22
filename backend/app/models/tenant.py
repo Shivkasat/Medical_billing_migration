@@ -35,7 +35,6 @@ PERMISSION_CATALOG: dict[str, list[str]] = {
     "Expense":        ["view", "create", "edit", "delete"],   # shop expenses (rent, salary...) that feed Net Profit; new in migration 0023
     "Reports":        ["daily", "monthly", "profit", "expiry"],
     "Settings":       ["view", "edit"],
-    "Backup":         ["export", "import"],
     "User_Management": ["view", "create", "edit", "delete"],
     "Export":         ["use"],
     "Notifications":  ["view", "invoice_email", "send", "manage"],   # email invoices + payment reminders (shown as "Reminders")
@@ -75,9 +74,10 @@ def _display(module: str, code: str, action: str) -> tuple[str, str]:
 
 # Seeded by older releases (mobile-shop era) but never checked by any route, page or test, and with no matching feature
 # (repair / warranty modules do not exist; GST, discount, price and barcode are plain fields / shared lookups covered by
-# billing.* and inventory.*; the old `reports.expense` had no feature behind it (shop expenses now exist as module 5 with their own expense.* codes, migration 0023); there is no import route besides backup.import).
+# billing.* and inventory.*; the old `reports.expense` had no feature behind it (shop expenses now exist as module 5 with their own expense.* codes, migration 0023); the incomplete JSON backup routes now return 410).
 # seed_defaults() and migration 0016 delete these rows (and any role_permissions pointing at them).
 RETIRED_PERMISSION_CODES: tuple[str, ...] = (
+    "backup.export", "backup.import",  # incomplete JSON backup retired; desktop recovery is owner-only
     "reports.expense",
     "repair_module.view", "repair_module.create", "repair_module.edit",
     "warranty_module.view", "warranty_module.create", "warranty_module.edit",

@@ -11,6 +11,9 @@ def main(argv=None) -> int:
     if cmd == "stage":
         from .stage import main as run
         return run(argv)
+    if cmd == 'catalog':
+        from .catalog import main as run
+        return run(argv)
     if cmd == "check":
         from .release_check import main as run
         return run(argv)

@@ -13,7 +13,10 @@ from pathlib import Path
 
 ADMIN = "S-1-5-32-544"
 SYSTEM = "S-1-5-18"
-TRUSTED = {ADMIN, SYSTEM}
+# Windows servicing legitimately owns/writes inherited Program Files content.
+# This exact OS identity does not grant trust to arbitrary service accounts.
+TRUSTED_INSTALLER = "S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464"
+TRUSTED = {ADMIN, SYSTEM, TRUSTED_INSTALLER}
 WRITE_MASK = 0x500D0156  # generic write/all, DELETE/WRITE_DAC/WRITE_OWNER, file/dir writes
 
 

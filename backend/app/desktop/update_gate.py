@@ -89,6 +89,18 @@ def update_safe(request: Request):
     if not is_loopback(request):                     # only the updater on this PC; a LAN client must never be able to ask (or to learn the shop is busy)
         raise HTTPException(status_code=403, detail="Only this PC can ask.")
     reasons = reasons_not_safe(request.app.state.update_activity, getattr(request.app.state, "sync_agent", None))
+    from app.desktop.backup_jobs import current
+    jobs = current()
+    if jobs and (jobs.maintenance or jobs.lock.locked()):
+        reasons.append("backup_or_recovery_in_progress")
+    if jobs:
+        from app.desktop.svc_files import InstanceLock
+        try:
+            if InstanceLock(jobs.service.m.s.paths.data / "run" / "backup.lock").is_held_by_someone():
+                reasons.append("backup_archive_in_progress")
+        except RuntimeError:
+            reasons.append("backup_status_unavailable")
+
     return {"safe": not reasons, "reasons": reasons}
 
 

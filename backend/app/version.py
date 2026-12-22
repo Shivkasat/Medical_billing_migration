@@ -8,7 +8,7 @@ from __future__ import annotations
 
 DEV_VERSION = "0.0.0-dev"
 # Public release number shared by the cloud UI and the matching desktop release.
-RELEASE_VERSION = "1.0.11"
+RELEASE_VERSION = "1.0.13"
 
 
 def app_version() -> str:

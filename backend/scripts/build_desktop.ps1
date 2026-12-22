@@ -98,6 +98,7 @@ Say "Nuitka pin: $pin"
 & $py -m pip install --disable-pip-version-check -q "nuitka==$pin" zstandard ordered-set -r requirements.txt
 if ($LASTEXITCODE -ne 0) { Fail 'pip install failed (see the lines above).' }
 $targets = if ($Target -eq 'all') { @('service', 'launcher', 'updater') } else { @($Target) }
+if ($Production -and ($targets -contains 'service') -and -not $PgBin) { Fail 'Production service builds require -PgBin for protected Windows-service acceptance.' }
 if ($targets -contains 'launcher') {
     & $py -m pip install --disable-pip-version-check -q -r requirements-desktop.txt
     if ($LASTEXITCODE -ne 0) { Fail 'pip install of requirements-desktop.txt failed.' }
@@ -168,6 +169,12 @@ foreach ($t in $targets) {
     $exeName = @{ service = 'medverse_service.exe'; launcher = 'medverse_launcher.exe'; updater = 'medverse_updater.exe' }[$t]
     $exe = Join-Path $dist $exeName
     if (-not (Test-Path $exe)) { Fail "$exeName is not in $dist." }
+    if ($Production) {
+        $catalogArgs = @('-m','scripts.desktop_build','catalog','--dist',$dist,'--role',$t,'--version',$Version)
+        if ($t -eq 'service') { $catalogArgs += @('--pg-root',(Split-Path -Parent $PgBin),'--winsw','C:\Tools\WinSW-x64.exe') }
+        & $py @catalogArgs
+        if ($LASTEXITCODE -ne 0) { Fail "Signed release catalogue failed for $t; do not distribute this build." }
+    }
     $files = @(Get-ChildItem -Recurse -File $dist)
     $size  = ($files | Measure-Object Length -Sum).Sum
     Say ("{0}: {1:N1} MB program, {2:N0} MB folder, {3} files" -f $exeName, ((Get-Item $exe).Length / 1MB), ($size / 1MB), $files.Count)
@@ -185,9 +192,23 @@ foreach ($t in $targets) {
 # 8 --- smoke test
 if ($PgBin -and ($targets -contains 'service')) {
     Step '8. smoke test of the compiled service'
-    $smokeReport = Join-Path $build 'smoke-report.txt'
-    & $py -m scripts.desktop_build smoke --dist (Join-Path $DistRoot 'service') --pg-bin $PgBin --expect-version $Version --report $smokeReport 2>&1 | ForEach-Object { Say $_ }
-    if ($LASTEXITCODE -ne 0) { Fail 'the smoke test failed (see FAIL lines above).' }
+    if ($Production) {
+        # Production binaries must reject user-writable execution/data trees.
+        # Compile unprivileged; elevate only the isolated protected QA fixture.
+        $qaScript = (Resolve-Path (Join-Path $backend '../scripts/validate-native-service.ps1')).Path
+        $qaReport = Join-Path $build ('native-production-' + [guid]::NewGuid().ToString('N') + '.json')
+        $qaArgs = '-NoProfile -ExecutionPolicy Bypass -File "' + $qaScript + '" -DistRoot "' + $DistRoot + '" -PgRoot "' + (Split-Path -Parent $PgBin) + '" -Version "' + $Version + '" -ReportPath "' + $qaReport + '"'
+        Say 'Windows UAC approval is needed for an isolated QA service; the installed shop is not used.'
+        try { $qa = Start-Process powershell.exe -ArgumentList $qaArgs -Verb RunAs -WindowStyle Normal -PassThru -Wait } catch { Fail 'Protected QA did not start. Approve the Windows UAC prompt and rerun validation; do not distribute this candidate yet.' }
+        if ($qa.ExitCode -ne 0 -or -not (Test-Path -LiteralPath $qaReport)) { Fail 'Protected Windows-service acceptance failed or was cancelled.' }
+        $acceptance = Get-Content -LiteralPath $qaReport -Raw | ConvertFrom-Json
+        if (-not $acceptance.ok -or -not $acceptance.service_removed) { Fail "Protected Windows-service acceptance failed; see $qaReport" }
+        Say "PASS protected production service acceptance: $qaReport"
+    } else {
+        $smokeReport = Join-Path $build 'smoke-report.txt'
+        & $py -m scripts.desktop_build smoke --dist (Join-Path $DistRoot 'service') --pg-bin $PgBin --expect-version $Version --report $smokeReport 2>&1 | ForEach-Object { Say $_ }
+        if ($LASTEXITCODE -ne 0) { Fail 'the smoke test failed (see FAIL lines above).' }
+    }
 } elseif ($targets -contains 'service') {
     Say ''; Say 'Smoke test skipped (no -PgBin).'
 }

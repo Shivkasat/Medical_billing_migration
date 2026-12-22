@@ -59,6 +59,19 @@ def _build_parser() -> argparse.ArgumentParser:
     b = sub.add_parser("backup")
     b.add_argument("--reason", default="manual", choices=["manual", "scheduled"])
     b.add_argument("--if-due", type=float, metavar="HOURS", help="only when the newest backup is older than HOURS")
+    cfg = sub.add_parser("backup-config")
+    cfg.add_argument("--external-directory", help="Existing external folder, writable by the installed service identity")
+    cfg.add_argument("--recovery-key-out", help="Write a NEW recovery key to a separately retained file, once only")
+    cleanup = sub.add_parser("backup-delete")
+    cleanup.add_argument("--id", required=True)
+    cleanup.add_argument("--yes", action="store_true")
+    ack = sub.add_parser("recovery-ack")
+    ack.add_argument("--job-id", required=True)
+    ack.add_argument("--yes", action="store_true")
+    portable = sub.add_parser("recover-bundle")
+    portable.add_argument("--file", required=True)
+    portable.add_argument("--key-file", required=True)
+    portable.add_argument("--yes", action="store_true")
     v = sub.add_parser("verify")
     v.add_argument("file")
     d = sub.add_parser("drill")
@@ -104,7 +117,77 @@ def run(args) -> int:
         return 0
     backups = BackupService(m)
 
-    if cmd == "up":
+    if cmd == "backup-delete":
+        if not args.yes:
+            raise BackupError("Review the exact manual-backup ID and newer recovery points before confirming --yes.")
+        backups.delete_manual(args.id)
+        _say("Reviewed manual recovery point removed locally. External copies are retained under their separate policy.")
+        return 0
+    elif cmd == "backup-config":
+        from app.desktop.backup_state import atomic_json
+        from app.desktop.recovery_bundle import new_key
+        from app.desktop.backup_state import operation_lock
+        with operation_lock(backups):
+            if args.recovery_key_out:
+                key_path = paths.config / "backup-recovery-key.json"
+                if key_path.exists():
+                    raise BackupError("Recovery key already exists. It is never rotated silently.")
+                destination = Path(args.recovery_key_out).absolute()
+                if destination.is_relative_to(paths.root.absolute()):
+                    raise BackupError("Save the recovery key separately from the managed installation.")
+                key = new_key()
+                with destination.open("x", encoding="ascii") as out:
+                    out.write(key + "\n")
+                atomic_json(key_path, {"key": key})
+                _say("Recovery key saved. Keep a separate offline copy; do not share it in chat or support logs.")
+            if args.external_directory:
+                destination = Path(args.external_directory).absolute()
+                if not destination.is_dir() or destination.is_symlink() or destination.resolve().is_relative_to(paths.root.resolve()):
+                    raise BackupError("Choose an existing external folder outside the installation. Same-disk copies do not protect against disk loss.")
+                atomic_json(paths.config / "backup-settings.json", {"external_directory": str(destination.resolve())})
+                _say("External destination configured; actual service-identity copy/read-back verification occurs on the next backup.")
+        return 0
+    elif cmd == "recovery-ack":
+        from app.desktop.backup_state import read_json, atomic_json, utc_now
+        import re
+        if not args.yes or not re.fullmatch(r"[a-f0-9]{32}", args.job_id):
+            raise BackupError("After reviewing the current database and running a verified restore drill, pass an exact recovery job ID and --yes.")
+        path = paths.data / "run" / "backup-jobs" / (args.job_id + ".json")
+        job = read_json(path)
+        if job.get("type") not in ("restore", "review") or job.get("state") not in ("failed", "interrupted"):
+            raise BackupError("No interrupted recovery matching that ID.")
+        from app.desktop.backup_state import offline_recovery
+        with offline_recovery(backups, kind="review"):
+            current_backup = backups.create_backup("manual")
+            backups.restore_drill(current_backup.file)
+            job.update(state="reviewed", reviewed_utc=utc_now())
+            atomic_json(path, job)
+        _say("Current database restore drill passed; interrupted recovery acknowledged. Restart the service to resume billing.")
+        return 0
+    elif cmd == "recover-bundle":
+        import tempfile
+        from app.desktop.recovery_bundle import unpack_bundle
+        from app.desktop.backup_state import offline_recovery, recovery_checkpoint
+        if not args.yes:
+            raise BackupError("Stop the app/service, verify the selected shop/recovery point, then use --yes. Current shop data will be replaced.")
+        with offline_recovery(backups) as job, tempfile.TemporaryDirectory(prefix="portable-restore-", dir=paths.backups) as work:
+            destination = Path(work) / "unpacked"
+            unpack_bundle(Path(args.file), Path(args.key_file).read_text(encoding="ascii").strip(), destination)
+            secret = (destination / "config" / "secret.key").read_bytes()
+            if not secret.strip():
+                raise BackupError("Recovery secret is empty.")
+            recovery_checkpoint(backups, job, stage="restoring")
+            known = revision_checker(alembic_config(m.database_url()))
+            result = backups.restore_to_live(destination / "database.dump", revision_ok=known)
+            recovery_checkpoint(backups, job, stage="configuring", previous_database=result.previous_database)
+            # Logical recovery keeps the fresh cluster's DB/admin passwords.
+            from app.desktop.installer_tool import _atomic_write
+            _atomic_write(paths.secret_key_file, secret.decode("utf-8"))
+            migrate_to_head(m, backups)
+            _say("Recovered logical database and original app encryption identity. Previous database retained as " + str(result.previous_database))
+        _say("Restart the service. Reactivate licence, re-pair LAN/sync and reconnect Gmail as required on replacement hardware.")
+        return 0
+    elif cmd == "up":
         ensured, res = prepare_database(m, backups)
         _say(f"OK database ready on 127.0.0.1:{ensured.port} (new cluster: {ensured.initialized_now}, started now: {ensured.started_now}, "
              f"role/db created: {ensured.provisioned_now})")
@@ -158,7 +241,13 @@ def run(args) -> int:
         elif args.replace_live:
             if not args.yes:
                 raise PgError("--replace-live replaces the live data. Stop the application, then add --yes.")
-            res = backups.restore_to_live(Path(args.file), revision_ok=known)
+            from app.desktop.backup_state import offline_recovery, recovery_checkpoint
+            if not paths.secret_key_file.is_file():
+                raise BackupError("Original application secret is missing. Use portable bundle recovery instead.")
+            with offline_recovery(backups) as job:
+                res = backups.restore_to_live(Path(args.file), revision_ok=known)
+                recovery_checkpoint(backups, job, stage="migrating", previous_database=res.previous_database)
+                migrate_to_head(m, backups)
             _say(f"OK live database replaced. Safety backup of the old data: {res.safety_backup}; the old data is also kept as "
                  f"database {res.previous_database}. Counts now: {res.report.row_counts}")
         else:

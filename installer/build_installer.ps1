@@ -39,6 +39,8 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
+$updateKeysFile = Join-Path $UpdaterDist 'update_public_keys.json'
+if (-not (Test-Path -LiteralPath $updateKeysFile -PathType Leaf)) { $updateKeysFile = Join-Path $repo 'release\keys\update_public_keys.json' }
 if (-not $OutDir) { $OutDir = Join-Path $PSScriptRoot 'Output' }
 function Fail([string]$m) { Write-Host "STOP: $m" -ForegroundColor Red; exit 1 }
 
@@ -57,7 +59,7 @@ if ($UpdateBaseUrl -notmatch '^https://[^/@\s?#]+(/[^\s?#]*)?$') { Fail "UpdateB
 $UpdateBaseUrl = $UpdateBaseUrl.TrimEnd('/')
 if ($LicenseServerUrl -notmatch '^(https://[^/@\s?#"]+|http://(127\.0\.0\.1|localhost)(:\d+)?)(/[^\s?#"]*)?$') { Fail "LicenseServerUrl '$LicenseServerUrl' must be https:// (http only for 127.0.0.1 or localhost)." }
 $LicenseServerUrl = $LicenseServerUrl.TrimEnd('/')
-$keyDoc = Get-Content -Raw (Join-Path $repo 'release\keys\update_public_keys.json') | ConvertFrom-Json
+$keyDoc = Get-Content -Raw -LiteralPath $updateKeysFile | ConvertFrom-Json
 if ($keyDoc.environment -eq 'dev') { Write-Host 'WARNING: release\keys\update_public_keys.json is the DEV key. Customers would trust an update key whose private half does not exist. Test builds only.' -ForegroundColor Yellow }
 Write-Host "WinSW SHA256 (compare with the release page): $((Get-FileHash $WinSwExe -Algorithm SHA256).Hash)"
 
@@ -84,7 +86,7 @@ if (-not $InnoCompiler) {
 if (-not $InnoCompiler -or -not (Test-Path -LiteralPath $InnoCompiler -PathType Leaf)) { Fail 'Inno Setup 6 or 7 (ISCC.exe) not found. Install Inno Setup or pass -InnoCompiler.' }
 
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
-& $InnoCompiler "/DAppVersion=$Version" "/DServiceDist=$ServiceDist" "/DLauncherDist=$LauncherDist" "/DPgDist=$PgDist" "/DWinSwExe=$WinSwExe" "/DUpdaterDist=$UpdaterDist" "/DUpdateBaseUrl=$UpdateBaseUrl" "/DLicenseServerUrl=$LicenseServerUrl" "/DTrustedThumbprints=$($thumbs -join ';')" "/DUpdateChannel=$UpdateChannel" "/DRepoRoot=$repo" "/DOutDir=$OutDir" (Join-Path $PSScriptRoot 'medverse.iss')
+& $InnoCompiler "/DAppVersion=$Version" "/DServiceDist=$ServiceDist" "/DLauncherDist=$LauncherDist" "/DPgDist=$PgDist" "/DWinSwExe=$WinSwExe" "/DUpdaterDist=$UpdaterDist" "/DUpdateKeysFile=$updateKeysFile" "/DUpdateBaseUrl=$UpdateBaseUrl" "/DLicenseServerUrl=$LicenseServerUrl" "/DTrustedThumbprints=$($thumbs -join ';')" "/DUpdateChannel=$UpdateChannel" "/DRepoRoot=$repo" "/DOutDir=$OutDir" (Join-Path $PSScriptRoot 'medverse.iss')
 if ($LASTEXITCODE -ne 0) { Fail 'The Inno Setup compiler reported errors (see above).' }
 $exe = Join-Path $OutDir 'Medverse_Setup.exe'
 if (-not (Test-Path $exe)) { Fail 'Medverse_Setup.exe was not produced.' }

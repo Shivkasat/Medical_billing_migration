@@ -63,8 +63,8 @@ POST /api/drafts -> app.routers.drafts.save_draft
 DELETE /api/drafts/{did:int} -> app.routers.drafts.delete_draft
 GET /api/dashboard -> app.routers.dashboard.dashboard
 GET /api/export/sales-csv -> app.routers.export.export_sales_csv
-GET /api/backup/export -> app.routers.export.backup_export
-POST /api/backup/import -> app.routers.export.backup_import
+GET /api/backup/export -> app.routers.export.retired_backup_export
+POST /api/backup/import -> app.routers.export.retired_backup_import
 GET /api/audit-logs -> app.routers.audit_logs.list_audit_logs
 GET /api/employees -> app.routers.employees.list_employees
 GET /api/employees/{eid:int} -> app.routers.employees.get_employee

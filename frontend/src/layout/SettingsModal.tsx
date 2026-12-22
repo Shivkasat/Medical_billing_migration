@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "../auth/AuthContext";
 import { api, errorMessage } from "../lib/api";
@@ -6,24 +6,23 @@ import Field from "../ui/Field";
 import Modal from "../ui/Modal";
 import { useToast } from "../ui/Toast";
 import ScannerSettingsPane from "../pages/ScannerSettingsPane";
+const BackupRecoveryPane = __MEDVERSE_DESKTOP__ ? lazy(() => import("../pages/BackupRecoveryPane")) : null;
 
 // Port of the legacy "Shop Settings" modal (templates/client/index.html: markup L760-L781, open L3279-L3286,
 // save L3288-L3297). Opened from the navbar gear button; GET /api/settings fills the fields every time it opens.
-// Export Backup = plain link to GET /api/backup/export (legacy L770); Import Backup = file picker -> confirm -> POST
-// /api/backup/import -> reload (legacy L3299-L3309). Backend = Step 4q.
 interface SettingsResponse {
   settings: { name: string; address: string; phone: string };
 }
 
 export default function SettingsModal({ onClose }: { onClose: () => void }) {
-  const { can } = useAuth();
+  const { can, user } = useAuth();
   const toast = useToast();
   const queryClient = useQueryClient();
   const [name, setName] = useState("");
   const [address, setAddress] = useState("");
   const [phone, setPhone] = useState("");
   const [saving, setSaving] = useState(false);
-  const [tab, setTab] = useState<"shop" | "scanner">("shop");
+  const [tab, setTab] = useState<"shop" | "scanner" | "backup">("shop");
 
   useEffect(() => {
     let live = true;
@@ -63,25 +62,10 @@ export default function SettingsModal({ onClose }: { onClose: () => void }) {
     }
   }
 
-  const fileRef = useRef<HTMLInputElement>(null);
-
-  async function onImportFile(file: File | undefined) {
-    if (!file) return;
-    if (!window.confirm("Importing will REPLACE all current data. Continue?")) return;
-    try {
-      const data = JSON.parse(await file.text()) as Record<string, unknown>;
-      await api.post("/api/backup/import", data);
-      toast("Restored. Reloading…");
-      window.setTimeout(() => window.location.reload(), 1200);
-    } catch {
-      toast("Invalid backup file.", "error"); // legacy shows this for every failure, parse error or server error
-    }
-  }
-
   return (
     <Modal
       title="Shop Settings"
-      size={tab === "scanner" ? "lg" : undefined}
+      size={tab !== "shop" ? "lg" : undefined}
       onClose={onClose}
       footer={
         <>
@@ -100,7 +84,7 @@ export default function SettingsModal({ onClose }: { onClose: () => void }) {
         <ul className="nav nav-pills nav-fill mb-3">
           <li className="nav-item">
             <button type="button" className={`nav-link ${tab === "shop" ? "active" : ""}`} onClick={() => setTab("shop")}>
-              Shop Info &amp; Backup
+              Shop Info
             </button>
           </li>
           <li className="nav-item">
@@ -108,40 +92,17 @@ export default function SettingsModal({ onClose }: { onClose: () => void }) {
               Mobile Scanner
             </button>
           </li>
+          {__MEDVERSE_DESKTOP__ && user?.is_owner && <li className="nav-item">
+            <button type="button" className={`nav-link ${tab === "backup" ? "active" : ""}`} onClick={() => setTab("backup")}>Backup &amp; Recovery</button>
+          </li>}
         </ul>
-        {tab === "scanner" ? (
+        {tab === "backup" && BackupRecoveryPane ? <Suspense fallback={<p>Loading backup controls?</p>}><BackupRecoveryPane /></Suspense> : tab === "scanner" ? (
           <ScannerSettingsPane />
         ) : (
           <>
         <Field id="settingShopName" label="Shop Name" wrap="mb-2" value={name} onChange={(e) => setName(e.target.value)} />
         <Field id="settingShopAddress" label="Address" wrap="mb-2" value={address} onChange={(e) => setAddress(e.target.value)} />
         <Field id="settingShopPhone" label="Phone" wrap="mb-3" value={phone} onChange={(e) => setPhone(e.target.value)} />
-        <hr />
-        <div className="d-flex gap-2 flex-wrap">
-          {can("backup.export") && (
-            <a href="/api/backup/export" className="btn btn-outline-secondary">
-              Export Backup
-            </a>
-          )}
-          {can("backup.import") && (
-            <>
-              <button type="button" className="btn btn-outline-warning" onClick={() => fileRef.current?.click()}>
-                Import Backup
-              </button>
-              <input
-                ref={fileRef}
-                type="file"
-                accept=".json"
-                className="d-none"
-                onChange={(e) => {
-                  const f = e.target.files?.[0];
-                  e.target.value = "";
-                  void onImportFile(f);
-                }}
-              />
-            </>
-          )}
-        </div>
           </>
         )}
       </div>

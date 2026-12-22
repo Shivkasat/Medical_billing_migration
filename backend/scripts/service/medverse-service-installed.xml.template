@@ -6,7 +6,7 @@
 -->
 <service>
   <id>@@SERVICE_NAME@@</id>
-  <name>Medverse</name>
+  <name>@@SERVICE_NAME@@</name>
   <description>Medverse billing: local database, web server and background jobs for this shop.</description>
 
   <executable>@@SERVICE_EXE@@</executable>

@@ -326,6 +326,10 @@ def create_app(frontend_dist: Optional[Path] = None, deploy_mode: Optional[str] 
         from app.desktop.update_gate import install as install_update_gate
 
         install_update_gate(app)
+        from app.desktop.backup_router import router as backup_router, MaintenanceMiddleware
+        app.include_router(backup_router)
+        app.add_middleware(MaintenanceMiddleware)
+
 
     if desktop:   # S3b: licence endpoints + read-only gate manager (never registered in cloud)
         from app.database import SessionLocal
