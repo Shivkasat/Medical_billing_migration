@@ -399,5 +399,62 @@
       "setup_rebuild_required_for_this_correction": false,
       "conditions": "Preserve applicable copyright/web notices; do not misrepresent origin; mark modified versions."
     }
+  },
+  "publication_2026_12_23": {
+    "version": "1.0.13",
+    "channel": "beta",
+    "site": "https://mediverese.pages.dev",
+    "deployment": "https://d6de92e1.mediverese.pages.dev",
+    "github_release": {
+      "url": "https://github.com/Shivkasat/Mediverse-Releases/releases/tag/v1.0.13",
+      "id": 493422032,
+      "version": "1.0.13",
+      "prerelease": true,
+      "sha256": "4a2a60ca84d8a075323adc183777579f279e493249cdd964d9f328e83d7c02f3",
+      "assets": [
+        "Medverse_Setup.exe",
+        "manifest.json",
+        "Medverse_Setup.sha256.txt",
+        "pilot-guide.html",
+        "Mediverese_Pilot_Publisher.cer",
+        "Trust-Pilot-Publisher.ps1"
+      ]
+    },
+    "public_installer": {
+      "ok": true,
+      "url": "https://github.com/Shivkasat/Mediverse-Releases/releases/download/v1.0.13/Medverse_Setup.exe",
+      "size": 95503808,
+      "sha256": "4a2a60ca84d8a075323adc183777579f279e493249cdd964d9f328e83d7c02f3"
+    },
+    "live_feed": {
+      "ok": true,
+      "site": "https://mediverese.pages.dev",
+      "version": "1.0.13",
+      "channel": "beta",
+      "signed_manifests_verified": true,
+      "guide_version_verified": true,
+      "checksum_verified": true,
+      "cache_control": "no-store"
+    },
+    "browser": {
+      "ok": true,
+      "checks": [
+        {
+          "width": 1440,
+          "version": "1.0.13",
+          "download": "/downloads/releases/v1.0.13/Medverse_Setup.exe",
+          "browser_errors": []
+        },
+        {
+          "width": 390,
+          "version": "1.0.13",
+          "download": "/downloads/releases/v1.0.13/Medverse_Setup.exe",
+          "browser_errors": []
+        }
+      ]
+    },
+    "stable_promoted": false,
+    "cloud_admin_release_register_changed": false,
+    "local_shop_data_changed": false
   }
 }

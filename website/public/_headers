@@ -1,0 +1,6 @@
+/downloads/channels/*
+  Cache-Control: no-store
+/downloads/pilot-guide.html
+  Cache-Control: no-cache
+/downloads/Medverse_Setup.sha256.txt
+  Cache-Control: no-cache

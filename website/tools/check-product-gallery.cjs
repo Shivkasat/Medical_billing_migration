@@ -45,7 +45,7 @@ if (!origin) throw new Error('Set MEDIVERESE_CHECK_URL to the intended preview o
       }
       assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'No horizontal overflow');
       assert.deepEqual(errors, [], 'No browser errors');
-      assert((await page.getByRole('link', { name: /Download for Windows/ }).getAttribute('href')).includes('v1.0.8'));
+      assert((await page.getByRole('link', { name: /Download for Windows/ }).getAttribute('href')).includes('v' + require('../src/desktop-release.json').version));
       await page.close();
     }
   } finally { await browser.close(); }

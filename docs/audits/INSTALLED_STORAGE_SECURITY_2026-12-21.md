@@ -1,5 +1,12 @@
 # Installed desktop storage security audit — 21 December 2026
 
+> **Publication update, 23 December:** Following the local acceptance below,
+> the owner authorized publication. Pilot **1.0.13** is now available from the
+> website and GitHub Releases. The signed beta feed and public installer bytes
+> were verified after deployment; earlier "not published" statements describe
+> the pre-publication checkpoint. See the current
+> [Cloudflare pilot runbook](../local-first/runbooks/CLOUDFLARE_DESKTOP_PILOT.md).
+
 ## Result
 
 **23 December checkpoint:** The final native candidate is **1.0.13 r5** in

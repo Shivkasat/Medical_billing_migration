@@ -1,0 +1,31 @@
+{
+  "payload": {
+    "authenticode": "signed",
+    "channel": "beta",
+    "db_schema_revision": "0034",
+    "fake": false,
+    "installer": {
+      "file": "Medverse_Setup.exe",
+      "path": "releases/v1.0.13/Medverse_Setup.exe",
+      "sha256": "4a2a60ca84d8a075323adc183777579f279e493249cdd964d9f328e83d7c02f3",
+      "size": 95503808
+    },
+    "min_supported_version": "1.0",
+    "notes": "Verified release files, safe upgrade cleanup and backup recovery.",
+    "product": "medverse-desktop",
+    "production_licensing": false,
+    "released_at": "2026-12-22T19:26:11Z",
+    "typ": "medverse-update/1",
+    "updater": {
+      "included": true,
+      "location": "inside Medverse_Setup.exe, installed to {app}\\updater\\medverse_updater.exe",
+      "version": "1.0.13"
+    },
+    "version": "1.0.13"
+  },
+  "signature": {
+    "alg": "Ed25519",
+    "kid": "upd-cloud-1",
+    "sig": "jOQ3Pi7Mj9IXIUuMBKJKQ2IJk6uZg1L8oo1cgsBGg2afAUMFs1U9O41mz7Hmd9KHCCVtySuGZOxSfaQKQ2-xAw"
+  }
+}

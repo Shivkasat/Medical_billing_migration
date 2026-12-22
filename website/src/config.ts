@@ -1,3 +1,4 @@
+import desktopRelease from './desktop-release.json'
 // Single place to change contact details used across the site.
 // CONTACT_EMAIL is where the "Get a Demo" form opens the visitor's mail app.
 export const CONTACT_EMAIL = 'shivkasat477@gmail.com'
@@ -8,6 +9,6 @@ export const SITE_NAME = 'Mediverese'
 const configuredLoginUrl = import.meta.env.VITE_MEDVERSE_APP_LOGIN_URL?.trim()
 export const APP_LOGIN_URL = configuredLoginUrl || (import.meta.env.VITE_MEDVERSE_STANDALONE_SITE === 'true' ? null : '/login')
 
-// Set this to the published stable Windows installer URL when building the marketing site.
-export const WINDOWS_DOWNLOAD_URL = import.meta.env.VITE_MEDVERSE_WINDOWS_DOWNLOAD_URL?.trim() || null
-export const DESKTOP_DOWNLOAD_VERSION = import.meta.env.VITE_MEDVERSE_DESKTOP_VERSION?.trim() || null
+// Published pilot metadata is versioned with the site; environment overrides remain supported.
+export const WINDOWS_DOWNLOAD_URL = import.meta.env.VITE_MEDVERSE_WINDOWS_DOWNLOAD_URL?.trim() || desktopRelease.url
+export const DESKTOP_DOWNLOAD_VERSION = import.meta.env.VITE_MEDVERSE_DESKTOP_VERSION?.trim() || desktopRelease.version

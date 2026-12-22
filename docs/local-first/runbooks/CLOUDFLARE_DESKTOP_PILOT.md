@@ -1,5 +1,23 @@
 # Mediverese Desktop cloud licensing pilot
 
+> **23 December publication:** Public pilot download and signed beta feed now
+> point to **1.0.13**. Release: https://github.com/Shivkasat/Mediverse-Releases/releases/tag/v1.0.13.
+> Pages deployment: https://d6de92e1.mediverese.pages.dev; canonical site remains
+> https://mediverese.pages.dev. Live desktop/mobile CTA, both signed manifests,
+> installation guide and complete public installer SHA-256 were verified.
+> This supersedes the historical public-1.0.8 statements below. It remains a
+> self-signed publisher pilot, not a stable-channel promotion.
+>
+> Installer SHA-256: `4a2a60ca84d8a075323adc183777579f279e493249cdd964d9f328e83d7c02f3`.
+> Public distribution includes only setup, signed manifest, checksum, customer
+> guide, public pilot certificate and reviewed trust script. Source defaults for
+> the website download/version are now in `website/src/desktop-release.json`;
+> environment overrides in `config.ts` still work. The beta pointer is served
+> with `Cache-Control: no-store`. No Worker secrets, cloud customers, local shop
+> data or stable-channel policy were changed during publication. Cloud admin
+> release-register state was not changed or verified in this publication step;
+> that metadata requires the normal MFA session and is separate from the feed.
+
 > **14 December QA continuation:** local 1.0.9 candidate and the approved due-first return settlement are documented in the [release validation record](../testing/RELEASE_VALIDATION_2026-12-13.md). The public pilot remains 1.0.8; this note does not promote the candidate.
 
 Updated 13 December 2026. This runbook covers Windows 1.0.8 and the independent Cloudflare licence service.
